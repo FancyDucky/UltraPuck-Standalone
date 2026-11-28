@@ -2608,6 +2608,7 @@ namespace UltraPuck.Core
         private bool Steal(GameState s)
         {
             var c = s.Players[s.Carrier];
+            if (c.CounterTime > Fix.Zero) return false; // Counter: nobody takes it off you meanwhile
             int best = -1, ties = 0;
             var bestD = Fix.Zero;
             for (var j = 0; j < s.Players.Length; j++)

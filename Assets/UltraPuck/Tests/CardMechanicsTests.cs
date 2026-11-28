@@ -1733,6 +1733,33 @@ namespace UltraPuck.Tests
             }
         }
 
+        /// <summary>Counter: while countering, the other team can't take the puck off you with their wedge.</summary>
+        [Test]
+        public void CounterKeepsThePuckFromAWedgeSteal()
+        {
+            foreach (var counter in new[] { false, true })
+            {
+                var s = Game(0, 1);
+                Give(s, 0, "ultrapuck.counter");
+                Play(s);
+                var me = s.Players[0];
+                var them = s.Players[1];
+                me.Pos = At(0, 0); me.Facing = FixVec2.Right;
+                s.Carrier = 0; s.PuckTeam = 0;
+                _sim.Step(s, new[] { counter ? Press(PlayerInput.Utility) : default(PlayerInput), default(PlayerInput) });
+                // their wedge right on the puck, from in front
+                for (var t = 0; t < 20; t++)
+                {
+                    them.Pos = s.PuckPos + FixVec2.Right * Fix.Ratio(9, 10); them.Facing = new FixVec2(-Fix.One, Fix.Zero); them.Vel = FixVec2.Zero;
+                    me.Vel = FixVec2.Zero;
+                    _sim.Step(s, new PlayerInput[2]);
+                    if (s.Carrier != 0) break;
+                }
+                if (counter) Assert.AreEqual(0, s.Carrier, "countering: kept it");
+                else Assert.AreEqual(1, s.Carrier, "no counter: stolen");
+            }
+        }
+
         /// <summary>Counter: the other team's shot coming at you goes straight back at them, and it's yours now.</summary>
         [Test]
         public void CounterSendsAShotBack()
