@@ -171,6 +171,8 @@ namespace UltraPuck.Core
         public int Wavedash;
         /// <summary>Double Dip (a chaos card): while anyone holds it, both teams pick a card after every goal (Simulation.PickAfterGoal).</summary>
         public int DoubleDip;
+        /// <summary>Counter (utility): a short window that turns the other team's checks, shots and shockwaves back on them (Simulation.Countering).</summary>
+        public int Counter;
 
         public Stats Clone() { return (Stats)MemberwiseClone(); }
 
@@ -184,7 +186,7 @@ namespace UltraPuck.Core
             GameState.Mix(ref h, HeadStart); GameState.Mix(ref h, DoubleAgent); GameState.Mix(ref h, Pylons); GameState.Mix(ref h, PuckGun);
             GameState.Mix(ref h, Invisibility); GameState.Mix(ref h, FriendlyFire); GameState.Mix(ref h, Shockwave);
             GameState.Mix(ref h, Swap); GameState.Mix(ref h, PassRefresh); GameState.Mix(ref h, PassRefreshTeam); GameState.Mix(ref h, IceTrail);
-            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip);
+            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter);
         }
     }
 
@@ -297,6 +299,10 @@ namespace UltraPuck.Core
         public FixVec2 SwapFrom, SwapTo;
         /// <summary>Bots only: wait this long between Swap uses (throw or teleport).</summary>
         public Fix SwapCooldown;
+        /// <summary>Counter: seconds left of countering (the flash, and a moment after), and until it can be used again.</summary>
+        public Fix CounterTime, CounterCooldown;
+        /// <summary>Counter: counts uses (the flash) and things it turned back (the burst), for the drawing side.</summary>
+        public int Counters, CounterHits;
         /// <summary>Counts Team Play cooldown refreshes (for the drawing side's flash).</summary>
         public int Refreshes;
         /// <summary>
@@ -628,7 +634,7 @@ namespace UltraPuck.Core
                 Mix(ref h, p.Disguised ? 1 : 0); Mix(ref h, p.DisguiseAs); Mix(ref h, p.DisguiseTime);
                 Mix(ref h, p.GunCooldown); Mix(ref h, p.InvisCooldown); Mix(ref h, p.InvisibleTime); Mix(ref h, p.ShockCooldown);
                 Mix(ref h, p.SlowTime); Mix(ref h, p.Slow); Mix(ref h, p.HeldBy); Mix(ref h, p.HeldTime); Mix(ref h, p.TossTime); Mix(ref h, p.Shocks); Mix(ref h, p.ShockAt);
-                Mix(ref h, p.ShockRadius); Mix(ref h, p.Refreshes); Mix(ref h, p.Swaps); Mix(ref h, p.SwapFrom); Mix(ref h, p.SwapTo); Mix(ref h, p.SwapCooldown);
+                Mix(ref h, p.ShockRadius); Mix(ref h, p.CounterTime); Mix(ref h, p.CounterCooldown); Mix(ref h, p.Counters); Mix(ref h, p.CounterHits); Mix(ref h, p.Refreshes); Mix(ref h, p.Swaps); Mix(ref h, p.SwapFrom); Mix(ref h, p.SwapTo); Mix(ref h, p.SwapCooldown);
                 Mix(ref h, p.Pilot); Mix(ref h, p.SwapHeld ? 1 : 0); Mix(ref h, p.GoalPull ? 1 : 0); Mix(ref h, p.Goals); Mix(ref h, p.Assists); Mix(ref h, p.Saves); Mix(ref h, p.Bumps); Mix(ref h, p.Shoved);
                 Mix(ref h, p.ShovedBy); Mix(ref h, p.FastTime); Mix(ref h, p.Fast); Mix(ref h, p.ShockHold);
                 Mix(ref h, p.PortalNext); Mix(ref h, p.PortalCooldown); Mix(ref h, p.PortalVia); Mix(ref h, p.BotChase ? 1 : 0);

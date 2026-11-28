@@ -1759,6 +1759,8 @@ namespace UltraPuck.Core
             p.Stun = Fix.Max(Fix.Zero, p.Stun - dt);
             p.GunCooldown = Fix.Max(Fix.Zero, p.GunCooldown - dt);
             p.InvisCooldown = Fix.Max(Fix.Zero, p.InvisCooldown - dt);
+            p.CounterTime = Fix.Max(Fix.Zero, p.CounterTime - dt);
+            p.CounterCooldown = Fix.Max(Fix.Zero, p.CounterCooldown - dt);
             p.InvisibleTime = Fix.Max(Fix.Zero, p.InvisibleTime - dt);
             p.ShockCooldown = Fix.Max(Fix.Zero, p.ShockCooldown - dt);
             p.SwapCooldown = Fix.Max(Fix.Zero, p.SwapCooldown - dt);
@@ -1821,6 +1823,13 @@ namespace UltraPuck.Core
             if ((pressed & PlayerInput.Utility) != 0)
             {
                 if (p.Stats.Invisibility > 0 && p.InvisCooldown <= Fix.Zero) { p.InvisibleTime = T.InvisTime; p.InvisCooldown = T.InvisCooldown; }
+                // Counter: a short window that turns the other team's checks, shots and shockwaves back on them
+                if (p.Stats.Counter > 0 && p.CounterCooldown <= Fix.Zero && !flying)
+                {
+                    p.CounterTime = T.CounterTime;
+                    p.CounterCooldown = DashRecharge(p);
+                    p.Counters++;
+                }
                 // Puck Gun (when you don't have the puck, a rock or a teammate)
                 if (p.Stats.PuckGun > 0 && p.GunCooldown <= Fix.Zero && !holding && !flying) FireGun(s, i);
                 if (p.Stats.PortalGun > 0 && p.PortalCooldown <= Fix.Zero && !flying && !carrying) FirePortal(s, i); // not with the puck
@@ -2320,6 +2329,27 @@ namespace UltraPuck.Core
                     if (best < 0 || d2 < bestD) { best = i; bestD = d2; ties = 1; }
                     else if (d2 == bestD && s.NextRandom() % (uint)(++ties) == 0) best = i; // fair among equals
                 }
+                // Counter: the other team's shot (or hard pass) coming in is sent straight back at whoever sent it, as
+                // hard, and it's now the countering player's shot (a Cannon Ball stays one, for their team)
+                if (best >= 0 && Countering(s, s.Players[best], s.PassFrom) && s.PuckVel.SqrLength >= T.ShotSpeed * T.ShotSpeed / 4)
+                {
+                    var q = s.Players[best];
+                    var sender = s.Players[s.PassFrom];
+                    var speed = s.PuckVel.Length;
+                    var back = sender.Pos - s.PuckPos;
+                    var dir = back.SqrLength.Raw > 0 ? back.Normalized : -s.PuckVel.Normalized;
+                    s.PuckVel = dir * speed;
+                    s.PuckPos = q.Pos + dir * (RadiusOf(q) + T.PuckRadius);
+                    var cannon = s.CannonTeam >= 0;
+                    s.CannonTeam = cannon ? q.Team : -1;
+                    s.CannonFrom = cannon ? best : -1;
+                    s.PassFrom = best;
+                    Touched(s, best);
+                    q.NoPickup = Fix.Max(q.NoPickup, Fix.Ratio(1, 4));
+                    q.HitLag = Fix.Max(q.HitLag, T.HitLagMax * Fix.Half);
+                    Countered(q);
+                    best = -1;
+                }
                 if (best >= 0)
                 {
                     var p = s.Players[best];
@@ -2810,6 +2840,9 @@ namespace UltraPuck.Core
         /// Shove players (except <paramref name="skipPlayer"/>), and optionally the loose puck and loose Swap rocks,
         /// away from <paramref name="at"/>. Used by the goal explosion and Shockwave.
         /// </summary>
+        /// <summary>The player whose shockwave <see cref="BlastFrom"/> is blowing out (-1: a goal blast), for Counter.</summary>
+        private int _blastFrom = -1;
+
         private void BlastFrom(GameState s, FixVec2 at, Fix radius, Fix push, int skipPlayer, bool markHit, bool shovePuck, bool shoveRocks, bool knockLoose = false, bool inward = false)
         {
             var way = inward ? -Fix.One : Fix.One;
@@ -2830,6 +2863,20 @@ namespace UltraPuck.Core
                 }
                 var falloff = Fix.One - Fix.Half * Fix.Clamp01(dist / radius);
                 n = n * way;
+                if (Countering(s, q, _blastFrom))
+                {
+                    // Counter: the one who sent the shockwave gets the push this player would have had (away from
+                    // them), and loses the puck
+                    var src = s.Players[_blastFrom];
+                    var away = src.Pos - q.Pos;
+                    var dir = away.SqrLength.Raw > 0 ? away.Normalized : -n;
+                    src.Vel += dir * (push * falloff);
+                    Hit(src, -dir, Fix.Ratio(4, 5));
+                    if (s.Carrier == _blastFrom) KnockLoose(s, _blastFrom, dir, -1);
+                    DropMate(s, _blastFrom);
+                    Countered(q);
+                    continue;
+                }
                 q.Vel += n * (push * falloff);
                 if (markHit) Hit(q, -n, Fix.Half);
                 if (knockLoose)
@@ -2931,10 +2978,40 @@ namespace UltraPuck.Core
                 }
         }
 
+        /// <summary>Is <paramref name="q"/> countering something from player <paramref name="by"/> (the other team's)?</summary>
+        private static bool Countering(GameState s, PlayerState q, int by)
+        {
+            return q.CounterTime > Fix.Zero && by >= 0 && by < s.Players.Length && s.Players[by].Team != q.Team;
+        }
+
+        /// <summary>Counter turned something back: it's ready again straight away (and the drawing side bursts).</summary>
+        private static void Countered(PlayerState q)
+        {
+            q.CounterHits++;
+            q.CounterCooldown = Fix.Zero;
+        }
+
         private void Knock(GameState s, int from, int to, FixVec2 n)
         {
             PlayerState a = s.Players[from], b = s.Players[to];
             a.DashTime = Fix.Zero; // one hit per dash
+            if (Countering(s, b, from))
+            {
+                // Counter: the countering player takes nothing and keeps the puck; the checker gets the check back,
+                // CounterKnock times as hard as it would have hit (and loses the puck, if they had it)
+                var hardC = Fix.Clamp(FixVec2.Dot(a.Vel - b.Vel, n) / (T.DashSpeed * Fix.Ratio(3, 2)), Fix.Ratio(2, 5), Fix.One);
+                var heavierC = WeightOf(a) / WeightOf(b) * Fix.Clamp(a.Stats.KnockbackGiven * b.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
+                var backC = Fix.Clamp(a.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
+                a.Vel = b.Vel - n * (T.DashKnockback * heavierC * backC * T.CounterKnock);
+                var lagC = T.HitLagMax * Fix.Clamp(hardC * heavierC, Fix.Ratio(2, 5), Fix.One);
+                a.HitLag = Fix.Max(a.HitLag, lagC);
+                b.HitLag = Fix.Max(b.HitLag, lagC);
+                Hit(a, n, Fix.One);
+                if (s.Carrier == from) KnockLoose(s, from, -n, -1, true); // (the countering player may take it straight away)
+                s.Players[Credit(s, to)].Bumps++;
+                Countered(b);
+                return;
+            }
             // how hard it was: the checker's speed into the other player, times how much heavier the checker is
             // (weight, Knockback Given and Taken). An even check is a solid hit; a much heavier checker's is a big one.
             var hard = Fix.Clamp(FixVec2.Dot(a.Vel - b.Vel, n) / (T.DashSpeed * Fix.Ratio(3, 2)), Fix.Ratio(2, 5), Fix.One);
@@ -3640,6 +3717,15 @@ namespace UltraPuck.Core
                         var q = s.Players[j];
                         var r = RadiusOf(q) + T.ShotRadius;
                         if ((sh.Pos - q.Pos).SqrLength >= r * r) continue;
+                        // Counter: the shot turns round, back at whoever fired it, and it's now theirs to dodge
+                        if (Countering(s, q, sh.Owner))
+                        {
+                            var back = s.Players[sh.Owner].Pos - q.Pos;
+                            sh.Vel = (back.SqrLength.Raw > 0 ? back.Normalized : -sh.Vel.Normalized) * sh.Vel.Length;
+                            sh.Owner = j;
+                            Countered(q);
+                            break;
+                        }
                         // a shootable check: no daze, a knockback that scales with how heavy they are (and Knockback Taken)
                         if (sh.Owner >= 0 && sh.Owner < s.Players.Length && s.Players[sh.Owner].Team != q.Team) s.Players[Credit(s, sh.Owner)].Bumps++;
                         var light = Fix.One / WeightOf(q) * Fix.Clamp(q.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
@@ -4043,7 +4129,9 @@ namespace UltraPuck.Core
             // held longer: pushes harder, up to ShockFullPush times as hard at a full charge
             var charged = T.ShockChargeTime > Fix.Zero ? Fix.Clamp01(a.ShockHold / T.ShockChargeTime) : Fix.One;
             push *= Fix.One + (T.ShockFullPush - Fix.One) * charged;
+            _blastFrom = i;
             BlastFrom(s, a.Pos, radius, push, i, true, true, true, true);
+            _blastFrom = -1;
             a.Shocks++;
             a.ShockAt = a.Pos;
             a.ShockRadius = radius;
@@ -4099,6 +4187,7 @@ namespace UltraPuck.Core
             p.GunCooldown = Fix.Zero;
             if (p.InvisibleTime <= Fix.Zero) p.InvisCooldown = Fix.Zero;
             p.ShockCooldown = Fix.Zero;
+            p.CounterCooldown = Fix.Zero;
             p.Refreshes++;
         }
 

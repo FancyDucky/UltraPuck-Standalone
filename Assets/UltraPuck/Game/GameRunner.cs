@@ -61,6 +61,8 @@ namespace UltraPuck.Game
         private readonly PortalSplit _split = new PortalSplit();
         // what each player's effect counters were last frame, to spot new shockwaves and Team Play refreshes
         private readonly List<int> _seenShocks = new List<int>(), _seenRefreshes = new List<int>();
+        /// <summary>Counter: uses and things turned back seen so far, per player (the flash plays when they go up).</summary>
+        private readonly List<int> _seenCounters = new List<int>(), _seenCounterHits = new List<int>();
         private readonly float[] _cooldowns = new float[3];
         private float _shake;
         private readonly List<Vector2> _impactsThisFrame = new List<Vector2>();
@@ -1105,7 +1107,7 @@ namespace UltraPuck.Game
                 if (_cards != null && _state.Players.Length > 0)
                 {
                     var offer = new List<int>();
-                    foreach (var id in new[] { "ultrapuck.wavedash", "ultrapuck.teamplay", "ultrapuck.doubledip" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                    foreach (var id in new[] { "ultrapuck.counter", "ultrapuck.teamplay", "ultrapuck.doubledip" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
                     _state.Players[0].Offer = offer.ToArray();
                 }
                 yield return new WaitForSecondsRealtime(2.4f);
@@ -1115,6 +1117,41 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("dip-pause");
                 _menus.Close();
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("counter"))
+            {
+                // Counter: the flash as it starts (two moments), the player purple meanwhile, then the bigger burst of
+                // a counter that turned a check back
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _shotNoInput = true;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(0.3f);
+                var card = _cards != null ? _cards.ById("ultrapuck.counter") : null;
+                if (card != null && _state.Players.Length > 1)
+                {
+                    _sim.GiveCard(_state, _state.Players[0], card.Index);
+                    _cards.Recompute(_state);
+                    var me = _state.Players[0];
+                    me.CounterTime = _sim.T.CounterTime * 4; // (held a little longer, just for the pictures)
+                    me.Counters++;
+                    yield return new WaitForSecondsRealtime(0.06f);
+                    yield return Shot("counter-flash-1");
+                    yield return new WaitForSecondsRealtime(0.1f);
+                    yield return Shot("counter-flash-2");
+                    me.CounterHits++;
+                    yield return new WaitForSecondsRealtime(0.08f);
+                    yield return Shot("counter-hit");
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    yield return Shot("counter-after");
+                }
+                _shotNoInput = false;
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -3844,7 +3881,9 @@ namespace UltraPuck.Game
                 : p.Stats.PortalGun > 0 ? 1f - p.PortalCooldown.ToFloat() / Mathf.Max(0.01f, _sim.T.PortalCooldown.ToFloat())
                 : p.Stats.SlotMachine > 0 ? SlotBar(p)
                 : -1f;
-            _cooldowns[1] = p.Stats.Invisibility > 0 ? (invisible ? 0f : 1f - p.InvisCooldown.ToFloat() / _sim.T.InvisCooldown.ToFloat()) : -1f;
+            _cooldowns[1] = p.Stats.Invisibility > 0 ? (invisible ? 0f : 1f - p.InvisCooldown.ToFloat() / _sim.T.InvisCooldown.ToFloat())
+                : p.Stats.Counter > 0 ? (p.CounterTime > Fix.Zero ? 0f : 1f - p.CounterCooldown.ToFloat() / Mathf.Max(0.01f, _sim.DashRecharge(p).ToFloat()))
+                : -1f;
             _cooldowns[2] = p.Stats.Shockwave > 0 ? (p.ShockHold > Fix.Zero ? p.ShockHold.ToFloat() / Mathf.Max(0.01f, _sim.T.ShockChargeTime.ToFloat()) : 1f)
                 : p.Stats.Swap > 0 ? 1f // Swap has no cooldown — always ready
                 : -1f;
@@ -3904,6 +3943,21 @@ namespace UltraPuck.Game
 
         /// <summary>
         /// Slot Machine's bar under the player: a prize running down while it lasts, filling while a spin goes and during
+            // Counter: a flash of light as it starts, a bigger one (and a hit sound) when it turns something back
+            while (_seenCounters.Count <= i) { _seenCounters.Add(-1); _seenCounterHits.Add(-1); }
+            if (_seenCounters[i] >= 0 && p.Counters > _seenCounters[i] && !hidden)
+            {
+                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 3.2f, false);
+                Sound.Play(Sfx.Swap, 0.35f, 1.6f, Pan(pos));
+            }
+            if (_seenCounterHits[i] >= 0 && p.CounterHits > _seenCounterHits[i])
+            {
+                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 3.2f, true);
+                Sound.Play(Sfx.BigHit, 0.9f, 1.25f, Pan(pos));
+                _shake = Mathf.Max(_shake, 0.25f);
+            }
+            _seenCounters[i] = p.Counters;
+            _seenCounterHits[i] = p.CounterHits;
         /// the wait after a loss, full when it's ready to spin.
         /// </summary>
         private float SlotBar(PlayerState p)
@@ -4135,7 +4189,7 @@ namespace UltraPuck.Game
                 var full = Simulation.MaxDashes(pb).ToFloat();
                 Vector2 hitAt;
                 var hit = _players[i].Show(pos, facing, pb.DashCharge.ToFloat(), Mathf.RoundToInt(full), pb.Charge.ToFloat(), pb.Hits, pb.HitPower.ToFloat(), V.Of(pb.HitDir), out hitAt);
-                _players[i].Disguise(DisguiseShown(pa, pb, t), RageShown(pb));
+                _players[i].Disguise(DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
                 // RAGE: the meter, for the person holding the card only
                 if (pb.Stats.Rage > 0 && IsLocalPerson(i))
                     _hud.Rages.Add(new Hud.RageBar
@@ -4228,6 +4282,7 @@ namespace UltraPuck.Game
                 var boomLook = b.LastGoalBy >= 0 && b.LastGoalBy < b.Players.Length ? Cosmetics.Boom(StyleOf(b.LastGoalBy)) : 0;
                 _styleFx.Goal(boomLook, pb2, b.LastScorer >= 0 ? Palette.Team(b.LastScorer) : Color.white);
                 _shake = Mathf.Max(_shake, 0.7f);
+                if (_seenCounters.Count > b.Players.Length) { _seenCounters.RemoveRange(b.Players.Length, _seenCounters.Count - b.Players.Length); _seenCounterHits.RemoveRange(b.Players.Length, _seenCounterHits.Count - b.Players.Length); }
             }
             _puck.Visible(b.Phase != Phase.Scored);
             // Invisible Shot: hidden from a screen with only the other team on it; an outline for the shooter's

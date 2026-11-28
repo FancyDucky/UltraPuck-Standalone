@@ -228,6 +228,9 @@ namespace UltraPuck.Core
                 else if (nearest < Fix.FromInt(4) && (s.Tick & 1) == 0) b |= PlayerInput.Utility;
             }
             if (s.Carrier == i && me.Stats.Invisibility > 0 && me.InvisCooldown <= Fix.Zero && (s.Tick & 1) == 0) b |= PlayerInput.Utility;
+            // Counter: just before something from the other team lands (a check coming in, a hard shot on its way, a
+            // shockwave about to go off within reach)
+            if (me.Stats.Counter > 0 && me.CounterCooldown <= Fix.Zero && me.CounterTime <= Fix.Zero && Incoming(sim, s, i)) b |= PlayerInput.Utility;
             // Swap: bots wait SwapBotCooldown between uses. Throw when a foe is ahead; teleport when the rock is usefully far.
             if (me.Stats.Swap > 0 && me.SwapCooldown <= Fix.Zero && rockHeld < 0)
             {
@@ -659,6 +662,39 @@ namespace UltraPuck.Core
         }
 
         /// <summary>Is <paramref name="i"/> the closest of their team to the puck? (Ties go to the lower slot.)</summary>
+        /// <summary>
+        /// Counter (bots): something from the other team about to reach <paramref name="i"/>: a check closing in (under
+        /// about 0.2 s away), a hard shot or pass of theirs heading this way, or a charged shockwave already big enough.
+        /// </summary>
+        private static bool Incoming(Simulation sim, GameState s, int i)
+        {
+            var me = s.Players[i];
+            var soon = Fix.Ratio(1, 5);
+            for (var j = 0; j < s.Players.Length; j++)
+            {
+                var q = s.Players[j];
+                if (q.Team == me.Team) continue;
+                var d = me.Pos - q.Pos;
+                var dist = d.Length - sim.RadiusOf(q) - sim.RadiusOf(me);
+                if (q.DashTime > Fix.Zero && dist.Raw > 0)
+                {
+                    var closing = FixVec2.Dot(q.Vel - me.Vel, d.Normalized);
+                    if (closing > Fix.Zero && dist < closing * soon) return true;
+                }
+                if (dist < Fix.Zero) dist = Fix.Zero;
+                if (q.ShockHold > Fix.Zero && sim.ShockRadius(q.ShockHold) > dist + sim.RadiusOf(me) && q.ShockHold > Fix.Ratio(1, 2)) return true;
+            }
+            if (s.Carrier < 0 && s.PassFrom >= 0 && s.PassFrom < s.Players.Length && s.Players[s.PassFrom].Team != me.Team
+                && s.PuckVel.SqrLength >= sim.T.ShotSpeed * sim.T.ShotSpeed / 4)
+            {
+                var d = me.Pos - s.PuckPos;
+                var closing = FixVec2.Dot(s.PuckVel, d.Normalized);
+                var gap = d.Length - sim.RadiusOf(me) - sim.T.PuckRadius;
+                if (closing > Fix.Zero && gap < closing * soon) return true;
+            }
+            return false;
+        }
+
         /// <summary>The chaser, by the brain in use (the newer one: the team's role, else simply the nearest).</summary>
         private static bool Chases(Simulation sim, GameState s, int j)
         {

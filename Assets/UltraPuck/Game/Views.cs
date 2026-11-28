@@ -403,17 +403,24 @@ namespace UltraPuck.Game
         /// between the hue shifts round from one to the other.
         /// </summary>
         /// <param name="rage">RAGE: 0 the usual colours, 1 green all over (raging).</param>
-        public void Disguise(float own, float rage = 0f)
+        /// <param name="counter">Counter: 1 purple all over (countering).</param>
+        public void Disguise(float own, float rage = 0f, float counter = 0f)
         {
             own = Mathf.Clamp01(own);
             rage = Mathf.Clamp01(rage);
-            if (Mathf.Abs(own - _ownShown) < 0.002f && Mathf.Abs(rage - _rageShown) < 0.002f) return;
+            counter = Mathf.Clamp01(counter);
+            if (Mathf.Abs(own - _ownShown) < 0.002f && Mathf.Abs(rage - _rageShown) < 0.002f && Mathf.Abs(counter - _counterShown) < 0.002f) return;
             _ownShown = own;
             _rageShown = rage;
+            _counterShown = counter;
             var other = 1 - _ownTeam;
-            Draw.Recolor(_fillMesh, Color.Lerp(HueShift(Palette.Team(other), Palette.Team(_ownTeam), own), RageGreen, rage));
-            Draw.Recolor(_frontMesh, Color.Lerp(HueShift(Palette.TeamTint(other), Palette.TeamTint(_ownTeam), own), RageTint, rage));
+            var fill = Color.Lerp(HueShift(Palette.Team(other), Palette.Team(_ownTeam), own), RageGreen, rage);
+            var front = Color.Lerp(HueShift(Palette.TeamTint(other), Palette.TeamTint(_ownTeam), own), RageTint, rage);
+            Draw.Recolor(_fillMesh, Color.Lerp(fill, CounterPurple, counter));
+            Draw.Recolor(_frontMesh, Color.Lerp(front, CounterTint, counter));
         }
+        private float _counterShown;
+        private static readonly Color CounterPurple = new Color(0.62f, 0.32f, 1f), CounterTint = new Color(0.85f, 0.72f, 1f);
 
         /// <summary>From <paramref name="a"/> to <paramref name="b"/> round the colour wheel (the short way), not through grey.</summary>
         public static Color HueShift(Color a, Color b, float t)
@@ -715,6 +722,65 @@ namespace UltraPuck.Game
     /// <summary>Rings that burst out from where players hit each other, then fade.</summary>
     internal sealed class Effects
     {
+        // Counter: a quick starburst of light on the player (white-hot middle, pale blue points, a ring), bigger when
+        // it turned something back
+        private sealed class Flash { public GameObject Root; public Mesh Glow, Spikes, Ring; public Transform Follow; public float Age, Life, Size, Spin; }
+        private readonly List<Flash> _flashes = new List<Flash>();
+
+        /// <summary>The Counter flash on <paramref name="follow"/> (a player), <paramref name="size"/> across; <paramref name="big"/>: it countered something.</summary>
+        public void CounterFlash(Transform follow, float size, bool big)
+        {
+            if (follow == null) return;
+            var f = new Flash { Follow = follow, Life = big ? 0.26f : 0.2f, Size = size * (big ? 1.15f : 1f), Spin = Random.Range(-30f, 30f) }; // (quick; no bigger than about a player and a half across)
+            f.Root = new GameObject("CounterFlash");
+            f.Root.transform.SetParent(_parent, false);
+            f.Glow = Draw.SoftDisc(0.55f, Color.white, Palette.Clear(new Color(0.75f, 0.9f, 1f)), 32);
+            f.Spikes = Draw.Star(big ? 12 : 8, 1f, 0.55f, 0.07f, new Color(0.8f, 0.95f, 1f));
+            f.Ring = Draw.Ring(0.86f, 1f, 1f, new Color(0.7f, 0.88f, 1f));
+            Draw.Make("Glow", f.Root.transform, f.Glow, 28);
+            Draw.Make("Spikes", f.Root.transform, f.Spikes, 29);
+            Draw.Make("Ring", f.Root.transform, f.Ring, 29);
+            _flashes.Add(f);
+            StepFlash(f);
+        }
+
+        private void StepFlash(Flash f)
+        {
+            var t = Mathf.Clamp01(f.Age / f.Life);
+            var pop = 1f - (1f - t) * (1f - t);                 // fast out, then easing
+            var fade = 1f - t * t;
+            var at = f.Follow != null ? f.Follow.localPosition : f.Root.transform.localPosition;
+            f.Root.transform.localPosition = new Vector3(at.x, at.y, 0f);
+            f.Root.transform.localRotation = Quaternion.Euler(0f, 0f, f.Spin * t);
+            var spikes = f.Root.transform.Find("Spikes");
+            spikes.localScale = Vector3.one * (f.Size * (0.45f + 0.3f * pop));
+            var ring = f.Root.transform.Find("Ring");
+            ring.localScale = Vector3.one * (f.Size * (0.38f + 0.12f * pop));
+            var glow = f.Root.transform.Find("Glow");
+            glow.localScale = Vector3.one * (f.Size * (0.7f + 0.2f * pop));
+            Draw.Recolor(f.Spikes, new Color(0.85f, 0.96f, 1f, fade));
+            Draw.Recolor(f.Ring, new Color(0.75f, 0.9f, 1f, 0.9f * fade * (1f - 0.5f * t)));
+            // (the glow's soft edge is in the mesh; only fade it as a whole)
+            var mr = glow.GetComponent<MeshRenderer>();
+            if (mr != null) glow.localScale *= Mathf.Max(0.001f, fade);
+        }
+
+        private void StepFlashes(float dt)
+        {
+            for (var i = _flashes.Count - 1; i >= 0; i--)
+            {
+                var f = _flashes[i];
+                f.Age += dt;
+                if (f.Age >= f.Life)
+                {
+                    Object.Destroy(f.Glow); Object.Destroy(f.Spikes); Object.Destroy(f.Ring); Object.Destroy(f.Root);
+                    _flashes.RemoveAt(i);
+                    continue;
+                }
+                StepFlash(f);
+            }
+        }
+
         private sealed class Burst
         {
             public GameObject Go; public Mesh Mesh;
@@ -1076,6 +1142,7 @@ namespace UltraPuck.Game
         {
             var dt = Clock.Dt;
             StepComets(dt);
+            StepFlashes(dt);
             for (var i = _waves.Count - 1; i >= 0; i--)
             {
                 var w = _waves[i];

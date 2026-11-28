@@ -1684,6 +1684,104 @@ namespace UltraPuck.Tests
             Assert.AreEqual(-1, s.Players[1].HeldBy, "not carried forever");
         }
 
+        /// <summary>Counter: used with nothing coming, it counters for a moment and then waits a check's cooldown.</summary>
+        [Test]
+        public void CounterWaitsACheckCooldownWhenNothingHitsIt()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.counter");
+            Play(s);
+            s.Players[1].Pos = At(10, 6);
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            var p = s.Players[0];
+            Assert.AreEqual(1, p.Counters, "used");
+            Assert.Greater(p.CounterTime.ToDouble(), 0.3, "countering");
+            Assert.AreEqual(_sim.DashRecharge(p).ToDouble(), p.CounterCooldown.ToDouble(), 0.02, "a check's cooldown");
+            Run(s, 60, default(PlayerInput), default(PlayerInput));
+            Assert.AreEqual(Fix.Zero, p.CounterTime, "over");
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Assert.AreEqual(1, p.Counters, "not ready again yet");
+            Assert.AreEqual(0, p.CounterHits);
+        }
+
+        /// <summary>Counter: a check into you does nothing to you (you keep the puck) and knocks the checker back.</summary>
+        [Test]
+        public void CounterTurnsACheckBack()
+        {
+            foreach (var counter in new[] { false, true })
+            {
+                var s = Game(0, 1);
+                Give(s, 0, "ultrapuck.counter");
+                Play(s);
+                var me = s.Players[0];
+                var them = s.Players[1];
+                me.Pos = At(0, 0); me.Vel = FixVec2.Zero; me.Facing = FixVec2.Right;
+                them.Pos = At(-2.2, 0); them.Vel = FixVec2.Zero; them.Facing = FixVec2.Right; them.DashCharge = Fix.One;
+                s.Carrier = 0; s.PuckTeam = 0;
+                _sim.Step(s, new[] { counter ? Press(PlayerInput.Utility) : default(PlayerInput), Press(PlayerInput.ShootCheck) });
+                Run(s, 30, default(PlayerInput), default(PlayerInput));
+                if (!counter)
+                {
+                    Assert.AreNotEqual(0, s.Carrier, "no counter: the check knocks the puck loose");
+                    continue;
+                }
+                Assert.AreEqual(1, me.CounterHits, "countered");
+                Assert.AreEqual(0, s.Carrier, "kept the puck");
+                Assert.Less(me.Vel.Length.ToDouble(), 2.0, "hardly moved");
+                Assert.Less(them.Vel.X.ToDouble(), -4.0, "the checker is knocked back");
+                Assert.AreEqual(Fix.Zero, me.CounterCooldown, "ready again after a counter");
+            }
+        }
+
+        /// <summary>Counter: the other team's shot coming at you goes straight back at them, and it's yours now.</summary>
+        [Test]
+        public void CounterSendsAShotBack()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.counter");
+            Play(s);
+            var me = s.Players[0];
+            var them = s.Players[1];
+            me.Pos = At(0, 0); me.Facing = new FixVec2(-Fix.One, Fix.Zero);
+            them.Pos = At(-6, 0); them.Facing = FixVec2.Right;
+            s.Carrier = 1; s.PuckTeam = 1;
+            _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.ShootCheck) });
+            Assert.AreEqual(-1, s.Carrier, "shot");
+            Assert.Greater(s.PuckVel.X.ToDouble(), 5.0, "towards me");
+            var turned = false;
+            for (var t = 0; t < 60 && !turned; t++)
+            {
+                _sim.Step(s, new[] { t == 4 ? Press(PlayerInput.Utility) : default(PlayerInput), default(PlayerInput) });
+                turned = me.CounterHits > 0;
+            }
+            Assert.IsTrue(turned, "countered");
+            Assert.AreNotEqual(0, s.Carrier, "not caught");
+            Assert.Less(s.PuckVel.X.ToDouble(), -5.0, "back the way it came");
+            Assert.AreEqual(0, s.PassFrom, "my shot now");
+        }
+
+        /// <summary>Counter: a shockwave from the other team leaves you be; its sender gets the push and loses the puck.</summary>
+        [Test]
+        public void CounterTurnsAShockwaveBack()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.counter");
+            Give(s, 1, "ultrapuck.shockwave");
+            Play(s);
+            var me = s.Players[0];
+            var them = s.Players[1];
+            me.Pos = At(0, -6); them.Pos = At(1.5, -6); them.Facing = FixVec2.Right;
+            s.Carrier = 1; s.PuckTeam = 1;
+            for (var t = 0; t < 240; t++) { me.Pos = At(0, -6); them.Pos = At(1.5, -6); _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.Utility) }); }
+            me.Vel = FixVec2.Zero; them.Vel = FixVec2.Zero;
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) }); // counter as they let go
+            Assert.AreEqual(1, them.Shocks, "it went off");
+            Assert.AreEqual(1, me.CounterHits, "countered");
+            Assert.AreEqual(-1, s.Carrier, "they lost the puck");
+            Assert.Less(me.Vel.Length.ToDouble(), 1.0, "I wasn't pushed");
+            Assert.Greater(them.Vel.X.ToDouble(), 3.0, "they were, away from me");
+        }
+
         [Test]
         public void ShockwaveKnocksThePuckOffItsCarrier()
         {

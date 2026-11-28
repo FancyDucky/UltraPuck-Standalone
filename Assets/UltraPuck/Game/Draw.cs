@@ -204,6 +204,30 @@ namespace UltraPuck.Game
             return m;
         }
 
+        /// <summary>
+        /// A starburst: <paramref name="spikes"/> thin points round the middle, every other one <paramref name="shortBy"/>
+        /// as long (the Counter flash).
+        /// </summary>
+        public static Mesh Star(int spikes, float length, float shortBy, float width, Color c)
+        {
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            for (var k = 0; k < spikes; k++)
+            {
+                var a = k * Mathf.PI * 2f / spikes + 0.2f;
+                var len = (k & 1) == 0 ? length : length * shortBy;
+                var dir = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                var side = new Vector3(-dir.y, dir.x, 0f) * width;
+                var at = v.Count;
+                v.Add(dir * (length * 0.12f) + side);
+                v.Add(dir * (length * 0.12f) - side);
+                v.Add(dir * len);
+                t.Add(at); t.Add(at + 1); t.Add(at + 2);
+                t.Add(at); t.Add(at + 2); t.Add(at + 1);
+            }
+            return Build(v, t, c);
+        }
+
         public static Mesh Triangle(Vector2 a, Vector2 b, Vector2 cc, Color c)
         {
             return Build(new List<Vector3> { a, b, cc }, new List<int> { 0, 2, 1 }, c);

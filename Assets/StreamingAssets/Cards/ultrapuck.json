@@ -497,6 +497,21 @@
       ],
       "text": "[note]Stealing it and extra pucks count too.[/]",
       "stats": { "Wavedash": "+1" }
+    },
+    {
+      "id": "ultrapuck.counter",
+      "name": "Counter",
+      "tier": "A",
+      "glare": false,
+      "max": 1,
+      "color": "#A86BFF",
+      "flavor": "Nice try.",
+      "face": [
+        { "label": "Window", "value": "[good]0.35 s[/]" },
+        { "label": "Checks sent back", "value": "[good]2x[/]" }
+      ],
+      "text": "[note]Shots and shockwaves bounce back too. Cooldown: a check's.[/]",
+      "stats": { "Counter": "+1" }
     }
   ]
 }

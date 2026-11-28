@@ -97,11 +97,11 @@ namespace UltraPuck.Core
             "DashPower", "ExtraDashes", "Size", "Weight", "KnockbackGiven", "KnockbackTaken",
             "HeadStart", "DoubleAgent", "Pylons", "PuckGun", "Invisibility", "FriendlyFire", "Shockwave", "Swap", "PassRefresh", "PassRefreshTeam", "IceTrail",
             "QuickShotFull", "GhostShot", "CannonBall", "PassSpeed", "StoneWall", "PortalGun", "SlotMachine",
-            "Choose", "DoubleCard", "NewHand", "Rage", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip",
+            "Choose", "DoubleCard", "NewHand", "Rage", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter",
         };
 
         /// <summary>Stats that need the utility button (Triangle / Y). Used to offer only one utility at a time.</summary>
-        public static readonly string[] UtilityStats = { "PuckGun", "Invisibility", "Shockwave", "Swap", "PortalGun", "SlotMachine" };
+        public static readonly string[] UtilityStats = { "PuckGun", "Invisibility", "Shockwave", "Swap", "PortalGun", "SlotMachine", "Counter" };
 
         public CardDef ById(string id) { CardDef c; return id != null && _byId.TryGetValue(id, out c) ? c : null; }
 
@@ -281,6 +281,7 @@ namespace UltraPuck.Core
                 case "LaserSight": st.LaserSight = Count(st.LaserSight, m); break;
                 case "Wavedash": case "MovementTech": st.Wavedash = Count(st.Wavedash, m); break; // (its name before)
                 case "DoubleDip": st.DoubleDip = Count(st.DoubleDip, m); break;
+                case "Counter": st.Counter = Count(st.Counter, m); break;
                 case "IceTrail": st.IceTrail = Count(st.IceTrail, m); break;
                 case "QuickShotFull": st.QuickShotFull = Count(st.QuickShotFull, m); break;
                 case "GhostShot": st.GhostShot = Count(st.GhostShot, m); break;

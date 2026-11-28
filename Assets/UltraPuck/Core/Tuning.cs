@@ -146,6 +146,12 @@ namespace UltraPuck.Core
         /// <summary>Invisibility: how long, and the cooldown.</summary>
         public Fix InvisTime = Fix.FromInt(5), InvisCooldown = Fix.FromInt(15);
         /// <summary>
+        /// Counter: how long it counters (the flash, about 0.3 s, and a few frames after). Its cooldown is a check's
+        /// (Simulation.DashRecharge); turning something back makes it ready again at once. A countered check knocks the
+        /// checker back <see cref="CounterKnock"/> times as hard as it would have knocked you.
+        /// </summary>
+        public Fix CounterTime = Fix.Ratio(7, 20), CounterKnock = Fix.Two;
+        /// <summary>
         /// Shockwave (utility): no cooldown. Hold the button to grow it and let go to fire: from <see cref="ShockMin"/>
         /// (a tap) to <see cref="ShockMax"/> units across its radius after <see cref="ShockChargeTime"/> seconds. Push is a
         /// share of a check's knockback; it shoves every other player, the loose puck and loose Swap rocks away.
