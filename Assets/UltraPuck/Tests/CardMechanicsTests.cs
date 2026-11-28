@@ -1733,6 +1733,32 @@ namespace UltraPuck.Tests
             }
         }
 
+        /// <summary>Counter: a check straight into the puck you carry is turned back too (you keep it).</summary>
+        [Test]
+        public void CounterTurnsBackACheckIntoThePuck()
+        {
+            foreach (var counter in new[] { false, true })
+            {
+                var s = Game(0, 1);
+                Give(s, 0, "ultrapuck.counter");
+                Play(s);
+                var me = s.Players[0];
+                var them = s.Players[1];
+                me.Pos = At(0, 0); me.Vel = FixVec2.Zero; me.Facing = FixVec2.Right;
+                s.Carrier = 0; s.PuckTeam = 0;
+                _sim.Step(s, new[] { counter ? Press(PlayerInput.Utility) : default(PlayerInput), default(PlayerInput) });
+                // head on at the puck, from in front
+                them.Pos = s.PuckPos + FixVec2.Right * Fix.FromInt(2); them.Facing = new FixVec2(-Fix.One, Fix.Zero); them.Vel = FixVec2.Zero;
+                them.DashCharge = Fix.One; them.NoPickup = Fix.FromInt(5); // (no wedge steal: only the check)
+                _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.ShootCheck) });
+                Run(s, 20, default(PlayerInput), default(PlayerInput));
+                if (!counter) { Assert.AreNotEqual(0, s.Carrier, "no counter: knocked loose"); continue; }
+                Assert.AreEqual(0, s.Carrier, "countering: kept it");
+                Assert.AreEqual(1, me.CounterHits, "countered");
+                Assert.Greater(them.Vel.X.ToDouble(), 4.0, "they're knocked back");
+            }
+        }
+
         /// <summary>Counter: while countering, the other team can't take the puck off you with their wedge.</summary>
         [Test]
         public void CounterKeepsThePuckFromAWedgeSteal()

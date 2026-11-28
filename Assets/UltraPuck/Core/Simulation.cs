@@ -2258,6 +2258,13 @@ namespace UltraPuck.Core
                     if (j == s.Carrier || q.Team == c.Team || q.DashTime <= Fix.Zero || s.Phase != Phase.Play) continue;
                     var reach = RadiusOf(q) + T.PuckRadius;
                     if ((s.PuckPos - q.Pos).SqrLength >= reach * reach) continue;
+                    if (Countering(s, c, j))
+                    {
+                        // Counter: a check into the puck is a check into you: turned back (you keep it)
+                        var into = c.Pos - q.Pos;
+                        Knock(s, j, s.Carrier, into.SqrLength.Raw > 0 ? into.Normalized : q.Facing);
+                        return;
+                    }
                     Hit(c, (q.Pos - c.Pos).Normalized, Fix.Half);
                     var checkedOne = s.Carrier;
                     var dir = q.Vel.SqrLength.Raw > 0 ? q.Vel.Normalized : q.Facing;
@@ -3702,7 +3709,16 @@ namespace UltraPuck.Core
                 }
                 // the puck: a loose one gets knocked along; a carried one is knocked loose
                 var pr = T.PuckRadius + T.ShotRadius;
-                if (!gone && (s.Carrier < 0 || s.Carrier != sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
+                if (!gone && s.Carrier >= 0 && Countering(s, s.Players[s.Carrier], sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
+                {
+                    // Counter: a Puck Gun shot at the puck you carry turns round too (you keep it)
+                    var q = s.Players[s.Carrier];
+                    var back = s.Players[sh.Owner].Pos - q.Pos;
+                    sh.Vel = (back.SqrLength.Raw > 0 ? back.Normalized : -sh.Vel.Normalized) * sh.Vel.Length;
+                    sh.Owner = s.Carrier;
+                    Countered(q);
+                }
+                else if (!gone && (s.Carrier < 0 || s.Carrier != sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
                 {
                     var dir = sh.Vel.Normalized;
                     if (s.Carrier >= 0) KnockLoose(s, s.Carrier, dir, -1);
