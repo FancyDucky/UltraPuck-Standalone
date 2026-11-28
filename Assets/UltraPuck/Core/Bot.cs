@@ -484,6 +484,12 @@ namespace UltraPuck.Core
         /// the spot mirrored across that line, as far behind it as the spot is in front divided by the bounce. The
         /// shortest that works: the way to aim and how far the puck goes.
         /// </summary>
+        /// <summary>A bank shot for player <paramref name="i"/> at <paramref name="spot"/> (the controller auto-aim uses it too).</summary>
+        internal static bool BankAim(Simulation sim, GameState s, int i, FixVec2 spot, out FixVec2 aim, out Fix length)
+        {
+            return BankShot(sim, s, i, spot, out aim, out length);
+        }
+
         private static bool BankShot(Simulation sim, GameState s, int i, FixVec2 spot, out FixVec2 aim, out Fix length)
         {
             aim = FixVec2.Zero;

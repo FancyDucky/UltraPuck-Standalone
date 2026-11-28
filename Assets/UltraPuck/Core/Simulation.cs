@@ -1924,9 +1924,21 @@ namespace UltraPuck.Core
             if (speed < Fix.One) return;
             // Momentum: it doesn't slow below a share of its starting speed (so it goes the whole way)
             var least = p.Stats.Momentum > 0 ? speed * Fix.Min(Fix.One, Fix.Ratio(T.MomentumPercent * p.Stats.Momentum, 100)) : Fix.Zero;
-            var pos = s.PuckPos;
+            Trace(s, s.PuckPos, vel, least, pts, T.LaserLength);
+        }
+
+        /// <summary>
+        /// A ghost puck from <paramref name="pos"/> at <paramref name="vel"/>, moved exactly as MovePuck moves the real
+        /// one (bouncing off boards, pylons and stone walls, slowing): the corners of its line in <paramref name="pts"/>
+        /// (if given). Returns the index of the net it ends in (in Map.Goals), or -1: it stopped, bounced 4 times, or
+        /// went <paramref name="length"/>. Changes nothing.
+        /// </summary>
+        private int Trace(GameState s, FixVec2 pos, FixVec2 vel, Fix least, System.Collections.Generic.List<FixVec2> pts, Fix length)
+        {
+            var speed = vel.Length;
+            if (speed.Raw <= 0) return -1;
             var dir = vel / speed;
-            pts.Add(pos);
+            if (pts != null) pts.Add(pos);
             // tick by tick, step by step, exactly as MovePuck and the drag at the end of a tick move the real one (the
             // size of each step matters on curved boards: many short walls, each push-out a little different)
             var dt = T.Dt;
@@ -1957,16 +1969,16 @@ namespace UltraPuck.Core
                     }
                     if (!Map.Inside(pos)) { pos = Map.Inside(before) ? before : pos; vel = -vel * T.PuckWallBounce; }
                     var now = vel.Length;
-                    if (now.Raw <= 0) { pts.Add(pos); return; }
+                    if (now.Raw <= 0) { if (pts != null) pts.Add(pos); return -1; }
                     var nd = vel / now;
                     // a turn: a corner of the line (a sharp one counts as a bounce)
                     var turn = FixVec2.Dot(nd, dir);
-                    if (turn < Fix.Ratio(9995, 10000)) pts.Add(pos);
+                    if (turn < Fix.Ratio(9995, 10000) && pts != null) pts.Add(pos);
                     if (turn < Fix.Ratio(9, 10)) bounces++;
                     dir = nd;
-                    foreach (var g in Map.Goals)
-                        if (g.Touches(pos, T.PuckRadius)) { pts.Add(pos); return; }
-                    if (gone >= T.LaserLength || bounces >= 4) { pts.Add(pos); return; }
+                    for (var gi = 0; gi < Map.Goals.Count; gi++)
+                        if (Map.Goals[gi].Touches(pos, T.PuckRadius)) { if (pts != null) pts.Add(pos); return gi; }
+                    if (gone >= length || bounces >= 4) { if (pts != null) pts.Add(pos); return -1; }
                 }
                 vel -= vel * Fix.Min(Fix.One, T.PuckDrag * dt);
                 var sp = vel.Length;
@@ -1974,7 +1986,100 @@ namespace UltraPuck.Core
                 vel = vel.ClampLength(T.PuckMaxSpeed);
                 if (vel.Length < Fix.Half && least <= Fix.Zero) break; // (as good as stopped)
             }
-            pts.Add(pos);
+            if (pts != null) pts.Add(pos);
+            return -1;
+        }
+
+        /// <summary>
+        /// Controller auto-aim (charging, the aim stick still): the way for player <paramref name="i"/> to face so a shot
+        /// let go now (at least half charged) goes in the nearest net they attack. Tries a few spots across its mouth,
+        /// straight in where the way is clear for the whole puck, and a bank shot off the boards to each; each one is
+        /// followed like Laser Sights (the skater's own speed included, as the real shot has it) and only one that ends in
+        /// that net counts. Of those, straight in before a bank shot, and then the nearest to the way they face now (so it
+        /// holds steady while they skate). False if none goes in. Changes nothing.
+        /// </summary>
+        public bool AutoAim(GameState s, int i, out FixVec2 aim)
+        {
+            aim = FixVec2.Zero;
+            if (s == null || i < 0 || i >= s.Players.Length) return false;
+            Use(s);
+            var p = s.Players[i];
+            var carrying = s.Carrier == i;
+            var from = carrying ? s.PuckPos : p.Pos + p.Facing * (RadiusOf(p) + T.PuckRadius);
+            // the net they attack: the nearest of the other team's
+            var target = -1;
+            var near = Fix.Zero;
+            for (var g = 0; g < Map.Goals.Count; g++)
+            {
+                var gd = Map.Goals[g];
+                if (gd.Team == p.Team) continue;
+                var d = ((gd.Min + gd.Max) * Fix.Half - from).SqrLength;
+                if (target < 0 || d < near) { target = g; near = d; }
+            }
+            if (target < 0) return false;
+            var net = Map.Goals[target];
+            var charge = Fix.Max(p.Charge, Fix.Half);
+            var charged = charge <= Fix.One
+                ? T.ChargedShotMin + (T.ChargedShotMax - T.ChargedShotMin) * charge
+                : T.ChargedShotMax * charge;
+            charged *= p.Stats.ShotPower;
+            var least = p.Stats.Momentum > 0 ? charged * Fix.Min(Fix.One, Fix.Ratio(T.MomentumPercent * p.Stats.Momentum, 100)) : Fix.Zero;
+
+            // the mouth: the side the net opens to (the map says; else towards the middle of the rink), five spots across it
+            var mid = (net.Min + net.Max) * Fix.Half;
+            FixVec2 f;
+            if (net.HasFacing) f = net.Facing;
+            else f = Fix.Abs(mid.X) >= Fix.Abs(mid.Y) ? new FixVec2(mid.X > Fix.Zero ? -Fix.One : Fix.One, Fix.Zero) : new FixVec2(Fix.Zero, mid.Y > Fix.Zero ? -Fix.One : Fix.One);
+            var alongX = Fix.Abs(f.X) >= Fix.Abs(f.Y);
+            Fix lo = alongX ? net.Min.Y : net.Min.X, hi = alongX ? net.Max.Y : net.Max.X;
+            var room = T.PuckRadius + Fix.Ratio(1, 10);
+            lo += room; hi -= room;
+            if (lo > hi) { lo = (lo + hi) * Fix.Half; hi = lo; }
+            var mouthAt = alongX ? (f.X > Fix.Zero ? net.Max.X : net.Min.X) : (f.Y > Fix.Zero ? net.Max.Y : net.Min.Y);
+            var best = FixVec2.Zero;
+            var bestCost = Fix.Zero;
+            var found = false;
+            for (var bank = 0; bank < 2; bank++)
+            {
+                for (var k = 0; k < 5; k++)
+                {
+                    var across = lo + (hi - lo) * Fix.Ratio(k, 4);
+                    // a little way into the net, past the mouth
+                    var inside = mouthAt - (alongX ? f.X : f.Y) * Fix.Ratio(1, 2);
+                    var spot = alongX ? new FixVec2(inside, across) : new FixVec2(across, inside);
+                    FixVec2 want;
+                    if (bank == 0)
+                    {
+                        if (!Clear(from, spot, T.PuckRadius)) continue;
+                        want = (spot - from).Normalized;
+                    }
+                    else
+                    {
+                        Fix len;
+                        if (!Bot.BankAim(this, s, i, spot, out want, out len)) continue;
+                    }
+                    // skating adds half your speed to the shot: face so the two together go the wanted way
+                    var face = (want * charged - p.Vel * Fix.Half);
+                    if (face.SqrLength.Raw <= 0) continue;
+                    face = face.Normalized;
+                    var cost = Fix.One - FixVec2.Dot(face, p.Facing);
+                    if (found && cost >= bestCost) continue;
+                    if (Trace(s, from, face * charged + p.Vel * Fix.Half, least, null, T.LaserLength) != target) continue;
+                    found = true; best = face; bestCost = cost;
+                }
+                if (found) break; // (straight in found: no need for a bank shot)
+            }
+            aim = best;
+            return found;
+        }
+
+        /// <summary>A puck of radius <paramref name="r"/> can slide from <paramref name="a"/> to <paramref name="b"/> without touching a wall (its middle and both edges).</summary>
+        private bool Clear(FixVec2 a, FixVec2 b, Fix r)
+        {
+            var d = b - a;
+            if (d.SqrLength.Raw <= 0) return true;
+            var side = new FixVec2(-d.Y, d.X).Normalized * r;
+            return !Map.Blocked(a, b) && !Map.Blocked(a + side, b + side) && !Map.Blocked(a - side, b - side);
         }
 
         private void Shoot(GameState s, int i, bool released)

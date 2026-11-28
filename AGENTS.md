@@ -87,8 +87,13 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
-- unreleased (Claude, 28 Nov 2026): **Team Play stacks between two holders; protocol 108.** A pass from a Team Play
-  holder to a teammate who has it too makes both 100% faster for 3 s (`Simulation.Passed`, twice `PassSpeedBoost`);
+- unreleased (Claude, 28 Nov 2026): **Controller auto-aim finds a shot that goes in.** `Simulation.AutoAim`: five spots
+  across the mouth of the nearest net attacked, straight in where the whole puck's way is clear (`Clear`), else a bank
+  shot to each (`Bot.BankAim`); the facing allows for the skater's speed (half of it goes into the shot), and each is
+  followed with `Simulation.Trace` (split out of `LaserPath`, the same steps as MovePuck); only one ending in that net
+  counts, straight in first, then the nearest to the way you face. `GameRunner` `NetAim` asks about 15 times a second
+  (cached per player); nothing goes in (beside or behind the net): no auto-aim. The old `ScoreableSpot` is gone. Input
+  only, no protocol change. Test `AutoAimPicksAShotThatGoesIn` (three rinks; 0.1-7 ms a search).
 - unreleased (Claude, 28 Nov 2026): **Counter card (utility); protocol 109.** `ultrapuck.counter` (tier A, owner's art),
   stat `Counter`, in `CardLibrary.UtilityStats`. The utility button starts `PlayerState.CounterTime` (`Tuning.CounterTime`
   0.35 s) and `CounterCooldown` (a check's: `DashRecharge`); turning something back makes it ready again at once
@@ -102,6 +107,8 @@ so whoever works next knows what changed.
   scene `counter`.
   otherwise 50% as before. Test `TeamPlayBetweenTwoHoldersIsTwiceAsFast`; the screenshot scene `dip` now shows Team Play.
 - unreleased (Claude, 28 Nov 2026): **Charge auto-aim with the puck too, its setting, alternative bindings.** The
+- unreleased (Claude, 28 Nov 2026): **Team Play stacks between two holders; protocol 108.** A pass from a Team Play
+  holder to a teammate who has it too makes both 100% faster for 3 s (`Simulation.Passed`, twice `PassSpeedBoost`);
   controller auto-aim on charge (`LocalPlayers.Sample`, `GameRunner` `NetAim`) now works while carrying as well, only
   while the right stick is still; Settings > Controls > "Charge auto-aim" (`Settings.ChargeAutoAim`, on by default).
   Bindings: several actions may share a key or button (`Controls.SetKey` / `SetPad` no longer take it off others);
@@ -112,12 +119,12 @@ so whoever works next knows what changed.
   protocol change.
 - unreleased (Claude, 28 Nov 2026): **Multiple chaos cards rule, Giant Nets / More Pucks stack, wrapped menu hints;
   protocol 107.** "Chaos cards stack" is now "Multiple chaos cards" (`Settings.MultiChaos`, key `multi_chaos`, same bit
-  come again either way; others (Double Dip) never once held. Giant Nets copies add up: `Simulation.WideCopies`, one
-  copy 2x wide, two 3x (`MaxWide`, maps cached per count in `_wideMaps`). The focused row's hint in the menus word-wraps
   1 of the rules byte after Knock-away, `Tuning.MultiChaos`, off by default): off, once a chaos card is held no other
   kind is offered (`CardLibrary.ChaosRoll`). Cards with `"stacks": true` (`CardDef.Stacks`: Giant Nets, More Pucks) can
   (two lines, last line just above the controls); keep hints under about 170 characters. Tests
   `TwoGiantNetsMakeTheNetsThreeTimesAsWide`, `ChaosCardsOneKindAtATimeUnlessMultiple`; screenshots `chaos-nets-3x`,
+  come again either way; others (Double Dip) never once held. Giant Nets copies add up: `Simulation.WideCopies`, one
+  copy 2x wide, two 3x (`MaxWide`, maps cached per count in `_wideMaps`). The focused row's hint in the menus word-wraps
   `match-settings-chaos`, `match-settings-picking`.
 - unreleased (Claude, 28 Nov 2026): **Wavedash (was Movement Tech), Wavedash for everyone rule, Double Dip, pause over
   the cards, new pick defaults; protocol 106.** The card is now `ultrapuck.wavedash` ("Wavedash", flavour "Movement
@@ -137,12 +144,12 @@ so whoever works next knows what changed.
   (`TakePuck`) or picking up an extra puck. Test `MovementTechRefillsDashesOnPickingUpThePuck`. The team's picks at the
   side (minis, enlarged too) cast no drop shadow. Free play's card editor grid is A to Z by name (`_order` holds the
   card at each place, `CardScreen.EdCard`). Bug found by the new card shifting the deals: a one-a-team card (Swap,
-  makes the utilities a little rarer). 304 tests pass, build, screenshots (editor, side previews, new card).
-- unreleased (Claude, 28 Nov 2026): **Laser Sights for the team only, exact bounces, infinity mirror finish.** The laser
   Portal Gun) that came as Double Card's *first* gift stayed in a teammate's Choose deck; now every card a pick brings
   goes through `OneATeamTaken`. `EveryCardIsOfferedAsOftenAsAnyOther` allows 0.9 of an even share (one utility a hand
   shows only on a screen with someone of the holder's team on it (`GameRunner.TeamHere`; replays show it to all).
   `Simulation.LaserPath` now steps the ghost puck exactly as the real one moves (tick by tick, `Substeps`, MovePuck's
+  makes the utilities a little rarer). 304 tests pass, build, screenshots (editor, side previews, new card).
+- unreleased (Claude, 28 Nov 2026): **Laser Sights for the team only, exact bounces, infinity mirror finish.** The laser
   split into steps of half a puck radius, drag and Momentum at the end of each tick): before, fixed 0.2 steps came off
   curved boards (many short walls) at a different angle. Test `LaserSightsFollowTheRealPuckRoundACurvedCorner` (the real
   shot stays within 0.1 of the line). New card finish **"infinity"** (`Card.shader` special 12, `CardDef.FinishNames`,
