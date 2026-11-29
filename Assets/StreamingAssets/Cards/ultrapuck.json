@@ -16,7 +16,7 @@
       "tier": "S",
       "finish": "polychrome",
       "glare": false,
-      "color": "#4D8CF2",
+      "color": "#2E7EFF",
       "flavor": "Like that game with the karts",
       "face": [
         { "label": "Number of Dashes", "value": "[good]+1[/]" }
@@ -29,7 +29,7 @@
       "tier": "A",
       "finish": "holo",
       "glare": false,
-      "color": "#4DCC66",
+      "color": "#2E7EFF",
       "flavor": "Speedy",
       "face": [
         { "label": "Move Speed", "value": "[good]+15%[/]" }
@@ -71,7 +71,7 @@
       "tier": "A",
       "glare": false,
       "max": 3,
-      "color": "#40CCD9",
+      "color": "#2E7EFF",
       "flavor": "DASH DASH DASH DASH",
       "face": [
         { "label": "Dash Cooldown", "value": "[good]-60%[/]" }
@@ -98,7 +98,7 @@
       "tier": "B",
       "glare": false,
       "max": 2,
-      "color": "#F2CC4D",
+      "color": "#2E7EFF",
       "flavor": "Just a little guy.",
       "face": [
         { "label": "Move Speed", "value": "[good]+25%[/]" },
@@ -235,7 +235,7 @@
       "finish": "gilded",
       "glare": false,
       "max": 1,
-      "color": "#E8B530",
+      "color": "#A86BFF",
       "flavor": "\"Let it ride.\"",
       "face": [
         { "label": "Speed Up", "value": "[good]+120% for 10 s[/]" },
@@ -302,7 +302,7 @@
       "tier": "A",
       "glare": false,
       "max": 1,
-      "color": "#59A6FF",
+      "color": "#A86BFF",
       "flavor": "Woah Nelly!",
       "face": [
         { "label": "Range", "value": "[good]6 units[/]" },
@@ -319,7 +319,7 @@
       "glare": false,
       "max": 1,
       "maxTeam": 1,
-      "color": "#3D5CFF",
+      "color": "#A86BFF",
       "flavor": "Boogie woogie.",
       "face": [
         { "label": "Cooldown", "value": "[note]none[/]" }
@@ -490,7 +490,7 @@
       "tier": "B",
       "glare": false,
       "max": 1,
-      "color": "#33C7F2",
+      "color": "#2E7EFF",
       "flavor": "Movement tech!",
       "face": [
         { "label": "Pick up the puck", "value": "[good]Dashes refill[/]" }
@@ -520,7 +520,7 @@
       "tier": "B",
       "glare": false,
       "max": 3,
-      "color": "#FF5A3C",
+      "color": "#2E7EFF",
       "flavor": "Coming through!",
       "face": [
         { "label": "Dash speed", "value": "[good]+50%[/]" },

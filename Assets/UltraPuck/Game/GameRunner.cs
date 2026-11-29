@@ -3971,8 +3971,11 @@ namespace UltraPuck.Game
                             IsLocalPerson(k) ? 1f : 0.6f, Pan(V.Of(s.Players[k].Pos)));
 
             // charging a shot hums while the game is actually running (not paused, not waiting for other players)
-            var c = s.Carrier;
-            if (c >= 0 && c < n && s.Players[c].Charge > Fix.Zero && !s.Paused && Clock.Now - _heardMovingAt < 0.15f)
+            // (with the puck, or one of More Pucks' extra ones; the strongest charge if several are charging)
+            var c = -1;
+            for (var k = 0; k < n; k++)
+                if (s.Players[k].Charge > Fix.Zero && Simulation.HoldsAPuck(s, k) && (c < 0 || s.Players[k].Charge > s.Players[c].Charge)) c = k;
+            if (c >= 0 && !s.Paused && Clock.Now - _heardMovingAt < 0.15f)
                 Sound.Charge(s.Players[c].Charge.ToFloat(), IsLocalPerson(c) ? 1f : 0.6f, Pan(V.Of(s.Players[c].Pos)));
 
             _heardTick = s.Tick;
@@ -4358,7 +4361,7 @@ namespace UltraPuck.Game
                 var hiddenNow = CardEffects(i, pb, pos);
                 // Laser Sights: charging a shot with the puck, a laser along where it would go, seen by their own team
                 // only (a screen with one of them on it; replays show it to everyone)
-                if (pb.Stats.LaserSight > 0 && b.Carrier == i && pb.Charge > Fix.Zero && !hiddenNow && !outNow && b.Phase == Phase.Play && (replay || TeamHere(pb.Team)))
+                if (pb.Stats.LaserSight > 0 && Simulation.HoldsAPuck(b, i) && pb.Charge > Fix.Zero && !hiddenNow && !outNow && b.Phase == Phase.Play && (replay || TeamHere(pb.Team)))
                 {
                     _sim.LaserPath(b, i, _laserPath);
                     _lasers.Show(i, _laserPath);

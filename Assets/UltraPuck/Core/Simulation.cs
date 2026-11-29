@@ -1983,7 +1983,16 @@ namespace UltraPuck.Core
         public void LaserPath(GameState s, int i, System.Collections.Generic.List<FixVec2> pts)
         {
             pts.Clear();
-            if (s == null || i < 0 || i >= s.Players.Length || s.Carrier != i) return;
+            if (s == null || i < 0 || i >= s.Players.Length) return;
+            // the puck they hold: the puck, or one of More Pucks' extra ones (a rock that's a puck)
+            FixVec2 from;
+            if (s.Carrier == i) from = s.PuckPos;
+            else
+            {
+                var k = RockCarriedBy(s, i);
+                if (k < 0 || !s.Rocks[k].Puck) return;
+                from = s.Rocks[k].Pos;
+            }
             Use(s);
             var p = s.Players[i];
             var charged = p.Charge <= Fix.One
@@ -1994,7 +2003,16 @@ namespace UltraPuck.Core
             if (speed < Fix.One) return;
             // Momentum: it doesn't slow below a share of its starting speed (so it goes the whole way)
             var least = p.Stats.Momentum > 0 ? speed * Fix.Min(Fix.One, Fix.Ratio(T.MomentumPercent * p.Stats.Momentum, 100)) : Fix.Zero;
-            Trace(s, s.PuckPos, vel, least, pts, T.LaserLength);
+            Trace(s, from, vel, least, pts, T.LaserLength);
+        }
+
+        /// <summary>Is player <paramref name="i"/> holding a puck: the puck, or one of More Pucks' extra ones?</summary>
+        public static bool HoldsAPuck(GameState s, int i)
+        {
+            if (s == null || i < 0 || i >= s.Players.Length) return false;
+            if (s.Carrier == i) return true;
+            var k = RockCarriedBy(s, i);
+            return k >= 0 && s.Rocks[k].Puck;
         }
 
         /// <summary>

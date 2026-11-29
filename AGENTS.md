@@ -89,6 +89,9 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- After 0.1.91, not released (yet) (Claude, 29 Nov 2026): **Laser Sights and the charge hum with More Pucks' extra pucks.**
+  Both only looked at `s.Carrier` (the first puck). `Simulation.HoldsAPuck` (the puck, or a carried rock with `Puck` set);
+  `LaserPath` starts from whichever is held. Looks / sound only: no protocol change.
 - 0.1.91 (Claude, 29 Nov 2026): **Purification (chaos card).** Art from the owner's Purification.jpg.
   Only rolled while a chaos card is in play (`CardLibrary.ChaosRoll`; allowed even with one kind already in play), never in
   a Team Vote (shared hand). Taking it (`Simulation.TakePicked`) is not a pick: `Simulation.Purify` takes every chaos card
