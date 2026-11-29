@@ -56,6 +56,15 @@ namespace UltraPuck.Game
             return i >= 0 && i == FirstPerson() ? Cosmetics.Mine : 0;
         }
 
+        /// <summary>Player <paramref name="i"/>'s colours (see <see cref="Cosmetics.MyColours"/>): like <see cref="StyleOf"/> (replays keep the plain ones).</summary>
+        private int ColoursOf(int i)
+        {
+            if (_mode == Mode.Replay) return 0;
+            if (_mode == Mode.Online && _session != null) return _session.ColoursOf(i);
+            if (_mode == Mode.Menu) return PreviewLooks ? Cosmetics.MyColours : 0;
+            return i >= 0 && i == FirstPerson() ? Cosmetics.MyColours : 0;
+        }
+
         /// <summary>Player <paramref name="i"/>'s Steam account, for their profile picture (0: none, a bot, or a replay).</summary>
         private ulong AccountOf(int i)
         {
@@ -86,6 +95,8 @@ namespace UltraPuck.Game
 
         /// <summary>Profile > Edit character, on the Dash trail row: a big player dashing back and forth over a dimmed screen.</summary>
         public bool PreviewDash;
+        /// <summary>Profile > Edit character > Colors: the big player stands turning slowly in their colours on this team (-1: off).</summary>
+        public int PreviewColours = -1;
         private PlayerView _dashView;
         private StyleFx _dashFx;
         private GameObject _dashDim;
@@ -111,7 +122,8 @@ namespace UltraPuck.Game
 
         private void DashPreview()
         {
-            var on = PreviewDash && _mode == Mode.Menu && _cam != null && !_menus.IsOpen;
+            var colours = PreviewColours >= 0;
+            var on = (PreviewDash || colours) && _mode == Mode.Menu && _cam != null && !_menus.IsOpen;
             _dashDimShown = Mathf.MoveTowards(_dashDimShown, on ? 1f : 0f, Clock.Dt * 5f);
             if (_dashView == null)
             {
@@ -127,6 +139,21 @@ namespace UltraPuck.Game
             if (_dashDim.activeSelf != _dashDimShown > 0f) _dashDim.SetActive(_dashDimShown > 0f);
             if (_dashView.Root.activeSelf != on) _dashView.Root.SetActive(on);
             if (!on) { _dashFx.Clear(); _dashClock = 0f; return; }
+            if (colours)
+            {
+                // standing in the middle of the preview spot, turning slowly, in this PC's colours on that team
+                _dashFx.Clear();
+                var look = Cosmetics.MyColours;
+                _dashView.Paint(Cosmetics.Body(look, PreviewColours), Cosmetics.Accent(look));
+                _dashView.Disguise(1f);
+                var spin = Time.unscaledTime * 0.6f;
+                var face = new Vector2(Mathf.Cos(spin), Mathf.Sin(spin));
+                Vector2 stillHit;
+                _dashView.Show(PreviewSpot() + Vector2.up * 1.5f, face, 1f, 1, 0f, 0, 0f, Vector2.zero, out stillHit);
+                _dashView.Status(false, false, false, false, null, false, 0f, false, false, face);
+                return;
+            }
+            { var look = Cosmetics.MyColours; _dashView.Paint(Cosmetics.Body(look, 0), Cosmetics.Accent(look)); _dashView.Disguise(1f); }
             // another trail picked: the old one's bits go at once
             // (and it dashes again straight away, so each style is seen as it's picked)
             if (Cosmetics.MyDash != _dashShownStyle)
@@ -476,10 +503,24 @@ namespace UltraPuck.Game
                 _mainMenu.Show(MainMenu.Page.Character);
                 yield return new WaitForSecondsRealtime(2.5f);
                 yield return Shot("profile-character");
-                _mainMenu.FocusRow(4);
+                // the Colors tab: the player in their colours (made up for the pictures, never saved), then each grid
+                Cosmetics.ShotColours = Cosmetics.PackColours(24, 33, 52, 41);
+                _mainMenu.ShotCharacter(2);
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("profile-colors");
+                for (var g = 0; g < 4; g++)
+                {
+                    if (g == 2) continue; // (no accent colour for now)
+                    _mainMenu.ShotCharacter(g == 3 ? 3 : 2, g);
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    yield return Shot("profile-swatches-" + new[] { "blue", "red", "accent", "banner" }[g]);
+                }
+                _mainMenu.ShotCharacter(3);
+                _mainMenu.FocusRow(2);
                 yield return new WaitForSecondsRealtime(0.4f);
                 yield return Shot("profile-title");
-                _mainMenu.FocusRow(1);
+                Cosmetics.ShotColours = -1;
+                _mainMenu.ShotCharacter(1);
                 for (var k = 1; k < Cosmetics.BoomNames.Length; k++)
                 {
                     Cosmetics.ShotLook = Cosmetics.Pack(4, k % Cosmetics.BannerNames.Length, k, 0, k % Cosmetics.TitleNames.Length);
@@ -490,7 +531,7 @@ namespace UltraPuck.Game
                     if (k == 4) { yield return new WaitForSecondsRealtime(0.6f); yield return Shot("boom-4-BlackHole-later"); }
                 }
                 // the dash preview: the big player, a moment into a dash
-                _mainMenu.FocusRow(0);
+                _mainMenu.ShotCharacter(0);
                 for (var k = 1; k < Cosmetics.DashNames.Length; k++)
                 {
                     Cosmetics.ShotLook = Cosmetics.Pack(k, (k + 5) % Cosmetics.BannerNames.Length, 0);
@@ -498,6 +539,7 @@ namespace UltraPuck.Game
                     yield return new WaitForSecondsRealtime(0.25f);
                     yield return Shot("dash-" + k + "-" + Cosmetics.DashNames[k]);
                 }
+                _mainMenu.ShotCharacter(3);
                 for (var k = 0; k < Cosmetics.BannerNames.Length; k++)
                 {
                     Cosmetics.ShotLook = Cosmetics.Pack(0, k, 0, k == 0 ? 0 : (k * 5) % Cosmetics.BannerColourNames.Length);

@@ -79,6 +79,8 @@ so whoever works next knows what changed.
   Card editor: `Card Editor.bat` (`Tools/card_editor.py` + `card_editor.html`, a local page on 127.0.0.1:8765).
   Arena maker: `Tools/arena_maker.html` (open it in a browser, no server): paint the four arena layers from a tileset on each rink's
   canvas grid and export the Custom_Arenas zip. Its rink walls come from the map files: `python Tools/arena_maker_rinks.py` after changing a rink.
+  "Test in game" (T) needs `Arena Maker.bat` (`Tools/arena_maker.py`, 127.0.0.1:8766): it saves the zip to %TEMP% and starts
+  `Builds/Windows/UltraPuck.exe` with `ULTRAPUCK_ARENA_TEST=<zip>` (`GameRunner.StartArenaTest`: free play vs a bot, nothing saved).
   Its stat and finish dropdowns read `StatNames` / `CardDef.FinishNames` from `Core/Cards.cs`, so new ones show up by themselves; new card
   keys need adding to `ORDER` / the form in the html (unknown keys are kept as they are).
 - Button pictures: Kenney Input Prompts (CC0) in `StreamingAssets/InputPrompts/` (`Xbox`, `PlayStation`, `Switch`,
@@ -87,6 +89,60 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Purification (chaos card).** Art from the owner's Purification.jpg.
+  Only rolled while a chaos card is in play (`CardLibrary.ChaosRoll`; allowed even with one kind already in play), never in
+  a Team Vote (shared hand). Taking it (`Simulation.TakePicked`) is not a pick: `Simulation.Purify` takes every chaos card
+  out of everyone's hands and clears what they left (extra pucks, Smash damage and flights), it isn't kept, and the pick
+  goes on from the rest of the same hand. Looks: "aura": "heal" (`CardDef.Aura`) instead of the glitch: a breathing
+  green glow and plus signs rising (`CardScreen.HealAura`). Stat `Purify`, `GameState.Purifications`. Test
+  `PurificationClearsChaosAndThePickGoesOn`; screenshot scene `purify`. Protocol 120.
+- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Smash as a pinball.** Flights keep full steering; the light
+  drag lasts until they slow below `SmashFlightEnd` (10; the time is only a cap); flying players bounce off the boards
+  from `WallBounce` (0.5) at 0 % up to `SmashBounceMax` (0.9) at 100 % (`Simulation.SmashBounce`); knock-outs
+  from 130 % (still the first boards near the check). Protocol 118.
+  Smash hits look heavier the more damage (`HitPower` raised towards 1 by damage/100: lightning and the big thud from
+  about 60 %, the full hit at 100 %). Protocol 119.
+- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **free play cards for bots, Smash harder, bots slip.** Free play's
+  card editor (Y / Triangle, Tab) now goes round everyone: the people here, then the bots (`GameRunner` OpenEditor list;
+  the heading says "Name's cards (bot) · 2 of 4"). Smash: knockback 1 + damage/20, flights 3x as long (1.5 s + 7.5 s per
+  100 %, at most 12 s). Bots no longer tech or Counter perfectly: `Bot.Roll` (a hash, the same on every PC) lets them try a
+  tech about 40 % of the time, pressing 0.06-0.3 s early (late ones miss the 0.2 s window), and Counter about 45 % of
+  threats, sometimes too early. Screenshot runs now take no input at all (`LocalPlayers.Blocked` while ULTRAPUCK_SHOTS is set:
+  a controller in use in another copy of the game had changed tabs and saved colour picks). Edit character always has the
+  Hockey Rink behind it (`GameRunner.CharacterRink`; the menu's own rink comes back after, never saved).
+- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Edit character in tabs, colours.** Profile > Edit character has
+  tabs (L1 / R1, Q / E, or click): Dash Trail, Goal Animation, Colors, Goal Banner (`MainMenu._charTab`, `CharacterTabs`).
+  Colors: Blue team, Red team and Accent colour open swatch grids (`SwatchGrid` / `SwatchTick`: the stick moves round it,
+  picking as it goes; A / B done; the mouse hovers and clicks), with the player shown big on the right in those colours,
+  standing and turning (`GameRunner.PreviewColours`). Goal Banner: banner, Banner colour (the accent grid; swatch 0 = the
+  team's colour), title. Grids in `Cosmetics` (`TeamSwatch` 10x7: red runs yellow to pink, blue green to violet, muted to
+  bright to dark down; `AccentSwatch` 15x7: greys, then the rainbow; swatch 0 is the default). Picks in prefs
+  `look_blue` / `look_red` / `look_accent` / `look_banner_swatch`, packed into a second number (`Cosmetics.MyColours`)
+  sent with the look: the looks lists now hold two numbers a player (`NetSession.StyleOf` / `ColoursOf`); protocol bump.
+  Players are painted with `PlayerView.Paint(body, accent)` (body on their team, its arrow lighter; the symbol in the
+  accent); Double Agent, RAGE and Counter still tint over it. Replays keep the plain colours. **Accent colour put aside**
+  (the owner wants symbols white): no Accent row, `Cosmetics.Accent` always white; the accent grid stays for the banner.
+- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Smash tuned.** Card text: flavour "Show me your moves!", no
+  face rows, text "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out of the arena. Brake as
+  you hit the boards to recover." Checks knock 1 + damage/40 times as hard (`SmashKnockPer`); a check's flight lasts
+  0.5 s + 2.5 s per 100 % (`SmashFlightTime` / `SmashFlightPer100`, at most 4 s) with light drag (`SmashDrag` 0.8, braking
+  doesn't slow it: brake is the tech at the boards) and little control: at 50 % about 2.7x as far as at 0 %, at 100 % still
+  bouncing round after 2.5 s. The hit pause grows with damage (x(1 + damage/200), at most 1.75x). Knock-outs only from 140 %
+  (`SmashMinDamage`) and only off the first boards hit after the check, within 6 units of where it landed (`SmashFrom`,
+  `SmashFirst`, `SmashOutReach`). Test `SmashHitsGetBiggerWithDamageAndKnockOutsNeed140NearTheBoards`.
+- unreleased (Claude, 29 Nov 2026): **Smash chaos card; protocol 114.** `ultrapuck.smash` (chaos, max 1, the owner's art;
+  `Stats.Smash`, on for everyone while anyone holds it: `Simulation.SmashOn`). The other team's checks add damage %
+  (`Smashed`: up to `Tuning.SmashHit` 12 % by how squarely it landed x the checker's Knockback Given; a countered check
+  damages the checker) and knock 1 + damage/100 times as hard (`SmashKnock`; weight still divides it, so heavy players
+  take the same damage but fly less far). For `SmashFlightTime` after a check, hitting the boards (`SmashWall`, from the
+  player movement loop: velocity before vs after `CollideWalls` / stones) at `SmashOutSpeed` 20+ with `SmashMinDamage`
+  60 %+ is a knock-out (`KnockOut`, back after `SmashRespawn` 3 s at 0 %): so distance to the boards and damage both
+  count. Tech: brake pressed (`Control`) opens `TechWindow` 0.2 s, then `TechLockout` 0.6 s before another press
+  counts; hitting the boards inside it stops you dead (`Techs`). Damage back to 0 at every face-off. Bots tech every
+  other hit (`Bot.Think`). HUD: `Hud.SmashMeters`, a row of name + % boxes along the bottom middle (white, yellow, orange,
+  red; shakes on a hit; OUT). Tech flash + sound in `GameRunner` (`_seenTechs`). New PlayerState `Damage`, `SmashFlight`,
+  `TechWindow`, `TechLock`, `SmashHits`, `Techs`. Tests `Smash*`; screenshot scene `smash`. Only checks deal damage
+  (not Shockwave / Puck Gun). Numbers untested in a real match.
 - unreleased (Claude, 28 Nov 2026): **Dash Up card; protocol 113.** `ultrapuck.dashup` (tier B, max 3, the owner's
   art): `DashPower` x1.5 (dash speed) and `KnockbackGiven` x1.5 (checks), stacking (three: x3.375). Adding a card moved
   the random draws and showed that Double Card could give the same card twice (one with max > 1): `GiveRandom` now
@@ -136,10 +192,10 @@ so whoever works next knows what changed.
   `Effects.CounterFlash` (a quick starburst, `Draw.Star`), bigger on a counter that hit; the player is purple while
   countering (`PlayerView.Disguise` counter); the cooldown bar shares Invisibility's row. Tests `Counter*`; screenshot
   scene `counter`.
-  otherwise 50% as before. Test `TeamPlayBetweenTwoHoldersIsTwiceAsFast`; the screenshot scene `dip` now shows Team Play.
-- unreleased (Claude, 28 Nov 2026): **Charge auto-aim with the puck too, its setting, alternative bindings.** The
 - unreleased (Claude, 28 Nov 2026): **Team Play stacks between two holders; protocol 108.** A pass from a Team Play
   holder to a teammate who has it too makes both 100% faster for 3 s (`Simulation.Passed`, twice `PassSpeedBoost`);
+  otherwise 50% as before. Test `TeamPlayBetweenTwoHoldersIsTwiceAsFast`; the screenshot scene `dip` now shows Team Play.
+- unreleased (Claude, 28 Nov 2026): **Charge auto-aim with the puck too, its setting, alternative bindings.** The
   controller auto-aim on charge (`LocalPlayers.Sample`, `GameRunner` `NetAim`) now works while carrying as well, only
   while the right stick is still; Settings > Controls > "Charge auto-aim" (`Settings.ChargeAutoAim`, on by default).
   Bindings: several actions may share a key or button (`Controls.SetKey` / `SetPad` no longer take it off others);
@@ -152,10 +208,10 @@ so whoever works next knows what changed.
   protocol 107.** "Chaos cards stack" is now "Multiple chaos cards" (`Settings.MultiChaos`, key `multi_chaos`, same bit
   1 of the rules byte after Knock-away, `Tuning.MultiChaos`, off by default): off, once a chaos card is held no other
   kind is offered (`CardLibrary.ChaosRoll`). Cards with `"stacks": true` (`CardDef.Stacks`: Giant Nets, More Pucks) can
-  (two lines, last line just above the controls); keep hints under about 170 characters. Tests
-  `TwoGiantNetsMakeTheNetsThreeTimesAsWide`, `ChaosCardsOneKindAtATimeUnlessMultiple`; screenshots `chaos-nets-3x`,
   come again either way; others (Double Dip) never once held. Giant Nets copies add up: `Simulation.WideCopies`, one
   copy 2x wide, two 3x (`MaxWide`, maps cached per count in `_wideMaps`). The focused row's hint in the menus word-wraps
+  (two lines, last line just above the controls); keep hints under about 170 characters. Tests
+  `TwoGiantNetsMakeTheNetsThreeTimesAsWide`, `ChaosCardsOneKindAtATimeUnlessMultiple`; screenshots `chaos-nets-3x`,
   `match-settings-chaos`, `match-settings-picking`.
 - unreleased (Claude, 28 Nov 2026): **Wavedash (was Movement Tech), Wavedash for everyone rule, Double Dip, pause over
   the cards, new pick defaults; protocol 106.** The card is now `ultrapuck.wavedash` ("Wavedash", flavour "Movement
@@ -177,10 +233,10 @@ so whoever works next knows what changed.
   card at each place, `CardScreen.EdCard`). Bug found by the new card shifting the deals: a one-a-team card (Swap,
   Portal Gun) that came as Double Card's *first* gift stayed in a teammate's Choose deck; now every card a pick brings
   goes through `OneATeamTaken`. `EveryCardIsOfferedAsOftenAsAnyOther` allows 0.9 of an even share (one utility a hand
-  shows only on a screen with someone of the holder's team on it (`GameRunner.TeamHere`; replays show it to all).
-  `Simulation.LaserPath` now steps the ghost puck exactly as the real one moves (tick by tick, `Substeps`, MovePuck's
   makes the utilities a little rarer). 304 tests pass, build, screenshots (editor, side previews, new card).
 - unreleased (Claude, 28 Nov 2026): **Laser Sights for the team only, exact bounces, infinity mirror finish.** The laser
+  shows only on a screen with someone of the holder's team on it (`GameRunner.TeamHere`; replays show it to all).
+  `Simulation.LaserPath` now steps the ghost puck exactly as the real one moves (tick by tick, `Substeps`, MovePuck's
   split into steps of half a puck radius, drag and Momentum at the end of each tick): before, fixed 0.2 steps came off
   curved boards (many short walls) at a different angle. Test `LaserSightsFollowTheRealPuckRoundACurvedCorner` (the real
   shot stays within 0.1 of the line). New card finish **"infinity"** (`Card.shader` special 12, `CardDef.FinishNames`,
@@ -391,6 +447,11 @@ so whoever works next knows what changed.
   only where there's ice both sides and no net; saved as "across" / "up" run lengths in the editor block, written as
   straight open walls (`WallRuns`); spawns keep off them, the bots' route goes round them, and a rink whose walls cut
   one net off from the other isn't ready to play.
+- unreleased (Claude, 27 Nov 2026): **arena maker "Test in game".** Button (T) on the page sends the arena zip to
+  `Tools/arena_maker.py` (started by `Arena Maker.bat`, which also opens the page from disk), which closes the last
+  test game and starts the build with env `ULTRAPUCK_ARENA_TEST`. The game loads that zip as `_shotArena` on its rink
+  (`UseMap(rink, false)`, `ChooseArena` saves nothing while it's set) and goes into free play: keyboard + first
+  controller vs one bot. No rules change, protocol unchanged.
 - 0.1.76 (Claude, 26 Nov 2026): **card pick changes, protocol 92.** Others' picks no longer dealt
   to watch: `CardScreen.Minis` shows each card someone on another PC (or a bot) has chosen as a mini card at the side
   (your team left, the other team right, names over them), a click shows it full size (`_bigMini`); with nobody here

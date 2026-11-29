@@ -53,6 +53,8 @@ namespace UltraPuck.Core
         public bool Stacks;
         /// <summary>The card's body (everything but the picture, frame and text) pure black, for OLED screens, display only: "pureBlack": true.</summary>
         public bool PureBlack;
+        /// <summary>A look round the card instead of a chaos card's glitch, display only: "aura": "heal" (a green healing glow).</summary>
+        public string Aura;
         /// <summary>Every "finish" a card file may use (see Card.shader for what each looks like).</summary>
         public static readonly string[] FinishNames =
             { "foil", "polychrome", "holo", "pearl", "starfield", "gilded", "prism", "frosted", "neon", "aurora", "molten", "glitch", "glass", "borealis", "rainbow", "infinity" };
@@ -97,7 +99,7 @@ namespace UltraPuck.Core
             "DashPower", "ExtraDashes", "Size", "Weight", "KnockbackGiven", "KnockbackTaken",
             "HeadStart", "DoubleAgent", "Pylons", "PuckGun", "Invisibility", "FriendlyFire", "Shockwave", "Swap", "PassRefresh", "PassRefreshTeam", "IceTrail",
             "QuickShotFull", "GhostShot", "CannonBall", "PassSpeed", "StoneWall", "PortalGun", "SlotMachine",
-            "Choose", "DoubleCard", "NewHand", "Rage", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter",
+            "Choose", "DoubleCard", "NewHand", "Rage", "Purify", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter", "Smash",
         };
 
         /// <summary>Stats that need the utility button (Triangle / Y). Used to offer only one utility at a time.</summary>
@@ -133,6 +135,7 @@ namespace UltraPuck.Core
                     Chaos = Json.Get(o, "chaos") is bool && (bool)Json.Get(o, "chaos"),
                     Stacks = Json.Get(o, "stacks") is bool && (bool)Json.Get(o, "stacks"),
                     PureBlack = Json.Get(o, "pureBlack") is bool && (bool)Json.Get(o, "pureBlack"),
+                    Aura = Json.Str(Json.Get(o, "aura"), null),
                     Odds = Json.Get(o, "odds") != null ? Math.Max(1, Math.Min(1000, Json.Int(Json.Get(o, "odds"), what + ".odds"))) : 100,
                 };
                 if (string.IsNullOrEmpty(c.Id)) throw new FormatException(what + ": needs an id");
@@ -281,6 +284,8 @@ namespace UltraPuck.Core
                 case "LaserSight": st.LaserSight = Count(st.LaserSight, m); break;
                 case "Wavedash": case "MovementTech": st.Wavedash = Count(st.Wavedash, m); break; // (its name before)
                 case "DoubleDip": st.DoubleDip = Count(st.DoubleDip, m); break;
+                case "Smash": st.Smash = Count(st.Smash, m); break;
+                case "Purify": break; // (taking it clears the chaos cards: Simulation.Purify; it's never kept)
                 case "Counter": st.Counter = Count(st.Counter, m); break;
                 case "IceTrail": st.IceTrail = Count(st.IceTrail, m); break;
                 case "QuickShotFull": st.QuickShotFull = Count(st.QuickShotFull, m); break;
@@ -329,6 +334,9 @@ namespace UltraPuck.Core
             foreach (var c in Cards) if (IsChoose(c.Index) || IsDouble(c.Index)) list.Add(c.Index);
             return list.ToArray();
         }
+
+        /// <summary>Purification (chaos): taking it clears every chaos card, and the pick carries on (it's never kept).</summary>
+        public bool IsPurify(int index) { return HasStat(index, "Purify"); }
 
         /// <summary>New Hand: taking it re-rolls the hand straight away, and it re-rolls later hands.</summary>
         public bool IsNewHand(int index) { return HasStat(index, "NewHand"); }
@@ -385,7 +393,10 @@ namespace UltraPuck.Core
                 foreach (var c in q.Cards) if (IsChaosIndex(c) && !held.Contains(c)) held.Add(c);
             foreach (var c in held) if (!Cards[c].Stacks && !not.Contains(c)) not.Add(c);
             if (!multi && held.Count > 0)
-                for (var c = 0; c < Cards.Count; c++) if (Cards[c].Chaos && !held.Contains(c) && !not.Contains(c)) not.Add(c);
+                for (var c = 0; c < Cards.Count; c++) if (Cards[c].Chaos && !held.Contains(c) && !not.Contains(c) && !IsPurify(c)) not.Add(c);
+            // Purification only once there's chaos to clear
+            if (held.Count == 0)
+                for (var c = 0; c < Cards.Count; c++) if (IsPurify(c) && !not.Contains(c)) not.Add(c);
             var got = DrawOffer(s, i, 1, not.ToArray(), true);
             return got.Length > 0 ? got[0] : -1;
         }

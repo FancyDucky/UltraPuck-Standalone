@@ -230,7 +230,19 @@ namespace UltraPuck.Core
             if (s.Carrier == i && me.Stats.Invisibility > 0 && me.InvisCooldown <= Fix.Zero && (s.Tick & 1) == 0) b |= PlayerInput.Utility;
             // Counter: just before something from the other team lands (a check coming in, a hard shot on its way, a
             // shockwave about to go off within reach)
-            if (me.Stats.Counter > 0 && me.CounterCooldown <= Fix.Zero && me.CounterTime <= Fix.Zero && Incoming(sim, s, i)) b |= PlayerInput.Utility;
+            // (not every time, and not always in time: about 45 % of threats, sometimes pressed too early so it's over first)
+            if (me.Stats.Counter > 0 && me.CounterCooldown <= Fix.Zero && me.CounterTime <= Fix.Zero)
+            {
+                var block = s.Tick / 30;
+                if (Roll(block, i + 7) % 100 < 45 && Incoming(sim, s, i, Fix.Ratio(8 + (int)(Roll(block, i + 99) % 40), 100))) b |= PlayerInput.Utility;
+            }
+            // Smash: flying at the boards from a check, a bot tries to tech about 40 % of the time, pressing brake
+            // 0.06-0.3 s before it hits (so the later presses run out before it gets there)
+            if (me.SmashFlight > Fix.Zero && me.Vel.SqrLength > Fix.FromInt(64) && Roll(me.SmashHits, i + 3) % 100 < 40)
+            {
+                var lead = Fix.Ratio(6 + (int)(Roll(me.SmashHits, i + 51) % 25), 100);
+                if (sim.Map.Blocked(me.Pos, me.Pos + me.Vel * lead)) b |= PlayerInput.ChargeBrake;
+            }
             // Swap: bots wait SwapBotCooldown between uses. Throw when a foe is ahead; teleport when the rock is usefully far.
             if (me.Stats.Swap > 0 && me.SwapCooldown <= Fix.Zero && rockHeld < 0)
             {
@@ -672,10 +684,20 @@ namespace UltraPuck.Core
         /// Counter (bots): something from the other team about to reach <paramref name="i"/>: a check closing in (under
         /// about 0.2 s away), a hard shot or pass of theirs heading this way, or a charged shockwave already big enough.
         /// </summary>
-        private static bool Incoming(Simulation sim, GameState s, int i)
+        /// <summary>A number from <paramref name="a"/> and <paramref name="b"/> that looks random but is the same on every PC (for bots' slips).</summary>
+        private static uint Roll(int a, int b)
+        {
+            unchecked
+            {
+                var h = (uint)a * 2654435761u ^ (uint)b * 2246822519u;
+                h ^= h >> 15; h *= 2654435761u; h ^= h >> 13;
+                return h;
+            }
+        }
+
+        private static bool Incoming(Simulation sim, GameState s, int i, Fix soon)
         {
             var me = s.Players[i];
-            var soon = Fix.Ratio(1, 5);
             for (var j = 0; j < s.Players.Length; j++)
             {
                 var q = s.Players[j];

@@ -121,6 +121,8 @@ input[type=range]{flex:1}
       <p class="note" id="expinfo"></p>
       <button class="big" id="export">Export arena .zip</button>
       <p class="note">Drop the zip in the <b>Custom_Arenas</b> folder next to UltraPuck.exe. In the game, press up / down on the rink screen to pick it.</p>
+      <button id="test" style="width:100%;margin-top:8px" title="Start the game in free play on this arena (T)">Test in game<kbd>T</kbd></button>
+      <p class="note">Plays this arena in free play against a bot, without exporting it. Needs <b>Arena Maker.bat</b> running (it opens this page too) and a game build. Testing again closes the last test game.</p>
     </div>
   </aside>
 
@@ -731,6 +733,7 @@ $('save').onclick = () => download(new Blob([JSON.stringify(projectData())], { t
 $('open').onclick = () => $('openFile').click();
 $('openFile').onchange = e => { if (e.target.files[0]) readFile(e.target.files[0]); e.target.value = ''; };
 $('export').onclick = exportZip;
+$('test').onclick = testInGame;
 $('rotL').onclick = () => rotateStamp(false);
 $('rotR').onclick = () => rotateStamp(true);
 $('flipX').onclick = () => flipStamp(true);
@@ -759,6 +762,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'g') toggle('game', 'game');
   else if (k === 'h') toggle('guides', 'guides');
   else if (k === 'a') toggle('all', 'all');
+  else if (k === 't') testInGame();
   else if (k === 'x') flipStamp(true);
   else if (k === 'y') flipStamp(false);
   else if (k === 'z') rotateStamp(!e.shiftKey);
@@ -844,23 +848,52 @@ async function layerPng(k, scale) {
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   return new Uint8Array(await blob.arrayBuffer());
 }
+function usedLayers() { return LAYERS.filter(L => S.layers[L.key].some(id => id >= 0)); }
+/** The arena zip the game reads: each painted layer's picture and arena.json. */
+async function arenaZip(used) {
+  const scale = exportScale(), files = [];
+  for (const L of used) files.push({ name: L.file, data: await layerPng(L.key, scale) });
+  files.push({ name: 'arena.json', data: new TextEncoder().encode(JSON.stringify(Object.assign({ name: S.name || 'My Arena', rink: S.rink }, S.clouds ? { clouds: true } : {}), null, 2) + '\n') });
+  return makeZip(files);
+}
 async function exportZip() {
-  const used = LAYERS.filter(L => S.layers[L.key].some(id => id >= 0));
+  const used = usedLayers();
   if (!used.length) { toast('Paint something first'); return; }
   const btn = $('export'); btn.disabled = true; btn.textContent = 'Exporting...';
   try {
-    const scale = exportScale(), files = [];
-    for (const L of used) files.push({ name: L.file, data: await layerPng(L.key, scale) });
-    files.push({ name: 'arena.json', data: new TextEncoder().encode(JSON.stringify(Object.assign({ name: S.name || 'My Arena', rink: S.rink }, S.clouds ? { clouds: true } : {}), null, 2) + '\n') });
-    download(makeZip(files), safeName(S.name) + '.zip');
+    download(await arenaZip(used), safeName(S.name) + '.zip');
     toast('Exported ' + used.map(l => l.name).join(', '));
   } catch (e) { toast('Export failed: ' + e.message); }
   btn.disabled = false; btn.textContent = 'Export arena .zip';
 }
 
+// ------------------------------------------------------------------ test in game
+
+/** Test in game: sends the zip to Tools/arena_maker.py (Arena Maker.bat), which starts the game in free play on it. */
+const HELPER = 'http://127.0.0.1:8766/';
+async function testInGame() {
+  const btn = $('test');
+  if (btn.disabled) return;
+  const used = usedLayers();
+  if (!used.length) { toast('Paint something first'); return; }
+  btn.disabled = true; btn.textContent = 'Starting the game...';
+  try {
+    const zip = await arenaZip(used);
+    let r = null;
+    try { r = await fetch(HELPER + 'test?name=' + encodeURIComponent(safeName(S.name)), { method: 'POST', body: zip, headers: { 'Content-Type': 'application/zip' } }); }
+    catch (e) { /* the helper isn't running */ }
+    if (!r) toast('Start Arena Maker.bat first: it lets this page open the game');
+    else {
+      const j = await r.json().catch(() => ({}));
+      toast(j.ok ? 'Starting the game on ' + (S.name || 'My Arena') + '...' : "Couldn't start the game: " + (j.error || r.status));
+    }
+  } catch (e) { toast('Test failed: ' + e.message); }
+  btn.disabled = false; btn.innerHTML = 'Test in game<kbd>T</kbd>';
+}
+
 // ------------------------------------------------------------------ start
 
-window.arenaMaker = { S, loadTileset, setRink, openProject, projectData, exportZip, makeZip, layerPng, fit };
+window.arenaMaker = { S, loadTileset, setRink, openProject, projectData, exportZip, testInGame, arenaZip, makeZip, layerPng, fit };
 let restored = false;
 try {
   const p = JSON.parse(localStorage.getItem('ultrapuck-arena-maker') || 'null');

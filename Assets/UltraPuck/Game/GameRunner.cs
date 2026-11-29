@@ -64,6 +64,8 @@ namespace UltraPuck.Game
         private readonly List<int> _seenShocks = new List<int>(), _seenRefreshes = new List<int>();
         /// <summary>Counter: uses and things turned back seen so far, per player (the flash plays when they go up).</summary>
         private readonly List<int> _seenCounters = new List<int>(), _seenCounterHits = new List<int>();
+        /// <summary>Smash: techs seen so far, per player (a flash when it goes up).</summary>
+        private readonly List<int> _seenTechs = new List<int>();
         private readonly float[] _cooldowns = new float[3];
         private float _shake;
         private readonly List<Vector2> _impactsThisFrame = new List<Vector2>();
@@ -191,6 +193,7 @@ namespace UltraPuck.Game
             _viewer.OnExport = (from, to, copy) => StartCoroutine(ExportClip(from, to, copy));
             _viewer.NameOf = SeatName;
             _hud.StyleOf = StyleOf;
+            _hud.ColoursOf = ColoursOf;
             // the Black Hole explosion pulls everyone in, so the game itself has to know (it goes with the controls)
             _local.LookFor = slot => slot == FirstPerson() && Cosmetics.MyBoom == Cosmetics.BlackHoleBoom ? PlayerInput.LookPull : (byte)0;
             _hud.PictureOf = i => SteamNet.Avatar(AccountOf(i));
@@ -207,6 +210,7 @@ namespace UltraPuck.Game
             SetUpCamera();
             _mainMenu.Show(MainMenu.Page.Main);
             if (ShotDir != null) StartCoroutine(Shots());
+            else if (!string.IsNullOrEmpty(ArenaTestFile)) StartArenaTest(ArenaTestFile);
             else if (_local.AddDemoPlayers() > 0) StartMatch(System.Environment.GetEnvironmentVariable("ULTRAPUCK_FREEPLAY") == "1");
             else if (System.Environment.GetEnvironmentVariable("ULTRAPUCK_MENUTEST") != null)
             {
@@ -226,6 +230,35 @@ namespace UltraPuck.Game
                 PickACard();
             }
             else _mainMenu.Show(MainMenu.Page.Title); // a normal start: "press any button" first
+        }
+
+        /// <summary>ULTRAPUCK_ARENA_TEST=zip: the arena maker's "Test in game" (Tools/arena_maker.py starts the game with it).</summary>
+        private static readonly string ArenaTestFile = System.Environment.GetEnvironmentVariable("ULTRAPUCK_ARENA_TEST");
+
+        /// <summary>
+        /// Straight into free play on the arena in <paramref name="zip"/>, on its rink: the keyboard player (and the
+        /// first controller, as usual) against one bot. Nothing is saved: not the rink, not the arena pick.
+        /// </summary>
+        private void StartArenaTest(string zip)
+        {
+            ArenaSkin a = null;
+            try { a = ArenaSkin.FromZip(System.IO.File.ReadAllBytes(zip), System.IO.Path.GetFileName(zip), PlainMapFiles(), RinkNameOf); }
+            catch (System.Exception ex) { Debug.LogWarning("Ultra Puck: the arena to test couldn't be read: " + ex.Message); }
+            if (a == null || a.Rink == null)
+            {
+                Debug.LogWarning("Ultra Puck: no arena to test in " + zip);
+                _mainMenu.Show(MainMenu.Page.Title);
+                return;
+            }
+            var rink = _mapFiles.IndexOf(a.Rink);
+            if (rink >= 0) UseMap(rink, false);
+            _shotArena = a;
+            Debug.Log("Ultra Puck: testing the arena " + a.Name + " on " + RinkName(_mapIndex));
+            _local.Slots.Add(new LocalPlayers.Slot { Device = UnityEngine.InputSystem.Keyboard.current, Team = 0, Colour = 0 });
+            _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true, Name = "Bot" });
+            _local.AssignTeams();
+            _mainMenu.Show(MainMenu.Page.None);
+            StartMatch(true);
         }
 
         private void LogDevicesLater() { LogDevices("after 3 s"); }
@@ -599,6 +632,11 @@ namespace UltraPuck.Game
                 yield return Shot("start");
                 _state.Players[0].Cards = new[] { 0, 1, 1 };
                 _state.Players[2].Cards = new[] { 2 };
+                // more cards, so the corner list's little cards show a few colours (a duplicate, a chaos card)
+                int Idx(string id) { var c = _cards != null ? _cards.ById(id) : null; return c != null ? c.Index : 0; }
+                _state.Players[0].Cards = new[] { 0, 1, 1, Idx("ultrapuck.lasersight"), Idx("ultrapuck.wavedash") };
+                _state.Players[1].Cards = new[] { Idx("ultrapuck.portalgun") };
+                _state.Players[2].Cards = new[] { 2, Idx("ultrapuck.morepucks") };
                 _state.Players[0].Goals = 2; _state.Players[1].Assists = 1; _state.Players[2].Saves = 3; _state.Players[2].Bumps = 2;
                 _state.Score[0] = 2; _state.Score[1] = 1;
                 _shotBoard = true;
@@ -629,11 +667,6 @@ namespace UltraPuck.Game
                 }
                 _state.Score[0] = 4; _state.Score[1] = 2;
                 _state.LastScorer = 0;
-                // more cards, so the corner list's little cards show a few colours (a duplicate, a chaos card)
-                int Idx(string id) { var c = _cards != null ? _cards.ById(id) : null; return c != null ? c.Index : 0; }
-                _state.Players[0].Cards = new[] { 0, 1, 1, Idx("ultrapuck.lasersight"), Idx("ultrapuck.wavedash") };
-                _state.Players[1].Cards = new[] { Idx("ultrapuck.portalgun") };
-                _state.Players[2].Cards = new[] { 2, Idx("ultrapuck.morepucks") };
                 _state.Phase = Phase.GameOver;
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return Shot("gameover");
@@ -938,6 +971,29 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("purify"))
+            {
+                // Purification flying into the corner of a pick (its green healing aura, no glitch)
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 3;
+                yield return new WaitForSecondsRealtime(0.8f);
+                PickACard();
+                if (_cards != null && _state.Players.Length > 0)
+                {
+                    var offer = new List<int>();
+                    foreach (var id in new[] { "ultrapuck.momentum", "ultrapuck.loyal", "ultrapuck.portalgun", "ultrapuck.purification" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                    _state.Players[0].Offer = offer.ToArray();
+                }
+                yield return new WaitForSecondsRealtime(2.2f);
+                yield return Shot("purify-1");
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("purify-2");
+                GoMainMenu();
+            }
+
             if (want("chaos"))
             {
                 // chaos cards: Giant Nets flying into the corner of a pick (a hand of three and the chaos card last), in free play's card
@@ -991,6 +1047,10 @@ namespace UltraPuck.Game
                 if (wide != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], wide.Index); _cards.Recompute(_state); }
                 yield return new WaitForSecondsRealtime(1.2f);
                 yield return Shot("chaos-nets");
+                // Giant Nets stacks: a second copy, three times as wide
+                if (wide != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], wide.Index); _cards.Recompute(_state); }
+                yield return new WaitForSecondsRealtime(1.2f);
+                yield return Shot("chaos-nets-3x");
                 // More Pucks: an extra puck beside the kick-off spot
                 var more = _cards != null ? _cards.ById("ultrapuck.morepucks") : null;
                 if (more != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], more.Index); _cards.Recompute(_state); _sim.ResetPuck(_state); }
@@ -1021,10 +1081,6 @@ namespace UltraPuck.Game
                     var offer = new List<int>();
                     foreach (var id in new[] { "ultrapuck.momentum", "ultrapuck.loyal", "ultrapuck.portalgun", "ultrapuck.stonewall" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
                     _state.Players[0].Offer = offer.ToArray();
-                // Giant Nets stacks: a second copy, three times as wide
-                if (wide != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], wide.Index); _cards.Recompute(_state); }
-                yield return new WaitForSecondsRealtime(1.2f);
-                yield return Shot("chaos-nets-3x");
                 }
                 yield return new WaitForSecondsRealtime(2.2f);
                 yield return Shot("cardfx-1");
@@ -1093,6 +1149,48 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("smash"))
+            {
+                // Smash: the damage row at the bottom (0, 75 and 160 %), a tech off the boards, then a knock-out
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _shotNoInput = true;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(0.3f);
+                var card = _cards != null ? _cards.ById("ultrapuck.smash") : null;
+                if (card != null && _state.Players.Length > 2)
+                {
+                    _sim.GiveCard(_state, _state.Players[0], card.Index);
+                    _cards.Recompute(_state);
+                    _state.Players[1].Damage = Fix.FromInt(75); _state.Players[1].SmashHits++;
+                    _state.Players[2].Damage = Fix.FromInt(160); _state.Players[2].SmashHits++;
+                    yield return new WaitForSecondsRealtime(0.15f);
+                    yield return Shot("smash-meters");
+                    // a tech: flying at the top boards with brake just pressed
+                    var top = _sim.Map.BoundsMax.Y;
+                    var v = _state.Players[1];
+                    v.Pos = new FixVec2(Fix.FromInt(-4), top - Fix.FromInt(3)); v.Vel = new FixVec2(Fix.Zero, Fix.FromInt(30));
+                    v.SmashFlight = Fix.One; v.TechWindow = Fix.One; v.HitLag = Fix.Zero;
+                    yield return new WaitForSecondsRealtime(0.18f);
+                    yield return Shot("smash-tech");
+                    // a knock-out: 160 % sent flying into the boards
+                    var k = _state.Players[2];
+                    k.Pos = new FixVec2(Fix.FromInt(4), top - Fix.FromInt(3)); k.Vel = new FixVec2(Fix.Zero, Fix.FromInt(40));
+                    k.SmashFlight = Fix.One; k.TechWindow = Fix.Zero; k.HitLag = Fix.Zero;
+                    yield return new WaitForSecondsRealtime(0.15f);
+                    yield return Shot("smash-out");
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    yield return Shot("smash-out-later");
+                }
+                _shotNoInput = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("counter"))
             {
                 // Counter: the flash as it starts (two moments), the player purple meanwhile, then the bigger burst of
@@ -1128,9 +1226,45 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("samedraw"))
+            {
+                // Same Draw: you and a bot teammate get the same cards; the bot's cursor locks in (green border)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Colour = 0, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.SameDraw = true;
+                yield return new WaitForSecondsRealtime(0.8f);
+                _sim.StartPicking(_state, new List<int> { 0, 1 });
+                yield return new WaitForSecondsRealtime(2.4f);
+                yield return Shot("samedraw");
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("pausemenu"))
+            {
+                // a local match's pause menu and its match settings page
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return new WaitForSecondsRealtime(0.5f);
+                _menus.FreePlay = false;
+                _menus.OpenPause("Shot");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("pause");
                 _menus.ShowMatchSettings();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings");
+                _menus.ShotFocus("Multiple chaos cards"); // (a long hint: on two lines)
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("match-settings-chaos");
+                _menus.ShotFocus("Picking");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("match-settings-picking");
                 _menus.ShowCardList();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("card-list");
@@ -1188,45 +1322,9 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
                 _menus.FreePlay = false;
                 _menus.OpenPause("Shot");
-            if (want("samedraw"))
-            {
-                // Same Draw: you and a bot teammate get the same cards; the bot's cursor locks in (green border)
-                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
-                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Colour = 0, Demo = true });
-                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
-                _mainMenu.Show(MainMenu.Page.None);
-                StartMatch(true);
-                _sim.T.SameDraw = true;
-                yield return new WaitForSecondsRealtime(0.8f);
-                _sim.StartPicking(_state, new List<int> { 0, 1 });
-                yield return new WaitForSecondsRealtime(2.4f);
-                yield return Shot("samedraw");
-                GoMainMenu();
-                yield return new WaitForSecondsRealtime(0.5f);
-            }
-
-            if (want("pausemenu"))
-            {
-                // a local match's pause menu and its match settings page
-                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
-                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
-                _local.AssignTeams();
-                _mainMenu.Show(MainMenu.Page.None);
-                StartMatch(false);
-                yield return new WaitForSecondsRealtime(0.5f);
-                _menus.FreePlay = false;
-                _menus.OpenPause("Shot");
-                yield return new WaitForSecondsRealtime(0.5f);
-                yield return Shot("pause");
                 _menus.ShotFocus("Change team");
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("pause-change-team");
-                _menus.ShotFocus("Multiple chaos cards"); // (a long hint: on two lines)
-                yield return new WaitForSecondsRealtime(0.5f);
-                yield return Shot("match-settings-chaos");
-                _menus.ShotFocus("Picking");
-                yield return new WaitForSecondsRealtime(0.5f);
-                yield return Shot("match-settings-picking");
                 _menus.OpenTeam();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("change-team");
@@ -1384,6 +1482,7 @@ namespace UltraPuck.Game
                 yield return Shot("settings-sound");
                 // Controls: rebind keys and buttons
                 _menus.Tab = 4;
+                _menus.ShotFocus("Shoot / check"); // (a binding row: its bind / alt bind / clear hints)
                 InputMode.ShotOverride = InputMode.Family.Keyboard;
                 yield return new WaitForSecondsRealtime(0.4f);
                 yield return Shot("settings-controls");
@@ -1414,7 +1513,6 @@ namespace UltraPuck.Game
                 // every rink, whole, with bots playing on it for a few seconds
                 _shotWholeRink = true;
                 var startMap = _mapIndex; // choosing a rink saves it: put the player's own back afterwards
-                _menus.ShotFocus("Shoot / check"); // (a binding row: its bind / alt bind / clear hints)
                 for (var m = 0; m < _maps.Count; m++)
                 {
                     UseMap(m);
@@ -2026,7 +2124,8 @@ namespace UltraPuck.Game
             var musicHere = _mode == Mode.Menu || _mode == Mode.Lobby || (_mode == Mode.Online && !OnlinePlaying) || (_menus.IsOpen && _mode != Mode.Editor);
             var replaysPage = _mode == Mode.Menu && (_mainMenu.Current == MainMenu.Page.Replays || _mainMenu.Current == MainMenu.Page.Saved || _mainMenu.Current == MainMenu.Page.History);
             _music.Tick(musicHere && !Updater.Busy, !replaysPage); // (N deletes a replay there)
-            LocalPlayers.Blocked = SteamNet.OverlayOpen || _music.Busy;
+            // (screenshot runs take no input at all: a controller in use by a game the owner is playing mustn't change things, or saved settings)
+            LocalPlayers.Blocked = SteamNet.OverlayOpen || _music.Busy || ShotDir != null;
             InputMode.Update();
             if (Updater.Busy) { AttractUpdate(); UpdateCamera(false); return; } // updating: the bots play on behind, nothing else
             var playing = _mode == Mode.Match || (_mode == Mode.Online && OnlinePlaying);
@@ -2046,6 +2145,7 @@ namespace UltraPuck.Game
                 }
             }
             _hud.enabled = true;
+            var menuWasOpen = _menus.IsOpen; // (a click on Resume closes it this frame: the cards mustn't take that click too)
             if (_mode == Mode.Online) OnlineUpdate();
             else if (_menus.IsOpen) _menus.Tick(_local.Menu());
             else if (_mode == Mode.Menu)
@@ -2076,10 +2176,11 @@ namespace UltraPuck.Game
             NotePicks();
             CardStats.Tick();
             // free play: the d-pad runs the puck drills (not with a menu or the cards up)
-            var menuWasOpen = _menus.IsOpen; // (a click on Resume closes it this frame: the cards mustn't take that click too)
             LocalPlayers.PuckDrills = _free && _state != null && !_menus.IsOpen && !_cardScreen.Showing;
             _cardScreen.Sim = _sim;
             HostEndPick(playing);
+            _cardScreen.InputOff = menuWasOpen || _menus.IsOpen;
+            if (!_cardScreen.Showing) _cardMenuAt = -1f; // (a press from a pick that has ended doesn't open the menu on the next one)
             _cardScreen.Frame(playing ? _state : null);
             // the theme plays through the menus and lobbies; a match plays its own songs, one after another (see Sound)
             // (a rink's own song: first in a match there, and the theme while it's the main menu's rink)
@@ -2111,8 +2212,6 @@ namespace UltraPuck.Game
                 var w = _cam.ScreenToWorldPoint(new Vector3(sp.x, sp.y, Mathf.Abs(_cam.transform.position.z)));
                 return new Vector2(w.x, w.y);
             };
-            _cardScreen.InputOff = menuWasOpen || _menus.IsOpen;
-            if (!_cardScreen.Showing) _cardMenuAt = -1f; // (a press from a pick that has ended doesn't open the menu on the next one)
             // local slot → match player (online seats aren't in the same order as this PC's slots)
             _local.PlayerWorld = i =>
             {
@@ -2155,6 +2254,10 @@ namespace UltraPuck.Game
             else if (reticle) Cursor.visible = false;
         }
 
+        /// <summary>The auto-aim worked out lately, per player (when, which way).</summary>
+        private readonly Dictionary<int, float> _autoAimAt = new Dictionary<int, float>();
+        private readonly Dictionary<int, Vector2> _autoAim = new Dictionary<int, Vector2>();
+
         private void OnApplicationQuit()
         {
             CardStats.Save();
@@ -2185,10 +2288,6 @@ namespace UltraPuck.Game
 
         public void GoMainMenu()
         {
-        /// <summary>The auto-aim worked out lately, per player (when, which way).</summary>
-        private readonly Dictionary<int, float> _autoAimAt = new Dictionary<int, float>();
-        private readonly Dictionary<int, Vector2> _autoAim = new Dictionary<int, Vector2>();
-
             DropRecording();
             _play.Open(PlayScreens.Page.None);
             if (_session != null) LeaveOnline(null);
@@ -2549,7 +2648,7 @@ namespace UltraPuck.Game
         /// <summary>Online, not hosting: the host's arena once this PC has it (its hash looked for, to look only once).</summary>
         private ArenaSkin _hostArena;
         private ulong _hostArenaFor;
-        /// <summary>Screenshots: the arena to show, whatever's saved.</summary>
+        /// <summary>Screenshots and the arena maker's "Test in game": the arena to show, whatever's saved.</summary>
         private ArenaSkin _shotArena;
 
         private List<string> PlainMapFiles()
@@ -2585,7 +2684,7 @@ namespace UltraPuck.Game
 
         private void ChooseArena(int i, ArenaSkin a)
         {
-            if (i < 0 || i >= _mapBase.Count || ShotDir != null) return;
+            if (i < 0 || i >= _mapBase.Count || ShotDir != null || _shotArena != null) return;
             PlayerPrefs.SetString("arena_" + _mapBase[i], a != null ? a.File : "");
         }
 
@@ -2795,6 +2894,30 @@ namespace UltraPuck.Game
 
         /// <summary>The main menu shows a random rink (any of them, looks too), not the one you play on.</summary>
         private bool _menuRink;
+
+        // the rink behind the menu before Edit character put the Hockey Rink there (-1: it didn't)
+        private int _beforeCharacter = -1;
+
+        /// <summary>
+        /// Profile > Edit character: the Hockey Rink behind it whatever rink the menu had (<paramref name="on"/>), and
+        /// the menu's own rink back when it's left. Only as the backdrop: never saved as the rink you play on.
+        /// </summary>
+        public void CharacterRink(bool on)
+        {
+            if (on)
+            {
+                var hockey = _mapFiles.IndexOf("hockey-rink.json");
+                if (hockey < 0 || _mode != Mode.Menu) return;
+                if (_beforeCharacter < 0) _beforeCharacter = _mapIndex;
+                UseMap(hockey, false);
+            }
+            else if (_beforeCharacter >= 0)
+            {
+                var back = _beforeCharacter;
+                _beforeCharacter = -1;
+                if (_mode == Mode.Menu) UseMap(back, false);
+            }
+        }
 
         /// <summary>Leaving the main menu to play: back to the rink you picked last time.</summary>
         private void PlayersRink()
@@ -3275,6 +3398,29 @@ namespace UltraPuck.Game
         private float _endPickHeld;
         private bool _endPickSent;
 
+        /// <summary>When Start / Esc went down while the cards were up (-1: not since).</summary>
+        private float _cardMenuAt = -1f;
+
+        /// <summary>
+        /// The pause menu over the card screen: Start / Esc tapped (let go within a moment), since holding it ends the
+        /// pick instead (HostEndPick). Not in free play's card editor, where Esc goes back.
+        /// </summary>
+        private bool CardMenuTapped()
+        {
+            if (_cardScreen.Editing) { _cardMenuAt = -1f; return false; }
+            if (_local.MenuPressed()) _cardMenuAt = Time.unscaledTime;
+            if (_cardMenuAt < 0f) return false;
+            if (_local.MenuHeld())
+            {
+                if (Time.unscaledTime - _cardMenuAt > CardMenuTap) _cardMenuAt = -1f; // held: that's ending the pick
+                return false;
+            }
+            _cardMenuAt = -1f;
+            return true;
+        }
+
+        private const float CardMenuTap = 0.4f;
+
         private void HostEndPick(bool playing)
         {
             var can = playing && _state != null && _state.Phase == Phase.Picking && !_free && !_menus.IsOpen
@@ -3305,29 +3451,6 @@ namespace UltraPuck.Game
                 if (_session == null || !_session.IsHost) return;
                 var range = cmd >= PlayerInput.CarryStrength && cmd <= PlayerInput.CarryStrength + 20 ? PlayerInput.CarryStrength
                     : cmd >= PlayerInput.KnockAway && cmd <= PlayerInput.KnockAway + 20 ? PlayerInput.KnockAway : -1;
-        /// <summary>When Start / Esc went down while the cards were up (-1: not since).</summary>
-        private float _cardMenuAt = -1f;
-
-        /// <summary>
-        /// The pause menu over the card screen: Start / Esc tapped (let go within a moment), since holding it ends the
-        /// pick instead (HostEndPick). Not in free play's card editor, where Esc goes back.
-        /// </summary>
-        private bool CardMenuTapped()
-        {
-            if (_cardScreen.Editing) { _cardMenuAt = -1f; return false; }
-            if (_local.MenuPressed()) _cardMenuAt = Time.unscaledTime;
-            if (_cardMenuAt < 0f) return false;
-            if (_local.MenuHeld())
-            {
-                if (Time.unscaledTime - _cardMenuAt > CardMenuTap) _cardMenuAt = -1f; // held: that's ending the pick
-                return false;
-            }
-            _cardMenuAt = -1f;
-            return true;
-        }
-
-        private const float CardMenuTap = 0.4f;
-
                 if (range >= 0)
                 {
                     // dragging a slider: only its newest value needs to go
@@ -3451,7 +3574,14 @@ namespace UltraPuck.Game
             s.SetLocalPlayers(mine);
             var looks = new List<int>();
             var accounts = new List<ulong>();
-            for (var k = 0; k < _local.Slots.Count; k++) { looks.Add(k == FirstPerson() ? Cosmetics.Mine : 0); accounts.Add(k == FirstPerson() ? SteamNet.MyId : 0); }
+            // two numbers a player: the look, then its colours
+            for (var k = 0; k < _local.Slots.Count; k++)
+            {
+                var me = k == FirstPerson();
+                looks.Add(me ? Cosmetics.Mine : 0);
+                looks.Add(me ? Cosmetics.MyColours : 0);
+                accounts.Add(me ? SteamNet.MyId : 0);
+            }
             s.SetLocalStyles(looks, accounts);
         }
 
@@ -3530,8 +3660,10 @@ namespace UltraPuck.Game
         private void EditCards()
         {
             if (!_free || _state == null) return;
+            // everyone in free play, the people on this PC first, then the bots: Y / Triangle goes round them all
             var people = new List<int>();
             for (var i = 0; i < _local.Slots.Count && i < _state.Players.Length; i++) if (!_local.Slots[i].Demo) people.Add(i);
+            for (var i = 0; i < _state.Players.Length; i++) if (!people.Contains(i)) people.Add(i);
             _cardScreen.OpenEditor(_sim, _state, people);
         }
 
@@ -3925,6 +4057,29 @@ namespace UltraPuck.Game
             }
             if (_seenRefreshes[i] >= 0 && p.Refreshes > _seenRefreshes[i])
                 _effects.Ring(pos, 0.6f, new Color(0.35f, 0.95f, 0.55f), 1.3f, 0.5f);
+            // Counter: a flash of light as it starts, a bigger one (and a hit sound) when it turns something back
+            while (_seenCounters.Count <= i) { _seenCounters.Add(-1); _seenCounterHits.Add(-1); }
+            if (_seenCounters[i] >= 0 && p.Counters > _seenCounters[i] && !hidden)
+            {
+                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 3.2f, false);
+                Sound.Play(Sfx.Swap, 0.35f, 1.6f, Pan(pos));
+            }
+            if (_seenCounterHits[i] >= 0 && p.CounterHits > _seenCounterHits[i])
+            {
+                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 3.2f, true);
+                Sound.Play(Sfx.BigHit, 0.9f, 1.25f, Pan(pos));
+                _shake = Mathf.Max(_shake, 0.25f);
+            }
+            // Smash: a tech off the boards flashes and clacks
+            while (_seenTechs.Count <= i) _seenTechs.Add(-1);
+            if (_seenTechs[i] >= 0 && p.Techs > _seenTechs[i])
+            {
+                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 2.6f, false);
+                Sound.Play(Sfx.Hit, 0.7f, 1.7f, Pan(pos));
+            }
+            _seenTechs[i] = p.Techs;
+            _seenCounters[i] = p.Counters;
+            _seenCounterHits[i] = p.CounterHits;
             _seenShocks[i] = p.Shocks;
             _seenRefreshes[i] = p.Refreshes;
             _seenSwaps[i] = p.Swaps;
@@ -3955,21 +4110,6 @@ namespace UltraPuck.Game
 
         /// <summary>
         /// Slot Machine's bar under the player: a prize running down while it lasts, filling while a spin goes and during
-            // Counter: a flash of light as it starts, a bigger one (and a hit sound) when it turns something back
-            while (_seenCounters.Count <= i) { _seenCounters.Add(-1); _seenCounterHits.Add(-1); }
-            if (_seenCounters[i] >= 0 && p.Counters > _seenCounters[i] && !hidden)
-            {
-                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 3.2f, false);
-                Sound.Play(Sfx.Swap, 0.35f, 1.6f, Pan(pos));
-            }
-            if (_seenCounterHits[i] >= 0 && p.CounterHits > _seenCounterHits[i])
-            {
-                _effects.CounterFlash(_players[i].Root.transform, _sim.RadiusOf(p).ToFloat() * 3.2f, true);
-                Sound.Play(Sfx.BigHit, 0.9f, 1.25f, Pan(pos));
-                _shake = Mathf.Max(_shake, 0.25f);
-            }
-            _seenCounters[i] = p.Counters;
-            _seenCounterHits[i] = p.CounterHits;
         /// the wait after a loss, full when it's ready to spin.
         /// </summary>
         private float SlotBar(PlayerState p)
@@ -4201,6 +4341,9 @@ namespace UltraPuck.Game
                 var full = Simulation.MaxDashes(pb).ToFloat();
                 Vector2 hitAt;
                 var hit = _players[i].Show(pos, facing, pb.DashCharge.ToFloat(), Mathf.RoundToInt(full), pb.Charge.ToFloat(), pb.Hits, pb.HitPower.ToFloat(), V.Of(pb.HitDir), out hitAt);
+                // their own colours (Profile > Edit character > Colors): body on this team, and the symbol
+                var colours = ColoursOf(i);
+                _players[i].Paint(Cosmetics.Body(colours, pb.Team), Cosmetics.Accent(colours));
                 _players[i].Disguise(DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
                 // RAGE: the meter, for the person holding the card only
                 if (pb.Stats.Rage > 0 && IsLocalPerson(i))
@@ -4264,6 +4407,8 @@ namespace UltraPuck.Game
                 _seenShocks.RemoveRange(b.Players.Length, _seenShocks.Count - b.Players.Length);
                 _seenRefreshes.RemoveRange(b.Players.Length, _seenRefreshes.Count - b.Players.Length);
                 if (_seenSwaps.Count > b.Players.Length) _seenSwaps.RemoveRange(b.Players.Length, _seenSwaps.Count - b.Players.Length);
+                if (_seenTechs.Count > b.Players.Length) _seenTechs.RemoveRange(b.Players.Length, _seenTechs.Count - b.Players.Length);
+                if (_seenCounters.Count > b.Players.Length) { _seenCounters.RemoveRange(b.Players.Length, _seenCounters.Count - b.Players.Length); _seenCounterHits.RemoveRange(b.Players.Length, _seenCounterHits.Count - b.Players.Length); }
             }
             _shots.Show(b, _sim.T.ShotRadius.ToFloat());
             _pylons.Show(b, _sim.T.PylonRadius.ToFloat());
@@ -4294,7 +4439,6 @@ namespace UltraPuck.Game
                 var boomLook = b.LastGoalBy >= 0 && b.LastGoalBy < b.Players.Length ? Cosmetics.Boom(StyleOf(b.LastGoalBy)) : 0;
                 _styleFx.Goal(boomLook, pb2, b.LastScorer >= 0 ? Palette.Team(b.LastScorer) : Color.white);
                 _shake = Mathf.Max(_shake, 0.7f);
-                if (_seenCounters.Count > b.Players.Length) { _seenCounters.RemoveRange(b.Players.Length, _seenCounters.Count - b.Players.Length); _seenCounterHits.RemoveRange(b.Players.Length, _seenCounterHits.Count - b.Players.Length); }
             }
             _puck.Visible(b.Phase != Phase.Scored);
             // Invisible Shot: hidden from a screen with only the other team on it; an outline for the shooter's

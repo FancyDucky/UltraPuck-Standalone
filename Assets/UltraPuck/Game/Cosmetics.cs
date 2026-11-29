@@ -23,8 +23,81 @@ namespace UltraPuck.Game
             new Color(1f, 0.42f, 0.72f), new Color(0.92f, 0.92f, 0.95f), new Color(0.12f, 0.12f, 0.14f),
         };
 
-        /// <summary>Banner colour <paramref name="index"/> (0, Team: the team's colour, <paramref name="team"/>).</summary>
-        public static Color BannerColour(int index, Color team) { return index <= 0 || index >= BannerColours.Length ? team : BannerColours[index]; }
+        /// <summary>
+        /// Banner colour <paramref name="index"/> (0, Team: the team's colour, <paramref name="team"/>); 100 and up is a
+        /// swatch from the accent grid (<see cref="AccentSwatch"/>: index - 100), as picked on the Goal Banner tab.
+        /// </summary>
+        public static Color BannerColour(int index, Color team)
+        {
+            if (index >= 100) return AccentSwatch(index - 100);
+            return index <= 0 || index >= BannerColours.Length ? team : BannerColours[index];
+        }
+
+        // ------------------------------------------------------------------ colours (Profile > Edit character > Colors)
+
+        /// <summary>
+        /// The swatch grids: a team's (<see cref="TeamCols"/> across, <see cref="SwatchRows"/> down: its range of hues across,
+        /// muted to bright to dark down) and the accent grid (<see cref="AccentCols"/> across: greys, then the whole rainbow).
+        /// Swatch 0 is the default: the team's own colour (accent: white).
+        /// </summary>
+        public const int TeamCols = 10, AccentCols = 15, SwatchRows = 7;
+        public static int TeamSwatches { get { return TeamCols * SwatchRows; } }
+        public static int AccentSwatches { get { return AccentCols * SwatchRows; } }
+
+        // per row: (saturation, value), from muted at the top, through the brightest, to dark at the bottom
+        private static readonly Vector2[] RowLook =
+        {
+            new Vector2(0.35f, 0.5f), new Vector2(0.55f, 0.7f), new Vector2(0.75f, 0.88f), new Vector2(0.95f, 1f),
+            new Vector2(0.95f, 0.8f), new Vector2(0.95f, 0.62f), new Vector2(0.95f, 0.45f),
+        };
+
+        /// <summary>Team <paramref name="team"/>'s swatch <paramref name="index"/> (0: the team's own colour). Red's run yellow to pink, blue's green to violet.</summary>
+        public static Color TeamSwatch(int team, int index)
+        {
+            if (index <= 0 || index >= TeamSwatches) return Palette.Team(team);
+            int col = index % TeamCols, row = index / TeamCols;
+            var k = col / (float)(TeamCols - 1);
+            var hue = (team & 1) == 1 ? Mathf.Lerp(0.36f, 0.78f, k) : Mathf.Repeat(0.15f - k * 0.27f, 1f);
+            var look = RowLook[row];
+            return Color.HSVToRGB(hue, look.x, look.y);
+        }
+
+        /// <summary>Accent swatch <paramref name="index"/> (0: white): greys down the first column, then the rainbow, pale to dark.</summary>
+        public static Color AccentSwatch(int index)
+        {
+            if (index <= 0 || index >= AccentSwatches) return Color.white;
+            int col = index % AccentCols, row = index / AccentCols;
+            if (col == 0) { var v = 1f - row / (float)(SwatchRows - 1); return new Color(v, v, v); }
+            var hue = (col - 1) / (float)(AccentCols - 1);
+            float[] sat = { 0.3f, 0.55f, 0.8f, 1f, 1f, 1f, 1f };
+            float[] val = { 1f, 1f, 1f, 1f, 0.75f, 0.52f, 0.32f };
+            return Color.HSVToRGB(hue, sat[row], val[row]);
+        }
+
+        // this PC's picks (swatch numbers)
+        /// <summary>Screenshot runs: colours to wear instead of the saved ones (-1: the saved ones). Never saved.</summary>
+        public static int ShotColours = -1;
+
+        public static int MyBlue { get { return ShotColours >= 0 ? BlueOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_blue", 0), 0, TeamSwatches - 1); } set { PlayerPrefs.SetInt("look_blue", Mathf.Clamp(value, 0, TeamSwatches - 1)); } }
+        public static int MyRed { get { return ShotColours >= 0 ? RedOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_red", 0), 0, TeamSwatches - 1); } set { PlayerPrefs.SetInt("look_red", Mathf.Clamp(value, 0, TeamSwatches - 1)); } }
+        public static int MyAccent { get { return ShotColours >= 0 ? AccentOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_accent", 0), 0, AccentSwatches - 1); } set { PlayerPrefs.SetInt("look_accent", Mathf.Clamp(value, 0, AccentSwatches - 1)); } }
+        /// <summary>The banner's colour from the accent grid (0: the old Banner colour pick, Team by default).</summary>
+        public static int MyBannerSwatch { get { return ShotColours >= 0 ? BannerOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_banner_swatch", 0), 0, AccentSwatches - 1); } set { PlayerPrefs.SetInt("look_banner_swatch", Mathf.Clamp(value, 0, AccentSwatches - 1)); } }
+
+        /// <summary>This PC's colours, packed: bits 0-6 the blue team swatch, 7-13 red, 14-20 accent, 21-27 the banner's.</summary>
+        public static int MyColours { get { return PackColours(MyBlue, MyRed, MyAccent, MyBannerSwatch); } }
+        public static int PackColours(int blue, int red, int accent, int banner) { return (blue & 127) | ((red & 127) << 7) | ((accent & 127) << 14) | ((banner & 127) << 21); }
+        public static int BlueOf(int colours) { return Mathf.Clamp(colours & 127, 0, TeamSwatches - 1); }
+        public static int RedOf(int colours) { return Mathf.Clamp((colours >> 7) & 127, 0, TeamSwatches - 1); }
+        public static int AccentOf(int colours) { return Mathf.Clamp((colours >> 14) & 127, 0, AccentSwatches - 1); }
+        public static int BannerOf(int colours) { return Mathf.Clamp((colours >> 21) & 127, 0, AccentSwatches - 1); }
+
+        /// <summary>A player's body colour on <paramref name="team"/> with these <paramref name="colours"/>.</summary>
+        public static Color Body(int colours, int team) { return TeamSwatch(team, (team & 1) == 1 ? BlueOf(colours) : RedOf(colours)); }
+        /// <summary>A player's symbol colour: white for everyone for now (the accent pick is put aside; its bits stay in <paramref name="colours"/>).</summary>
+        public static Color Accent(int colours) { return Color.white; }
+        /// <summary>The banner colour to draw with (for <see cref="Banners.Draw"/>): the swatch if one's picked, else the look's old pick.</summary>
+        public static int BannerTintFor(int style, int colours) { var b = BannerOf(colours); return b > 0 ? 100 + b : BannerTint(style); }
 
         /// <summary>
         /// Titles, shown over a scorer's name on their banner and under it on the scoreboard (Player, the first and the

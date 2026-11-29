@@ -239,6 +239,32 @@ namespace UltraPuck.Core
         public Fix KnockOutSpeed = Fix.FromInt(200), RespawnTime = Fix.FromInt(5), RespawnShow = Fix.Ratio(6, 5);
         public int KnockOutChance = 1; // every time (1 in 1)
         /// <summary>
+        /// Smash (chaos card): a check adds up to <see cref="SmashHit"/> % damage (by how squarely it landed and the
+        /// checker's Knockback Given), and knocks 1 + damage/100 times as hard. For <see cref="SmashFlightTime"/> after a
+        /// check, hitting the boards at <see cref="SmashOutSpeed"/> or more with at least <see cref="SmashMinDamage"/> %
+        /// knocks them out of the rink, back after <see cref="SmashRespawn"/> at 0 %. Brake pressed up to
+        /// <see cref="TechWindow"/> before hitting the boards is a tech (stopped dead, no knock-out); after a press, no
+        /// other counts for <see cref="TechLockout"/>. Damage goes back to 0 at every face-off; it tops out at <see cref="SmashMaxDamage"/>.
+        /// </summary>
+        /// <summary>
+        /// Smash's flight: checks knock 1 + damage / <see cref="SmashKnockPer"/> times as hard; the flight lasts
+        /// <see cref="SmashFlightTime"/> + <see cref="SmashFlightPer100"/> per 100 % (at most <see cref="SmashFlightMax"/>),
+        /// gliding with <see cref="SmashDrag"/> and little control, so at 50 % you go about 3 times as far and at 100 %
+        /// you bounce round for about 3 s (unless you tech). The hit pause grows by damage / <see cref="SmashLagPer"/>
+        /// (up to <see cref="SmashLagMax"/> times). A knock-out needs <see cref="SmashMinDamage"/> % and the first boards
+        /// hit within <see cref="SmashOutReach"/> of where the check landed.
+        /// </summary>
+        public Fix SmashKnockPer = Fix.FromInt(20), SmashFlightPer100 = Fix.Ratio(15, 2), SmashFlightMax = Fix.FromInt(12), SmashDrag = Fix.Ratio(4, 5),
+            SmashLagPer = Fix.FromInt(200), SmashLagMax = Fix.Ratio(7, 4), SmashOutReach = Fix.FromInt(6);
+        /// <summary>
+        /// Smash flights end once slowed below <see cref="SmashFlightEnd"/> (the flight time is only a cap), and the boards
+        /// bounce a flying player back from the usual <see cref="WallBounce"/> at 0 % up to <see cref="SmashBounceMax"/> at
+        /// 100 %, like a pinball. Steering stays as usual.
+        /// </summary>
+        public Fix SmashFlightEnd = Fix.FromInt(10), SmashBounceMax = Fix.Ratio(9, 10);
+        public Fix SmashHit = Fix.FromInt(12), SmashFlightTime = Fix.Ratio(3, 2), SmashOutSpeed = Fix.FromInt(20), SmashMinDamage = Fix.FromInt(130),
+            SmashRespawn = Fix.FromInt(3), TechWindow = Fix.Ratio(1, 5), TechLockout = Fix.Ratio(3, 5), SmashMaxDamage = Fix.FromInt(999);
+        /// <summary>
         /// Portal Gun (utility): a portal is as long as a net's back wall. The shot flies at <see cref="PortalShotSpeed"/>
         /// for up to <see cref="PortalShotLife"/> s; <see cref="PortalCooldown"/> between shots. Things come out at least
         /// <see cref="PortalExitSpeed"/> fast. (<see cref="PortalRepeat"/> is from 0.1.49, unused.)

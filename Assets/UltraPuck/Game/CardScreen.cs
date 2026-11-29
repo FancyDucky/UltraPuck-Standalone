@@ -1720,7 +1720,7 @@ namespace UltraPuck.Game
         private int[][] _counts;
         private float _cancelHeld;
 
-        /// <summary>Open the card editor for everyone on this PC (not the bots) in free play.</summary>
+        /// <summary>Open the card editor in free play for these players (the people here and the bots; Y / Triangle goes round them).</summary>
         public void OpenEditor(Simulation sim, GameState s, IList<int> people)
         {
             if (_stage != Stage.Idle || sim.Cards == null || sim.Cards.Cards.Count == 0 || people.Count == 0) return;
@@ -1989,8 +1989,9 @@ namespace UltraPuck.Game
             if (string.IsNullOrEmpty(name)) name = "P" + (who + 1);
             var total = 0;
             foreach (var n in _counts[_who]) total += n;
-            Ui.Label(new Rect(0f, y, w, 46f), leaving ? (_applied ? "Cards applied" : "No changes") : "Your cards", Ui.Font(36, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
-            var sub = name + "  ·  " + (total == 1 ? "1 card" : total + " cards") + (_people.Count > 1 ? "  ·  Y / Tab: another player" : "");
+            var bot = _state != null && who < _state.Players.Length && _state.Players[who].Bot;
+            Ui.Label(new Rect(0f, y, w, 46f), leaving ? (_applied ? "Cards applied" : "No changes") : bot ? name + "'s cards" : "Your cards", Ui.Font(36, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
+            var sub = name + (bot ? " (bot)" : "") + "  ·  " + (total == 1 ? "1 card" : total + " cards") + (_people.Count > 1 ? "  ·  Y / Tab: next player (" + (_who + 1) + " of " + _people.Count + ")" : "");
             Ui.Label(new Rect(0f, y + 42f, w, 26f), sub, Ui.Font(17, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.7f * a));
             if (leaving) return;
 
@@ -2344,6 +2345,10 @@ namespace UltraPuck.Game
             public Material ShadowMat;
             // effects
             public Material Glow, BodyMat, ArtMat;
+            /// <summary>Purification's healing aura round the card ("aura": "heal"), and the little plus signs drifting up it.</summary>
+            public Material Aura;
+            public Transform AuraT;
+            public readonly List<TextMesh> Motes = new List<TextMesh>();
             /// <summary>A dark veil over the card (picked another one and waiting for the team: this one dimmed).</summary>
             public Material Veil;
             public float VeilA;
@@ -2417,6 +2422,21 @@ namespace UltraPuck.Game
                 GlowBoost = Mathf.Lerp(GlowBoost, GlowTarget, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 8f));
                 var breathe = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f + Phase);
                 Glow.SetFloat("_Alpha", Settings.CardEffects ? ((Rare ? 0.42f : 0.28f) + 0.12f * breathe + GlowBoost) * GlowScale : 0f);
+                if (Aura != null)
+                {
+                    // a slow, calm breath of green light round the card, and plus signs rising through it
+                    var calm = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 1.6f + Phase);
+                    Aura.SetFloat("_Alpha", Settings.CardEffects ? 0.45f + 0.35f * calm : 0.25f);
+                    AuraT.localScale = Vector3.one * (1f + 0.035f * calm);
+                    for (var k = 0; k < Motes.Count; k++)
+                    {
+                        var rise = Mathf.Repeat(Time.unscaledTime * 0.22f + k / (float)Motes.Count, 1f);
+                        var side = (k % 2 == 0 ? -1f : 1f) * (1.05f + 0.18f * Mathf.Sin(k * 2.7f + Time.unscaledTime * 1.3f));
+                        Motes[k].transform.localPosition = new Vector3(side, -1.7f + rise * 3.6f, -0.008f);
+                        var c = new Color(0.55f, 1f, 0.7f, Mathf.Sin(rise * Mathf.PI) * 0.85f);
+                        Motes[k].color = c;
+                    }
+                }
             }
         }
 
@@ -2502,7 +2522,7 @@ namespace UltraPuck.Game
             art.SetColor("_FxColor", accent);
             // a chaos card with no finish of its own: the picture tears inside too (the glitch finish), in step with
             // the glitch over the card (same seed)
-            if (def.Chaos && def.Finish == null) Special(art, fx, "glitch", false);
+            if (def.Chaos && def.Finish == null && def.Aura == null) Special(art, fx, "glitch", false);
             if (def.Chaos) { art.SetFloat("_GlitchSeed", v.Phase); art.SetFloat("_GlitchTwitch", 1f); }
             v.Finishes.Add(art);
             art.SetFloat("_SweepStrength", 0f);
@@ -2510,7 +2530,8 @@ namespace UltraPuck.Game
             v.ArtT = v.Tilt.Find("Art");
             v.ArtHome = v.ArtT.localPosition;
 
-            if (def.Chaos) ChaosGlitch(v, def, accent, fx);
+            if (def.Aura == "heal") HealAura(v);
+            else if (def.Chaos) ChaosGlitch(v, def, accent, fx);
 
             // title, flavour, coloured rule, then face rows (label left / value right) and optional footnote
             var hasFlavor = !string.IsNullOrEmpty(def.Flavor);
@@ -2639,6 +2660,22 @@ namespace UltraPuck.Game
         }
 
         private Shader _chaosShader;
+
+        /// <summary>
+        /// Purification ("aura": "heal"): instead of the chaos glitch, a soft green light round the card that breathes
+        /// slowly, and little plus signs drifting up its sides (animated in CardView's update).
+        /// </summary>
+        private void HealAura(CardView v)
+        {
+            var aura = Part(v, "Aura", new Vector2(3.9f, 4.9f), new Vector3(0f, 0f, 0.012f), -2, 0.9f);
+            aura.SetColor("_Color", new Color(0.35f, 1f, 0.55f, 1f));
+            aura.SetFloat("_Shadow", 0.6f);
+            aura.SetFloat("_SrcBlend", 5f); aura.SetFloat("_DstBlend", 1f); // additive, like the border glow
+            v.Aura = aura;
+            v.AuraT = v.Tilt.Find("Aura");
+            for (var k = 0; k < 8; k++)
+                v.Motes.Add(Text(v, "+", new Vector3(0f, -1.7f, -0.008f), 120, 0.016f, new Color(0.55f, 1f, 0.7f, 0f), FontStyle.Bold, TextAnchor.MiddleCenter, v.Texts));
+        }
 
         /// <summary>Screenshots: added to every card's finish tilt (to see a finish react without a mouse).</summary>
         public static Vector2 ShotTilt;

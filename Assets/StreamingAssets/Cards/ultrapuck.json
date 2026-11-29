@@ -502,6 +502,7 @@
       "id": "ultrapuck.counter",
       "name": "Counter",
       "tier": "A",
+      "finish": "polychrome",
       "glare": false,
       "max": 1,
       "color": "#A86BFF",
@@ -526,6 +527,32 @@
         { "label": "Check strength", "value": "[good]+50%[/]" }
       ],
       "stats": { "DashPower": "x1.5", "KnockbackGiven": "x1.5" }
+    },
+    {
+      "id": "ultrapuck.purification",
+      "name": "Purification",
+      "tier": "B",
+      "chaos": true,
+      "aura": "heal",
+      "max": 1,
+      "color": "#4FD98A",
+      "flavor": "That's enough of that!",
+      "face": [],
+      "text": "Removes all [bad]chaos card effects.[/] Choosing this card will [good]not end your card selection phase.[/]",
+      "stats": { "Purify": "+1" }
+    },
+    {
+      "id": "ultrapuck.smash",
+      "name": "Smash",
+      "tier": "B",
+      "chaos": true,
+      "pureBlack": true,
+      "max": 1,
+      "color": "#FFFFFF",
+      "flavor": "Show me your moves!",
+      "face": [],
+      "text": "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out of the arena. Brake as you hit the boards to recover.",
+      "stats": { "Smash": "+1" }
     }
   ]
 }

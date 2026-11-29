@@ -38,6 +38,14 @@ namespace UltraPuck.Core
                 foreach (var p in s.Players) if (p != null && p.Stats != null) n += Math.Max(0, p.Stats.WideNets);
             return Math.Min(MaxWide, n);
         }
+        /// <summary>Does anyone in <paramref name="s"/> hold Smash (checks deal damage %, knock-outs off the boards)?</summary>
+        public static bool SmashOn(GameState s)
+        {
+            if (s == null || s.Players == null) return false;
+            foreach (var p in s.Players) if (p != null && p.Stats != null && p.Stats.Smash > 0) return true;
+            return false;
+        }
+
         /// <summary>The map as it plays in <paramref name="s"/> (what to draw for it).</summary>
         public MapDef MapFor(GameState s) { return WideMapOf(WideCopies(s)); }
         private void Use(GameState s) { _wide = WideCopies(s); }
@@ -164,7 +172,15 @@ namespace UltraPuck.Core
                 // now and then a chaos card on top of the hand (last in the offer; a shared hand's is the whole team's)
                 if (p.Offer.Length > 0 && !(shared && teamOffer[p.Team & 1] != null))
                 {
-                    var chaos = Cards.ChaosRoll(s, i, T.ChaosOdds, T.CardsOff, T.MultiChaos);
+                    var chaosOff = T.CardsOff;
+                    if (T.TeamVote)
+                    {
+                        var list = new System.Collections.Generic.List<int>();
+                        if (T.CardsOff != null) list.AddRange(T.CardsOff);
+                        foreach (var c in Cards.Cards) if (Cards.IsPurify(c.Index)) list.Add(c.Index);
+                        chaosOff = list.ToArray();
+                    }
+                    var chaos = Cards.ChaosRoll(s, i, T.ChaosOdds, chaosOff, T.MultiChaos);
                     if (chaos >= 0)
                     {
                         var with = new int[p.Offer.Length + 1];
@@ -564,6 +580,20 @@ namespace UltraPuck.Core
             var kind = p.PickKind;
             var wasDeck = kind == 1;
             var oldOffer = p.Offer;
+            // Purification: every chaos card gone, and the pick goes on from the rest of the same hand (not kept, not a pick)
+            if (took >= 0 && Cards.IsPurify(took))
+            {
+                Purify(s);
+                var rest = new System.Collections.Generic.List<int>(oldOffer);
+                rest.Remove(took);
+                p.Picked = -1;
+                p.Hover = 0;
+                p.PickHeld = true;
+                if (rest.Count > 0) { p.Offer = rest.ToArray(); return true; }
+                p.Offer = new int[0];
+                p.PickKind = 0;
+                return false;
+            }
             if (kind == 0) p.PickRounds++; // (Choose's deck and New Hand's fresh hand are part of the same card round)
             if (took >= 0) GiveCard(s, p, took);
             p.Offer = new int[0];
@@ -597,6 +627,27 @@ namespace UltraPuck.Core
                 if (hand.Length > 0) { p.Offer = hand; p.PickKind = 2; p.PickHeld = true; p.Rerolls = Cards.NewHands(p); return true; }
             }
             return false;
+        }
+
+        /// <summary>
+        /// Purification: every chaos card in the match is taken out of everyone's hands, and what they left behind goes
+        /// too: the extra pucks, Smash damage and flights (Giant Nets and Double Dip go with the cards themselves).
+        /// </summary>
+        public void Purify(GameState s)
+        {
+            if (Cards == null) return;
+            foreach (var q in s.Players)
+            {
+                var keep = new System.Collections.Generic.List<int>();
+                foreach (var c in q.Cards) if (!Cards.IsChaosIndex(c)) keep.Add(c);
+                q.Cards = keep.ToArray();
+                q.Damage = Fix.Zero; q.SmashFlight = Fix.Zero; q.TechWindow = Fix.Zero; q.TechLock = Fix.Zero; q.SmashFirst = false;
+            }
+            var rocks = new System.Collections.Generic.List<Rock>();
+            foreach (var rk in s.Rocks) if (!rk.Puck) rocks.Add(rk);
+            if (rocks.Count != s.Rocks.Length) s.Rocks = rocks.ToArray();
+            s.Purifications++;
+            Cards.Recompute(s);
         }
 
         /// <summary>Is player <paramref name="i"/> on their catch-up card screen (joined part-way, see <see cref="PlayerState.CatchingUp"/>)?</summary>
@@ -825,6 +876,7 @@ namespace UltraPuck.Core
                 p.SlowTime = Fix.Zero; p.HeldBy = -1; p.HeldTime = Fix.Zero; p.TossTime = Fix.Zero;
                 p.FastTime = Fix.Zero; p.Shoved = Fix.Zero; p.ShovedBy = -1;
                 p.OutTime = Fix.Zero; p.RespawnTime = Fix.Zero; p.Swallowed = false; // knocked out: back for the face-off
+                p.Damage = Fix.Zero; p.SmashFlight = Fix.Zero; p.TechWindow = Fix.Zero; p.TechLock = Fix.Zero; // Smash: every point from 0 %
             }
             s.PuckPos = Map.PuckSpot;
             s.PuckVel = FixVec2.Zero;
@@ -1467,8 +1519,10 @@ namespace UltraPuck.Core
             var sub = dt / steps;
             for (var k = 0; k < steps; k++)
             {
+                var pi = -1;
                 foreach (var p in s.Players)
                 {
+                    pi++;
                     if (p.HitLag > Fix.Zero) continue; // frozen by a hit
                     var wasAt = p.Pos;
                     var wasIn = p.PortalVia != 0;
@@ -1483,13 +1537,20 @@ namespace UltraPuck.Core
                         if (jumpedP) { p.Facing = PortalTurn(p.Facing, nIn, nOut).Normalized; p.DashDir = PortalTurn(p.DashDir, nIn, nOut); }
                     }
                     else p.PortalVia = 0;
-                    CollideWalls(ref p.Pos, ref p.Vel, RadiusOf(p), T.WallBounce, s, inPortal);
+                    var velIn = p.Vel; // (Smash: a hit on the boards, below)
+                    // Smash: flying from a check, the boards bounce them back harder the more damage they have (a pinball)
+                    CollideWalls(ref p.Pos, ref p.Vel, RadiusOf(p), p.SmashFlight > Fix.Zero ? SmashBounce(p) : T.WallBounce, s, inPortal);
                     // (also the step it leaves the portal: part way into the boards, the wall's push mustn't send it out the far side)
                     if ((inPortal >= 0 || wasIn) && Escaped(wasAt, p.Pos)) { p.Pos = wasAt; p.Vel = FixVec2.Zero; p.PortalVia = 0; }
                     if (s.Stones.Length > 0)
                     {
                         if (p.RageTime > Fix.Zero) SmashStones(s, p.Pos, RadiusOf(p)); // RAGE: straight through
                         else CollideStones(s, ref p.Pos, ref p.Vel, RadiusOf(p), T.WallBounce);
+                    }
+                    if (p.SmashFlight > Fix.Zero && p.OutTime <= Fix.Zero && p.HeldBy < 0)
+                    {
+                        SmashWall(s, pi, velIn, p.Vel);
+                        if (p.OutTime > Fix.Zero) continue; // knocked out
                     }
                     PushPylons(s, p);
                     PushRocks(s, p);
@@ -1729,6 +1790,9 @@ namespace UltraPuck.Core
                 Respawn(s, i);
             }
             p.RespawnTime = Fix.Max(Fix.Zero, p.RespawnTime - dt);
+            p.SmashFlight = Fix.Max(Fix.Zero, p.SmashFlight - dt);
+            p.TechWindow = Fix.Max(Fix.Zero, p.TechWindow - dt);
+            p.TechLock = Fix.Max(Fix.Zero, p.TechLock - dt);
             // gone through the boards some other way (very fast): out as well (not half way through a portal)
             if (p.PortalVia == 0 && !Map.Inside(p.Pos))
             {
@@ -1745,6 +1809,8 @@ namespace UltraPuck.Core
             }
             var pressed = (byte)(input.Buttons & ~p.PrevButtons);
             p.PrevButtons = input.Buttons;
+            // Smash: brake pressed as you hit the boards is a tech (one press, then a moment before another counts)
+            if ((pressed & PlayerInput.ChargeBrake) != 0 && p.TechLock <= Fix.Zero && SmashOn(s)) { p.TechWindow = T.TechWindow; p.TechLock = T.TechLockout; }
             if (T.FreePlay && (pressed & PlayerInput.ResetPuck) != 0) ResetPuck(s);
             if (T.FreePlay && s.Phase == Phase.Play && input.Pick >= PlayerInput.PuckToMe && input.Pick <= PlayerInput.PuckAtOurNet) PuckDrill(s, i, input.Pick);
 
@@ -1790,7 +1856,9 @@ namespace UltraPuck.Core
             var flying = p.HeldBy >= 0;
             p.Shoved = Fix.Max(Fix.Zero, p.Shoved - dt);
             if (p.Shoved <= Fix.Zero) p.ShovedBy = -1;
-            var control = p.Stun > Fix.Zero || p.Shoved > Fix.Zero ? T.StunControl : Fix.One;
+            var control = p.Stun > Fix.Zero || p.Shoved > Fix.Zero ? T.StunControl : Fix.One; // (Smash flights: still steering)
+            // Smash: the flight lasts until they've slowed to skating speed (the time is only a cap)
+            if (p.SmashFlight > Fix.Zero && p.HitLag <= Fix.Zero && p.Vel.SqrLength < T.SmashFlightEnd * T.SmashFlightEnd) p.SmashFlight = Fix.Zero;
             var speed = p.Stats.MoveSpeed * (holding ? p.Stats.MoveSpeedWithPuck : Fix.One);
             if (p.SlowTime > Fix.Zero) speed *= Fix.One - p.Slow;          // Shockwave, the other team's ice
             if (p.FastTime > Fix.Zero) speed *= Fix.One + p.Fast;          // Team Play pass, your team's ice
@@ -1810,7 +1878,8 @@ namespace UltraPuck.Core
             var braking = !holding && input.Has(PlayerInput.ChargeBrake);
             p.DashCoast = Fix.Max(Fix.Zero, p.DashCoast - dt);
             // after a dash, lighter drag for a bit so you keep more speed when you chain them
-            var drag = braking ? T.BrakeDrag : p.TossTime > Fix.Zero ? T.MateTossDrag : p.Shoved > Fix.Zero ? T.TossDrag
+            var drag = p.SmashFlight > Fix.Zero && p.HitLag <= Fix.Zero ? T.SmashDrag // Smash: flying from a check (brake only techs, at the boards)
+                : braking ? T.BrakeDrag : p.TossTime > Fix.Zero ? T.MateTossDrag : p.Shoved > Fix.Zero ? T.TossDrag
                 : (p.DashCoast > Fix.Zero ? (p.RageTime > Fix.Zero ? T.DashCoastDrag * T.RageDashDrag : T.DashCoastDrag) : T.Drag);
             p.Vel -= p.Vel * Fix.Min(Fix.One, drag * dt);
 
@@ -3119,7 +3188,9 @@ namespace UltraPuck.Core
                 var hardC = Fix.Clamp(FixVec2.Dot(a.Vel - b.Vel, n) / (T.DashSpeed * Fix.Ratio(3, 2)), Fix.Ratio(2, 5), Fix.One);
                 var heavierC = WeightOf(a) / WeightOf(b) * Fix.Clamp(a.Stats.KnockbackGiven * b.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
                 var backC = Fix.Clamp(a.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
-                a.Vel = b.Vel - n * (T.DashKnockback * heavierC * backC * T.CounterKnock);
+                var smashC = SmashOn(s);
+                if (smashC) Smashed(a, hardC * Fix.Clamp(b.Stats.KnockbackGiven, Fix.Half, Fix.FromInt(3)));
+                a.Vel = b.Vel - n * (T.DashKnockback * heavierC * backC * T.CounterKnock * (smashC ? SmashKnock(a) : Fix.One));
                 var lagC = T.HitLagMax * Fix.Clamp(hardC * heavierC, Fix.Ratio(2, 5), Fix.One);
                 a.HitLag = Fix.Max(a.HitLag, lagC);
                 b.HitLag = Fix.Max(b.HitLag, lagC);
@@ -3137,9 +3208,24 @@ namespace UltraPuck.Core
             var lag = T.HitLagMax * Fix.Clamp(force, Fix.Ratio(2, 5), Fix.One);
             a.HitLag = Fix.Max(a.HitLag, lag);
             b.HitLag = Fix.Max(b.HitLag, lag);
-            b.Vel += n * (T.DashKnockback * heavier);
+            // Smash: the other team's check adds damage, and the more damage, the further it sends you (weight still
+            // counts: a heavier player takes the same damage but goes less far)
+            var smash = a.Team != b.Team && SmashOn(s);
+            if (smash)
+            {
+                Smashed(b, hard * Fix.Clamp(a.Stats.KnockbackGiven, Fix.Half, Fix.FromInt(3)));
+                // a bigger hit pause the more damage they have
+                var longer = Fix.Min(T.SmashLagMax, Fix.One + b.Damage / T.SmashLagPer) * lag;
+                a.HitLag = Fix.Max(a.HitLag, longer);
+                b.HitLag = Fix.Max(b.HitLag, longer);
+                b.SmashFlight = Fix.Max(b.SmashFlight, SmashFlightFor(b) + b.HitLag);
+            }
+            b.Vel += n * (T.DashKnockback * heavier * (smash ? SmashKnock(b) : Fix.One));
             // what the screen shows: an even check at full speed is 0.6; lightning needs a clearly heavier checker
             var power = Fix.Clamp(force * Fix.Ratio(3, 5), Fix.Ratio(2, 5), Fix.One);
+            // Smash: the more damage they have, the heavier the hit looks and sounds (sparks, then lightning and the big
+            // thud from about 60 %; the full hit at 100 %)
+            if (smash) power = Fix.Min(Fix.One, power + (Fix.One - power) * Fix.Clamp01(b.Damage / Fix.FromInt(100)));
             if (a.Team == b.Team && (a.Stats.FriendlyFire > 0 || a.TossTime > Fix.Zero))
             {
                 // Friendly Fire: checking a teammate with your wedge picks them up (puck and all) to throw; they're never dazed by
@@ -3414,6 +3500,59 @@ namespace UltraPuck.Core
             var step = n * Fix.Half;
             for (var k = 0; k < 600 && Map.Inside(at); k++) at += step;
             KnockOut(s, i, at, n);
+        }
+
+        /// <summary>Smash: a check of <paramref name="strength"/> (0..3; 1 = a square hit) adds damage, and its flight counts for a knock-out.</summary>
+        private void Smashed(PlayerState p, Fix strength)
+        {
+            p.Damage = Fix.Min(T.SmashMaxDamage, p.Damage + T.SmashHit * strength);
+            p.SmashFlight = SmashFlightFor(p) + T.HitLagMax * T.SmashLagMax;
+            p.SmashFrom = p.Pos;
+            p.SmashFirst = true;
+            p.SmashHits++;
+        }
+
+        /// <summary>Smash: how long a check's flight lasts at <paramref name="p"/>'s damage (1.5 s at 0 %, 9 s at 100 %).</summary>
+        private Fix SmashFlightFor(PlayerState p) { return Fix.Min(T.SmashFlightMax, T.SmashFlightTime + T.SmashFlightPer100 * p.Damage / Fix.FromInt(100)); }
+
+        /// <summary>Smash: how bouncy the boards are for <paramref name="p"/> in flight (the usual bounce at 0 %, nearly all of it at 100 %).</summary>
+        private Fix SmashBounce(PlayerState p) { return T.WallBounce + (T.SmashBounceMax - T.WallBounce) * Fix.Clamp01(p.Damage / Fix.FromInt(100)); }
+
+        /// <summary>Smash: how many times as hard checks knock <paramref name="p"/> (1 at 0 %, 3.5 at 50 %, 6 at 100 %).</summary>
+        private Fix SmashKnock(PlayerState p) { return Fix.One + p.Damage / T.SmashKnockPer; }
+
+        /// <summary>
+        /// Smash: player <paramref name="i"/>, flying from a check, just bounced off the boards (velocity
+        /// <paramref name="before"/> into it, <paramref name="after"/> back out). Brake just pressed: a tech (stopped dead).
+        /// Otherwise, with enough damage and hitting them hard enough: out of the rink. So both count: the more damage,
+        /// the faster they fly; the nearer the boards, the less they've slowed down on the way.
+        /// </summary>
+        private void SmashWall(GameState s, int i, FixVec2 before, FixVec2 after)
+        {
+            var p = s.Players[i];
+            var change = after - before;
+            if (change.SqrLength.Raw <= 0) return;
+            var away = change.Normalized; // from the boards back into the rink
+            var into = -FixVec2.Dot(before, away);
+            if (into < Fix.FromInt(3)) return; // (a graze)
+            var first = p.SmashFirst;
+            p.SmashFirst = false;
+            if (p.TechWindow > Fix.Zero)
+            {
+                p.Vel = FixVec2.Zero;
+                p.TechWindow = Fix.Zero;
+                p.TechLock = Fix.Zero;
+                p.SmashFlight = Fix.Zero;
+                p.Techs++;
+                return;
+            }
+            // out only from the first boards they hit, close to where the check landed, with enough damage
+            if (p.Damage < T.SmashMinDamage || into < T.SmashOutSpeed || !first) return;
+            if ((p.Pos - p.SmashFrom).SqrLength > T.SmashOutReach * T.SmashOutReach) return;
+            KnockOut(s, i, p.Pos - away * (RadiusOf(p) + Fix.One), -away);
+            p.OutTime = T.SmashRespawn;
+            p.Damage = Fix.Zero;
+            p.SmashFlight = Fix.Zero;
         }
 
         /// <summary>Holds at least one Featherweight card (light enough to be launched out of the rink).</summary>

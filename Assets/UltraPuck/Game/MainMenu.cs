@@ -104,8 +104,9 @@ namespace UltraPuck.Game
         {
             if (page != Current) { _focus = 0; _focusY = -1f; _openedAt = Time.unscaledTime; _openedFrame = Time.frameCount; _scroll = 0; _scrollFocus = -1; }
             if ((page == Page.Saved || page == Page.History) && Current != page) LoadReplays(page == Page.History ? GameRunner.HistoryFolder : GameRunner.ReplaysFolder);
-            if (page == Page.Character && Current != Page.Character) _nextBoom = Time.unscaledTime + 0.8f;
+            if (page == Page.Character && Current != Page.Character) { _nextBoom = Time.unscaledTime + 0.8f; _swatches = -1; _charTab = 0; _charTabX = -1f; }
             if (Runner != null) Runner.PreviewLooks = page == Page.Character;
+            if (Runner != null && (page == Page.Character) != (Current == Page.Character)) Runner.CharacterRink(page == Page.Character); // (the Hockey Rink behind it)
             if (page != Page.OnlineLobby && page != Page.Friends) OptionsOpen = false;
             if (page == Page.Title && Current != Page.Title) _titleAt = Time.unscaledTime;
             if (page != Page.Main) _leftTitleAt = -100f;
@@ -192,13 +193,27 @@ namespace UltraPuck.Game
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Main) });
                     break;
                 case Page.Character:
-                    _rows.Add(Cycle("Dash trail", Cosmetics.DashNames, () => Cosmetics.MyDash, v => Cosmetics.MyDash = v));
-                    var boom = Cycle("Goal explosion", Cosmetics.BoomNames, () => Cosmetics.MyBoom, v => { Cosmetics.MyBoom = v; Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; });
-                    boom.Press = () => { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; };
-                    _rows.Add(boom);
-                    _rows.Add(Cycle("Banner", Cosmetics.BannerNames, () => Cosmetics.MyBanner, v => Cosmetics.MyBanner = v));
-                    _rows.Add(Cycle("Banner colour", Cosmetics.BannerColourNames, () => Cosmetics.MyBannerColour, v => Cosmetics.MyBannerColour = v));
-                    _rows.Add(Cycle("Title", Cosmetics.TitleChoices, () => Cosmetics.MyTitle, v => Cosmetics.MyTitle = v));
+                    // tabs (L1 / R1, Q / E): Dash Trail, Goal Animation, Colors, Goal Banner
+                    switch (_charTab)
+                    {
+                        case 0:
+                            _rows.Add(Cycle("Dash trail", Cosmetics.DashNames, () => Cosmetics.MyDash, v => Cosmetics.MyDash = v));
+                            break;
+                        case 1:
+                            var boom = Cycle("Goal explosion", Cosmetics.BoomNames, () => Cosmetics.MyBoom, v => { Cosmetics.MyBoom = v; Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; });
+                            boom.Press = () => { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; };
+                            _rows.Add(boom);
+                            break;
+                        case 2:
+                            _rows.Add(new Row { Label = "Blue team", Detail = "Your colour on the blue team", Press = () => OpenSwatches(0) });
+                            _rows.Add(new Row { Label = "Red team", Detail = "Your colour on the red team", Press = () => OpenSwatches(1) });
+                            break;
+                        default:
+                            _rows.Add(Cycle("Banner", Cosmetics.BannerNames, () => Cosmetics.MyBanner, v => Cosmetics.MyBanner = v));
+                            _rows.Add(new Row { Label = "Banner colour", Detail = "Pick from the colours", Press = () => OpenSwatches(3) });
+                            _rows.Add(Cycle("Title", Cosmetics.TitleChoices, () => Cosmetics.MyTitle, v => Cosmetics.MyTitle = v));
+                            break;
+                    }
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Profile) });
                     break;
                 case Page.Replays:
@@ -412,6 +427,15 @@ namespace UltraPuck.Game
                 if (kb != null && (kb.downArrowKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)) { _typing = false; _focus = 1; Sound.Move(); }
                 return;
             }
+            if (Current == Page.Character && _swatches >= 0) { SwatchTick(m); return; }
+            if (Current == Page.Character && m.Tab != 0)
+            {
+                _charTab = (_charTab + m.Tab + CharTabs.Length) % CharTabs.Length;
+                _focus = 0; _focusY = -1f; _openedAt = Time.unscaledTime;
+                if (_charTab == 1) _nextBoom = Time.unscaledTime + 0.3f;
+                Sound.Move();
+                return;
+            }
             if (m.Back)
             {
                 if (Current != Page.Main) Sound.Back(); // the first page has nowhere to go back to
@@ -424,8 +448,9 @@ namespace UltraPuck.Game
                 return;
             }
             if (_rows.Count == 0) return;
-            if (Runner != null) Runner.PreviewDash = Current == Page.Character && _focus == 0;
-            if (Current == Page.Character && _focus == 1 && Time.unscaledTime >= _nextBoom) { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; }
+            if (Runner != null) Runner.PreviewDash = Current == Page.Character && _charTab == 0;
+            if (Runner != null) Runner.PreviewColours = Current == Page.Character && _charTab == 2 ? PreviewTeam() : -1;
+            if (Current == Page.Character && _charTab == 1 && Time.unscaledTime >= _nextBoom) { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; }
             if (Current == Page.Saved && DeletePressed()) DeleteReplay(_focus);
             if (Current == Page.History && (DeletePressed() || (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.rKey.wasPressedThisFrame))) SaveHistory(_focus);
             if (m.Y != 0)
@@ -473,10 +498,14 @@ namespace UltraPuck.Game
             if (!arriving) TitleScreen.Logo(x, TitleScreen.MenuY, 1f, 1f);
             Ui.Label(new Rect(x + 4f, 150f, 600f, 30f), Subtitle(), Ui.Font(18), Ui.TextDim);
 
-            if (Current == Page.Character) CharacterPreview(t);
+            if (Current == Page.Character && _charTab == 3) CharacterPreview(t);
+            if (Current == Page.Character) CharacterTabs(x, 196f, 460f);
+            if (Runner != null) Runner.PreviewColours = Current == Page.Character && _charTab == 2 ? PreviewTeam() : -1;
             // the main page's choices sit right under the title (the other pages have a line of subtitle there)
             var lists = Current == Page.Saved || Current == Page.History;
-            if (lists) Rows(x, 200f, 490f, 92f, 10f, 24, t, Ui.H - 130f);
+            if (Current == Page.Character && _swatches >= 0) SwatchGrid(x, 252f, 460f);
+            else if (Current == Page.Character) Rows(x, 252f, 460f, 64f, 10f, 26, t, float.MaxValue);
+            else if (lists) Rows(x, 200f, 490f, 92f, 10f, 24, t, Ui.H - 130f);
             else Rows(x, Current == Page.Main ? 160f : 220f, 460f, 64f, 10f, 26, t, Current == Page.Friends ? Ui.H - 130f : float.MaxValue);
 
             var status = Status();
@@ -768,6 +797,135 @@ namespace UltraPuck.Game
             _focus = Mathf.Clamp(i, 0, Mathf.Max(0, _replays.Count - 1));
         }
 
+        // ------------------------------------------------------------------ Edit character: tabs and colour swatches
+
+        private static readonly string[] CharTabs = { "Dash Trail", "Goal Animation", "Colors", "Goal Banner" };
+        private int _charTab;
+        private float _charTabX = -1f;
+        // the swatch grid open (-1: none): 0 blue team, 1 red team, 2 accent, 3 banner; and the swatch under the focus
+        private int _swatches = -1, _swatchFocus;
+
+        /// <summary>Which team the Colors tab shows the player on: 1 blue, 0 red (the accent: the last team looked at).</summary>
+        private int _previewTeam = 1;
+        private int PreviewTeam()
+        {
+            var which = _swatches >= 0 ? _swatches : _focus;
+            if (which == 0) _previewTeam = 1;
+            else if (which == 1) _previewTeam = 0;
+            return _previewTeam;
+        }
+
+        private int SwatchCols { get { return _swatches <= 1 ? Cosmetics.TeamCols : Cosmetics.AccentCols; } }
+        private int SwatchCount { get { return _swatches <= 1 ? Cosmetics.TeamSwatches : Cosmetics.AccentSwatches; } }
+
+        private int SwatchPicked
+        {
+            get { return _swatches == 0 ? Cosmetics.MyBlue : _swatches == 1 ? Cosmetics.MyRed : _swatches == 2 ? Cosmetics.MyAccent : Cosmetics.MyBannerSwatch; }
+            set
+            {
+                if (_swatches == 0) Cosmetics.MyBlue = value;
+                else if (_swatches == 1) Cosmetics.MyRed = value;
+                else if (_swatches == 2) Cosmetics.MyAccent = value;
+                else Cosmetics.MyBannerSwatch = value;
+            }
+        }
+
+        private Color SwatchColour(int k)
+        {
+            if (_swatches == 0) return Cosmetics.TeamSwatch(1, k);
+            if (_swatches == 1) return Cosmetics.TeamSwatch(0, k);
+            if (_swatches == 3 && k == 0) return Palette.Team(0); // (the banner's first: the team's colour)
+            return Cosmetics.AccentSwatch(k);
+        }
+
+        /// <summary>Screenshots: Edit character on tab <paramref name="tab"/>, with swatch grid <paramref name="swatches"/> open (-1: none).</summary>
+        public void ShotCharacter(int tab, int swatches = -1)
+        {
+            _charTab = tab; _focus = 0; _focusY = -1f; _swatches = -1;
+            if (tab == 1) _nextBoom = Time.unscaledTime + 0.2f;
+            if (swatches >= 0) OpenSwatches(swatches);
+        }
+
+        private void OpenSwatches(int which)
+        {
+            _swatches = which;
+            _swatchFocus = SwatchPicked;
+            _openedAt = Time.unscaledTime;
+        }
+
+        private void CloseSwatches()
+        {
+            _swatches = -1;
+            _openedAt = Time.unscaledTime;
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>The swatch grid: the stick / arrows move round it, picking as they go (so the player shows it); A or B is done.</summary>
+        private void SwatchTick(LocalPlayers.MenuInput m)
+        {
+            if (m.Back || m.Confirm) { if (m.Back) Sound.Back(); else Sound.Select(); CloseSwatches(); return; }
+            if (m.Tab != 0) { CloseSwatches(); return; }
+            int cols = SwatchCols, rows = Cosmetics.SwatchRows;
+            int c = _swatchFocus % cols, r = _swatchFocus / cols;
+            if (m.X != 0) c = Mathf.Clamp(c + m.X, 0, cols - 1);
+            if (m.Y != 0) r = Mathf.Clamp(r - m.Y, 0, rows - 1);
+            var to = r * cols + c;
+            if (to != _swatchFocus) { _swatchFocus = to; SwatchPicked = to; Sound.Move(); }
+        }
+
+        /// <summary>The tabs along the top of the page, with the one showing highlighted (click one to go to it).</summary>
+        private void CharacterTabs(float x, float y, float w)
+        {
+            const float h = 40f, gap = 6f;
+            var tw = (w - gap * (CharTabs.Length - 1)) / CharTabs.Length;
+            var target = x + _charTab * (tw + gap);
+            _charTabX = _charTabX < 0f ? target : Mathf.Lerp(_charTabX, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 20f));
+            Ui.Box(new Rect(x - 5f, y - 5f, w + 10f, h + 10f), new Color(1f, 1f, 1f, 0.05f), 12f);
+            Ui.Box(new Rect(_charTabX, y, tw, h), new Color(1f, 1f, 1f, 0.92f), 9f);
+            for (var i = 0; i < CharTabs.Length; i++)
+            {
+                var r = new Rect(x + i * (tw + gap), y, tw, h);
+                if (r.Contains(Ui.Mouse) && Ui.TakeClick() && i != _charTab)
+                {
+                    Sound.Move(); _charTab = i; _focus = 0; _focusY = -1f; _swatches = -1; _openedAt = Time.unscaledTime;
+                    if (i == 1) _nextBoom = Time.unscaledTime + 0.3f;
+                }
+                var on = i == _charTab;
+                Ui.Label(r, CharTabs[i], Ui.Font(16, on, TextAnchor.MiddleCenter), on ? new Color(0.08f, 0.08f, 0.09f) : Ui.TextDim, !on);
+            }
+        }
+
+        /// <summary>The open swatch grid: every colour as a square, the one picked ticked, the focus outlined.</summary>
+        private void SwatchGrid(float x, float y, float w)
+        {
+            string[] titles = { "Blue team", "Red team", "Accent colour", "Banner colour" };
+            Ui.Label(new Rect(x, y, w, 34f), titles[_swatches], Ui.Font(24, true), Color.white);
+            int cols = SwatchCols, rows = Cosmetics.SwatchRows;
+            const float gap = 4f;
+            var cell = Mathf.Floor((w - gap * (cols - 1)) / cols);
+            var top = y + 46f;
+            Ui.Box(new Rect(x - 8f, top - 8f, cols * (cell + gap) - gap + 16f, rows * (cell + gap) - gap + 16f), new Color(0f, 0f, 0f, 0.55f), 10f);
+            var picked = SwatchPicked;
+            var mouse = Ui.Mouse;
+            for (var k = 0; k < cols * rows; k++)
+            {
+                var r = new Rect(x + (k % cols) * (cell + gap), top + (k / cols) * (cell + gap), cell, cell);
+                if (r.Contains(mouse) && (Ui.MouseMoved || Ui.Clicked) && k != _swatchFocus) { _swatchFocus = k; SwatchPicked = k; Sound.Move(); }
+                if (r.Contains(mouse) && Ui.TakeClick()) { Sound.Select(); CloseSwatches(); return; }
+                Ui.Box(r, SwatchColour(k), 5f);
+                if (k == _swatchFocus)
+                {
+                    // outlined: a white ring round it
+                    Ui.Box(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, 3f), Color.white, 1.5f);
+                    Ui.Box(new Rect(r.x - 3f, r.yMax, r.width + 6f, 3f), Color.white, 1.5f);
+                    Ui.Box(new Rect(r.x - 3f, r.y, 3f, r.height), Color.white, 1.5f);
+                    Ui.Box(new Rect(r.xMax, r.y, 3f, r.height), Color.white, 1.5f);
+                }
+                if (k == picked) Ui.Label(r, "✓", Ui.Font(Mathf.RoundToInt(cell * 0.55f), true, TextAnchor.MiddleCenter), Color.white);
+                if (k == 0) Ui.Label(new Rect(r.x, r.yMax - 14f, r.width, 14f), "default", Ui.Font(9, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.85f));
+            }
+        }
+
         /// <summary>Edit character: the banner as it'll look, to the right of the menu.</summary>
         private void CharacterPreview(float t)
         {
@@ -775,7 +933,7 @@ namespace UltraPuck.Game
             var x = Mathf.Max(660f, Ui.W - 620f);
             var bw = Mathf.Min(560f, Ui.W - x - 30f);
             Ui.Label(new Rect(x, Ui.H - 330f, bw, 24f), "Your banner", Ui.Font(15, true), new Color(1f, 1f, 1f, 0.7f * a));
-            Banners.Draw(new Rect(x, Ui.H - 300f, Mathf.Min(330f, bw), 52f), Cosmetics.MyBanner, Cosmetics.MyBannerColour, 0, Settings.PlayerName, Cosmetics.MyTitle, "Assist: Bot", a, 0, SteamNet.Avatar(SteamNet.MyId), 102);
+            Banners.Draw(new Rect(x, Ui.H - 300f, Mathf.Min(330f, bw), 52f), Cosmetics.MyBanner, Cosmetics.BannerTintFor(Cosmetics.Mine, Cosmetics.MyColours), 0, Settings.PlayerName, Cosmetics.MyTitle, "Assist: Bot", a, 0, SteamNet.Avatar(SteamNet.MyId), 102);
             Ui.Label(new Rect(x, Ui.H - 180f, bw, 44f), "Shown when your goal is replayed. Your goal explosion goes off over here, and the bots dash with your trail.",
                 WrapStyle(), new Color(1f, 1f, 1f, 0.55f * a));
         }
@@ -815,7 +973,7 @@ namespace UltraPuck.Game
                 case Page.History:
                     return _replays.Count == 0 ? "No matches yet. Every match you finish shows up here (the last " + GameRunner.HistoryKept + ")." : "";
                 case Page.Character:
-                    return "Your look, for everyone to see online. The bots behind are wearing it.";
+                    return _swatches >= 0 ? "" : _charTab == 2 ? "Your colours, for everyone to see online." : "Your look, for everyone to see online. The bots behind are wearing it.";
                 case Page.OnlineLobby:
                     if (Session == null) return "";
                     var s = Session.Describe();
@@ -849,7 +1007,7 @@ namespace UltraPuck.Game
                 case Page.Title: return "";
                 case Page.Saved: return _replays.Count == 0 ? "{confirm} Choose      {back} Back" : _confirmDelete >= 0 ? "{delete} Press again to delete      {back} Back" : "{confirm} Watch      {delete} Delete      {back} Back";
                 case Page.History: return _replays.Count == 0 ? "{confirm} Choose      {back} Back" : "{confirm} Watch      {savereplay} Save      {back} Back";
-                case Page.Character: return "{side} Change      {back} Back";
+                case Page.Character: return _swatches >= 0 ? "{nav} Pick a colour      {confirm} Done" : "{tabs} Tabs      {side} Change      {confirm} Choose      {back} Back";
                 default: return "{confirm} Choose      {back} Back";
             }
         }

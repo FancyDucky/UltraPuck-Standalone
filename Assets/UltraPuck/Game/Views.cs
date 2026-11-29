@@ -224,6 +224,9 @@ namespace UltraPuck.Game
 
         // Double Agent's disguise: the body and arrow drawn in the other team's colours, shifting back to the own ones
         private readonly Mesh _fillMesh, _frontMesh;
+        private Mesh _symbolMesh;
+        // their own colours (Paint): the body on their team and its lighter arrow, and the symbol
+        private Color _ownBody, _ownFront, _accent = Color.white;
         private readonly int _ownTeam;
         private float _ownShown = 1f, _rageShown;
         private static readonly Color RageGreen = new Color(0.28f, 0.78f, 0.25f), RageTint = new Color(0.68f, 0.95f, 0.6f);
@@ -343,7 +346,10 @@ namespace UltraPuck.Game
             _flash = Draw.Make("Flash", _unsquash, _flashMesh, 12).gameObject;
             _flash.SetActive(false);
             // the player's own symbol (doesn't turn with the player, so it always reads the same)
-            Draw.Make("Symbol", _unsquash, Symbols.Mesh(symbol, radius * 0.95f, Color.white), 13);
+            _symbolMesh = Symbols.Mesh(symbol, radius * 0.95f, Color.white);
+            Draw.Make("Symbol", _unsquash, _symbolMesh, 13);
+            _ownBody = Palette.Team(team);
+            _ownFront = Palette.TeamTint(team);
             // the charge bar turns with the player: it starts behind them and wraps round both sides to the front
             _chargeRoot = new GameObject("ChargeBar").transform;
             _chargeRoot.SetParent(Root.transform, false);
@@ -404,6 +410,18 @@ namespace UltraPuck.Game
         /// </summary>
         /// <param name="rage">RAGE: 0 the usual colours, 1 green all over (raging).</param>
         /// <param name="counter">Counter: 1 purple all over (countering).</param>
+        /// <summary>The player's own colours: <paramref name="body"/> (its arrow a lighter shade) and the symbol's <paramref name="accent"/>.</summary>
+        public void Paint(Color body, Color accent)
+        {
+            if (body != _ownBody)
+            {
+                _ownBody = body;
+                _ownFront = Color.Lerp(body, Color.white, 0.45f);
+                _ownShown = -1f; // (painted again below)
+            }
+            if (accent != _accent && _symbolMesh != null) { _accent = accent; Draw.Recolor(_symbolMesh, accent); }
+        }
+
         public void Disguise(float own, float rage = 0f, float counter = 0f)
         {
             own = Mathf.Clamp01(own);
@@ -414,8 +432,8 @@ namespace UltraPuck.Game
             _rageShown = rage;
             _counterShown = counter;
             var other = 1 - _ownTeam;
-            var fill = Color.Lerp(HueShift(Palette.Team(other), Palette.Team(_ownTeam), own), RageGreen, rage);
-            var front = Color.Lerp(HueShift(Palette.TeamTint(other), Palette.TeamTint(_ownTeam), own), RageTint, rage);
+            var fill = Color.Lerp(HueShift(Palette.Team(other), _ownBody, own), RageGreen, rage);
+            var front = Color.Lerp(HueShift(Palette.TeamTint(other), _ownFront, own), RageTint, rage);
             Draw.Recolor(_fillMesh, Color.Lerp(fill, CounterPurple, counter));
             Draw.Recolor(_frontMesh, Color.Lerp(front, CounterTint, counter));
         }

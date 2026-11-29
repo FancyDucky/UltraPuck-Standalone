@@ -839,6 +839,42 @@ namespace UltraPuck.Tests
             Assert.AreEqual(2, s.Players[1].Launches);
         }
 
+        /// <summary>
+        /// Purification: only rolled while a chaos card is in play; taking it clears every chaos card (and Smash damage),
+        /// isn't kept, and the pick goes on from the rest of the same hand.
+        /// </summary>
+        [Test]
+        public void PurificationClearsChaosAndThePickGoesOn()
+        {
+            var purify = _lib.ById("ultrapuck.purification");
+            Assert.IsNotNull(purify, "the card is in the library");
+            Assert.IsTrue(purify.Chaos);
+            // never offered with no chaos in play
+            var s = Game(0, 1);
+            for (var k = 0; k < 60; k++) Assert.AreNotEqual(purify.Index, _lib.ChaosRoll(s, 0, 1, null, true), "no chaos to clear");
+            // a chaos card in play: it can come up
+            Give(s, 1, "ultrapuck.smash");
+            var seen = false;
+            for (var k = 0; k < 200 && !seen; k++) seen = _lib.ChaosRoll(s, 0, 1, null, true) == purify.Index;
+            Assert.IsTrue(seen, "offered once there's chaos");
+            // taking it
+            s.Players[1].Damage = Fix.FromInt(80);
+            _sim.StartPicking(s, new[] { 0 });
+            var a = _lib.ById("ultrapuck.speedup").Index;
+            var b = _lib.ById("ultrapuck.heavyweight").Index;
+            s.Players[0].Offer = new[] { a, b, purify.Index };
+            s.Players[0].PickHeld = false;
+            _sim.Step(s, new[] { new PlayerInput { Pick = 3 }, default(PlayerInput) });
+            Assert.AreEqual(0, s.Players[1].Cards.Length, "the Smash card is gone");
+            Assert.AreEqual(0.0, s.Players[1].Damage.ToDouble(), 1e-6, "and its damage");
+            Assert.AreEqual(0, s.Players[0].Cards.Length, "Purification isn't kept");
+            CollectionAssert.AreEqual(new[] { a, b }, s.Players[0].Offer, "the rest of the hand, still to pick from");
+            Assert.AreEqual(Phase.Picking, s.Phase, "the pick goes on");
+            _sim.Step(s, new PlayerInput[2]); // (let go)
+            _sim.Step(s, new[] { new PlayerInput { Pick = 2 }, default(PlayerInput) });
+            CollectionAssert.AreEqual(new[] { b }, s.Players[0].Cards, "then their real pick");
+        }
+
         [Test]
         public void PuckGunKnocksBackAndKnocksThePuckLoose()
         {
@@ -2309,6 +2345,142 @@ namespace UltraPuck.Tests
             Assert.AreEqual(0, s.LastGoalBy, "the shooter's goal");
         }
 
+        /// <summary>
+        /// Smash: player 1 stands 3 units from the top boards with <paramref name="damage"/> %, player 0 checks them
+        /// square into the boards from below. <paramref name="tech"/>: player 1 presses brake just before they hit.
+        /// </summary>
+        private GameState SmashCheck(double damage, bool tech, string victimCard = null)
+        {
+            var s = Game(0, 1);
+            if (victimCard != null) Give(s, 1, "ultrapuck.smash", victimCard);
+            else Give(s, 0, "ultrapuck.smash");
+            Play(s);
+            var top = _sim.Map.BoundsMax.Y.ToDouble();
+            var me = s.Players[0];
+            var them = s.Players[1];
+            them.Pos = At(0, top - 3.5); them.Vel = FixVec2.Zero; them.Damage = Fix.FromInt((int)damage);
+            me.Pos = At(0, top - 5.7); me.Vel = FixVec2.Zero; me.Facing = new FixVec2(Fix.Zero, Fix.One); me.DashCharge = Fix.One;
+            s.Carrier = -1; s.PuckPos = At(-8, 0);
+            _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
+            var hits = them.SmashHits;
+            for (var k = 0; k < 90 && them.OutTime <= Fix.Zero; k++)
+            {
+                // brake pressed once, a moment before reaching the boards
+                var near = them.SmashHits > 0 && them.HitLag <= Fix.Zero && them.Vel.Y > Fix.Zero && (top - them.Pos.Y.ToDouble()) < 1.6;
+                _sim.Step(s, new[] { default(PlayerInput), tech && near ? Press(PlayerInput.ChargeBrake) : default(PlayerInput) });
+            }
+            return s;
+        }
+
+        [Test]
+        public void SmashChecksAddDamageAndKnockHarderTheMoreYouHave()
+        {
+            var low = SmashCheck(0, false);
+            Assert.AreEqual(1, low.Players[1].SmashHits, "the check landed");
+            Assert.Greater(low.Players[1].Damage.ToDouble(), 4.0, "it added damage");
+            Assert.LessOrEqual(low.Players[1].Damage.ToDouble(), 12.5);
+            Assert.AreEqual(Fix.Zero, low.Players[1].OutTime, "0 %: just a bounce off the boards");
+            var high = SmashCheck(150, false);
+            Assert.Greater(high.Players[1].OutTime.ToDouble(), 0.0, "150 % and checked into the boards: knocked out of the rink");
+            Assert.AreEqual(0.0, high.Players[1].Damage.ToDouble(), 0.001, "back to 0 % for the respawn");
+            Assert.AreEqual(1, high.Players[1].Launches);
+            var mid = SmashCheck(40, false);
+            Assert.AreEqual(0.0, mid.Players[1].OutTime.ToDouble(), 0.0001, "under the least damage for a knock-out: stays in");
+        }
+
+        /// <summary>Smash: one check from the left into player 1 at <paramref name="damage"/> %, standing at (x, 0); how far they skid in 8 s.</summary>
+        private double SmashFlight(double damage, double x, out GameState s)
+        {
+            s = Game(0, 1);
+            Give(s, 0, "ultrapuck.smash");
+            Play(s);
+            var them = s.Players[1];
+            them.Pos = At(x, 0); them.Vel = FixVec2.Zero; them.Damage = Fix.FromInt((int)damage);
+            var me = s.Players[0];
+            me.Pos = At(x - 2.2, 0); me.Vel = FixVec2.Zero; me.Facing = FixVec2.Right; me.DashCharge = Fix.One;
+            s.Carrier = -1; s.PuckPos = At(0, 9);
+            _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
+            for (var k = 0; k < 40 && them.SmashHits == 0; k++) _sim.Step(s, new PlayerInput[2]);
+            // how far they skid in all (along the way, bounces and all)
+            var path = 0.0;
+            for (var k = 0; k < 120 * 8; k++)
+            {
+                s.Players[0].Pos = At(x - 2.2, 8); s.Players[0].Vel = FixVec2.Zero; // (out of the way)
+                var was = them.Pos;
+                _sim.Step(s, new PlayerInput[2]);
+                if (them.OutTime <= Fix.Zero) path += (them.Pos - was).Length.ToDouble();
+            }
+            return path;
+        }
+
+        /// <summary>
+        /// Smash: at 50 % a check sends you about 3 times as far as at 0 %; at 100 % you're still flying round after 2.5 s;
+        /// no knock-out under 140 %, nor at 150 % when the boards are a long way off.
+        /// </summary>
+        [Test]
+        public void SmashHitsGetBiggerWithDamageAndKnockOutsNeed140NearTheBoards()
+        {
+            GameState s;
+            var zero = SmashFlight(0, -12, out s);
+            var fifty = SmashFlight(50, -12, out s);
+            TestContext.WriteLine("flight: " + zero + " at 0 %, " + fifty + " at 50 %");
+            Assert.Greater(fifty / zero, 2.2, "well over twice as far at 50 % (the boards take some of it on every bounce)");
+            // 100 %: still going after 2.5 s
+            s = Game(0, 1);
+            Give(s, 0, "ultrapuck.smash");
+            Play(s);
+            var them = s.Players[1];
+            them.Pos = At(0, 0); them.Vel = FixVec2.Zero; them.Damage = Fix.FromInt(100);
+            s.Players[0].Pos = At(-2.2, 0); s.Players[0].Vel = FixVec2.Zero; s.Players[0].Facing = FixVec2.Right; s.Players[0].DashCharge = Fix.One;
+            s.Carrier = -1; s.PuckPos = At(0, 9);
+            _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
+            for (var k = 0; k < 40 && them.SmashHits == 0; k++) _sim.Step(s, new PlayerInput[2]);
+            for (var k = 0; k < 300; k++) { s.Players[0].Pos = At(-20, 9); s.Players[0].Vel = FixVec2.Zero; _sim.Step(s, new PlayerInput[2]); }
+            Assert.Greater(them.Vel.Length.ToDouble(), 10.0, "still bouncing round fast after 2.5 s");
+            Assert.AreEqual(Fix.Zero, them.OutTime, "bounced round, not out (100 %)");
+            // 120 % checked into the boards: stays in
+            Assert.AreEqual(Fix.Zero, SmashCheck(120, false).Players[1].OutTime, "120 %: not yet");
+            Assert.Greater(SmashCheck(135, false).Players[1].OutTime.ToDouble(), 0.0, "135 % into the boards: out");
+            // 150 %, from the middle of the ice: the boards are too far away
+            SmashFlight(150, 0, out s);
+            Assert.AreEqual(0, s.Players[1].Launches, "150 %, but nowhere near the boards");
+        }
+
+        [Test]
+        public void SmashTechOffTheBoardsStopsTheKnockOut()
+        {
+            var s = SmashCheck(150, true);
+            Assert.AreEqual(0.0, s.Players[1].OutTime.ToDouble(), 0.0001, "teched: still in the rink");
+            Assert.AreEqual(1, s.Players[1].Techs, "one tech");
+            Assert.Less(s.Players[1].Vel.Length.ToDouble(), 3.0, "stopped dead at the boards");
+        }
+
+        [Test]
+        public void SmashHeavierPlayersGoLessFarButTakeTheSameDamage()
+        {
+            // (the knock right after the check, before the boards: Heavyweight takes the same damage, less speed)
+            System.Func<string, GameState> hit = card =>
+            {
+                var s = Game(0, 1);
+                if (card != null) Give(s, 1, "ultrapuck.smash", card); else Give(s, 1, "ultrapuck.smash");
+                Play(s);
+                var them = s.Players[1];
+                them.Pos = At(0, 0); them.Vel = FixVec2.Zero; them.Damage = Fix.FromInt(100);
+                var me = s.Players[0];
+                me.Pos = At(0, -2.2); me.Vel = FixVec2.Zero; me.Facing = new FixVec2(Fix.Zero, Fix.One); me.DashCharge = Fix.One;
+                s.Carrier = -1; s.PuckPos = At(-8, 0);
+                _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
+                for (var k = 0; k < 40 && them.SmashHits == 0; k++) _sim.Step(s, new PlayerInput[2]);
+                return s;
+            };
+            var plain = hit(null);
+            var heavy = hit("ultrapuck.heavyweight");
+            Assert.AreEqual(1, plain.Players[1].SmashHits);
+            Assert.AreEqual(1, heavy.Players[1].SmashHits);
+            Assert.AreEqual(plain.Players[1].Damage.ToDouble(), heavy.Players[1].Damage.ToDouble(), 0.5, "the same damage");
+            Assert.Less(heavy.Players[1].Vel.Length.ToDouble(), plain.Players[1].Vel.Length.ToDouble() * 0.8, "sent less far");
+        }
+
         [Test]
         public void DashUpMakesDashesFasterAndChecksHarderUpToThreeCopies()
         {
@@ -3670,7 +3842,7 @@ namespace UltraPuck.Tests
                     for (var k = 0; k < 300; k++) { var c = _lib.ChaosRoll(s, 0, 1, null, multi); if (c >= 0) seen.Add(c); }
                     Assert.AreEqual(held.Stacks, seen.Contains(held.Index), held.Name + ": offered again only if it stacks (multi " + multi + ")");
                     var others = 0;
-                    foreach (var c in seen) if (c != held.Index) others++;
+                    foreach (var c in seen) if (c != held.Index && !_lib.IsPurify(c)) others++; // (Purification: always, to clear them)
                     if (multi) Assert.Greater(others, 0, held.Name + " held: other kinds still come with Multiple chaos cards");
                     else Assert.AreEqual(0, others, held.Name + " held: no other kind without Multiple chaos cards");
                 }

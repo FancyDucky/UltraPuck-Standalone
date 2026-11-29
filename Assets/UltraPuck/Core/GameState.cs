@@ -171,6 +171,8 @@ namespace UltraPuck.Core
         public int Wavedash;
         /// <summary>Double Dip (a chaos card): while anyone holds it, both teams pick a card after every goal (Simulation.PickAfterGoal).</summary>
         public int DoubleDip;
+        /// <summary>Smash (chaos): while anyone holds it, checks deal damage % and knock harder the more you have (Simulation.SmashOn).</summary>
+        public int Smash;
         /// <summary>Counter (utility): a short window that turns the other team's checks, shots and shockwaves back on them (Simulation.Countering).</summary>
         public int Counter;
 
@@ -186,7 +188,7 @@ namespace UltraPuck.Core
             GameState.Mix(ref h, HeadStart); GameState.Mix(ref h, DoubleAgent); GameState.Mix(ref h, Pylons); GameState.Mix(ref h, PuckGun);
             GameState.Mix(ref h, Invisibility); GameState.Mix(ref h, FriendlyFire); GameState.Mix(ref h, Shockwave);
             GameState.Mix(ref h, Swap); GameState.Mix(ref h, PassRefresh); GameState.Mix(ref h, PassRefreshTeam); GameState.Mix(ref h, IceTrail);
-            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter);
+            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter); GameState.Mix(ref h, Smash);
         }
     }
 
@@ -352,6 +354,19 @@ namespace UltraPuck.Core
         public Fix OutTime, RespawnTime;
         public FixVec2 OutAt, OutDir, OutFrom;
         public int Launches, Respawns;
+        /// <summary>
+        /// Smash (chaos card): <see cref="Damage"/> is their damage % (checks add to it; the more they have, the harder
+        /// checks knock them). <see cref="SmashFlight"/>: seconds the last check's flight still counts, when hitting the
+        /// boards hard enough knocks them out of the rink. <see cref="TechWindow"/>: brake was just pressed (hitting the
+        /// boards now is a tech: they stop dead); <see cref="TechLock"/>: no new press counts until it runs out (no mashing).
+        /// <see cref="SmashHits"/> / <see cref="Techs"/> count them, for the drawing side.
+        /// </summary>
+        public Fix Damage, SmashFlight, TechWindow, TechLock;
+        public int SmashHits, Techs;
+        /// <summary>Smash: where the last check landed, and whether they've yet to hit the boards since (only that first
+        /// hit, close to where they were checked, can knock them out).</summary>
+        public FixVec2 SmashFrom;
+        public bool SmashFirst;
         /// <summary>Out because a Black Hole goal swallowed them (gone where it is, no flight out of the rink).</summary>
         public bool Swallowed;
 
@@ -547,6 +562,8 @@ namespace UltraPuck.Core
         public int PassFrom = -1;
         /// <summary>Counts face-offs: each one, the front spot (the kick-off) goes to the next player on each team.</summary>
         public int KickOffTurn;
+        /// <summary>How many times Purification has cleared the chaos cards (for the drawing side's flash).</summary>
+        public int Purifications;
         /// <summary>Portal Gun: the portals on the walls, the shots on their way, and how many portals have been made.</summary>
         public Portal[] Portals = new Portal[0];
         public Shot[] PortalShots = new Shot[0];
@@ -608,7 +625,7 @@ namespace UltraPuck.Core
             ulong h = 14695981039346656037UL;
             Mix(ref h, Clock); Mix(ref h, Overtime ? 1 : 0); Mix(ref h, Paused ? 1 : 0);
             Mix(ref h, Tick); Mix(ref h, Carrier); Mix(ref h, PuckTeam); Mix(ref h, (int)Phase); Mix(ref h, PhaseTime); Mix(ref h, LastScorer); Mix(ref h, LastGoalPlayer); Mix(ref h, LastAssist); Mix(ref h, LastGoalBy); Mix(ref h, LastGoalSpeed); Mix(ref h, Touch1); Mix(ref h, Touch2); Mix(ref h, TeamTouch0); Mix(ref h, TeamTouch1); Mix(ref h, AutoCarrier); Mix(ref h, PuckHidden); Mix(ref h, PuckHiddenTeam); Mix(ref h, CannonTeam); Mix(ref h, (long)Rng);
-            Mix(ref h, PuckPos); Mix(ref h, PuckVel); Mix(ref h, PassFrom); Mix(ref h, KickOffTurn);
+            Mix(ref h, PuckPos); Mix(ref h, PuckVel); Mix(ref h, PassFrom); Mix(ref h, KickOffTurn); Mix(ref h, Purifications);
             foreach (var sh in Shots) { Mix(ref h, sh.Pos); Mix(ref h, sh.Vel); Mix(ref h, sh.Owner); Mix(ref h, sh.Life); }
             foreach (var py in Pylons) { Mix(ref h, py.Pos); Mix(ref h, py.Vel); Mix(ref h, py.Team); Mix(ref h, py.Radius); }
             foreach (var rk in Rocks) { Mix(ref h, rk.Pos); Mix(ref h, rk.Vel); Mix(ref h, rk.Owner); Mix(ref h, rk.Carrier); Mix(ref h, rk.Life); Mix(ref h, rk.PortalVia); Mix(ref h, rk.Puck ? 1 : 0); Mix(ref h, rk.Touch); }
@@ -643,7 +660,7 @@ namespace UltraPuck.Core
                 Mix(ref h, p.SlotSpin); Mix(ref h, p.SlotWin); Mix(ref h, p.SlotReels); Mix(ref h, p.SlotSpins); Mix(ref h, p.SlotPrize);
                 Mix(ref h, p.SlotPrizeTime); Mix(ref h, p.SlotWait);
                 Mix(ref h, p.RageFill); Mix(ref h, p.RageNeed); Mix(ref h, p.RageTime); Mix(ref h, p.RageCooldown);
-                Mix(ref h, p.OutTime); Mix(ref h, p.RespawnTime); Mix(ref h, p.OutAt); Mix(ref h, p.OutDir); Mix(ref h, p.OutFrom); Mix(ref h, p.Launches); Mix(ref h, p.Respawns); Mix(ref h, p.Swallowed ? 1 : 0);
+                Mix(ref h, p.OutTime); Mix(ref h, p.RespawnTime); Mix(ref h, p.OutAt); Mix(ref h, p.OutDir); Mix(ref h, p.OutFrom); Mix(ref h, p.Launches); Mix(ref h, p.Respawns); Mix(ref h, p.Damage); Mix(ref h, p.SmashFlight); Mix(ref h, p.TechWindow); Mix(ref h, p.TechLock); Mix(ref h, p.SmashHits); Mix(ref h, p.Techs); Mix(ref h, p.SmashFrom); Mix(ref h, p.SmashFirst ? 1 : 0); Mix(ref h, p.Swallowed ? 1 : 0);
             }
             return h;
         }
