@@ -329,7 +329,7 @@ namespace UltraPuck.Game
             Sound.Select();
             UseMap(map, false);
             _menuRink = true; // (the rink you picked comes back when you go to play)
-            _sim = new Simulation(_map, RulesTuning(rep.Rules, false), _cards);
+            _sim = Pooled(new Simulation(_map, RulesTuning(rep.Rules, false), _cards));
             _beforeReplay0 = Palette.TeamColour(0);
             _beforeReplay1 = Palette.TeamColour(1);
             Palette.SetTeams(rep.Colour0, rep.Colour1);

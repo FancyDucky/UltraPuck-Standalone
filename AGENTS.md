@@ -89,6 +89,47 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 29 Nov 2026): **New rink every goal; protocol 124.** Match setting "New rink every goal"
+  (`Settings.RinkEveryGoal`, off; bit 4 of the rules byte after Knock-away, freed by the auto-aim's removal;
+  `Tuning.RinkEveryGoal`, `RulesView.RinkEveryGoal`; rows in Settings > Match, the in-match Match page, the online lobby
+  and the read-only views). When a goal's celebration ends (before `FaceOff`), `Simulation.NextRandomRink` rolls a seed
+  from the match's own random numbers and `MoveRink`s to it: `GameState.MapNow` below 0 is minus a `RinkGen` seed
+  (`Simulation.BaseOf` / `Generated`, made once per seed and cached), so every PC moves to the same rink and New Map's
+  drawing path (`GameRunner.PlayRink`) shows it. The match starts on its chosen rink; Purification still goes back to
+  it. Not in free play. Test `ANewRandomRinkEveryGoal` (two sims agree on the rink and checksum); screenshot scene
+  `everygoal`.
+- unreleased (Claude, 29 Nov 2026): **Controller auto-aim removed** (the owner: it lagged the game and wasn't useful).
+  Gone: `Simulation.AutoAim` and its `Clear`, `Bot.BankAim`, `LocalPlayers.NetAim` / `PadCharging`, `GameRunner`'s
+  NetAim hookup and cache, `Settings.ChargeAutoAim` (Controls row) and `Settings.AutoAimRule` (Auto aim match rule rows,
+  `Tuning.NoAutoAim`, `RulesView.AutoAim`), test `AutoAimPicksAShotThatGoesIn`. Bit 4 of the rules byte after Knock-away
+  is no longer written or read. `Simulation.Trace` stays (Laser Sights uses it). Also: picking a rink
+  (`GameRunner.UseMap(int)`) turns the random rink seed off, so the seed doesn't force its rink back.
+- unreleased (Claude, 29 Nov 2026): **Random rinks from a seed; protocol 123.** New `Core/RinkGen.cs`: `RinkGen.Make(seed)`
+  (1..999999) builds a map deterministically (doubles with + - x / only and a quarter-circle table, written as map
+  JSON and read back by `MapDef.FromJson`, `MapDef.Seed` set). An outline (rounded, cut corners, hourglass, round
+  ends; sizes vary), nets free-standing on the ice with room behind (2 in 3, open cages like the Hockey Rink) or set
+  into the end boards, and 1-2 mirrored features (pillars, centre island, side lanes, deflectors, centre stubs). Each
+  is checked (`Playable`: a half-unit flood fill from a face-off spot must reach every face-off spot, the puck spot,
+  both net mouths and behind free nets, with player-sized gaps; islands clear of other walls) and re-rolled if not. A
+  map file may be just `{ "seed": 48213, "name": "..." }` (`MapDef.FromJson`). Free play pause: "Generate random
+  rink" under Rink (`Menus.OnGenerateRink`, `GameRunner.GenerateRink` / `UseSeedRink`: loaded after the other maps
+  and kept out of the Rink list, `_genMapLoaded`), and a Copy seed button bottom right (`Menus.SeedButton`; mouse,
+  Y / Triangle or V; above the now-playing card when that's up: `MusicPlayer.CardUp`). Matches: Settings > Match and
+  the in-match Match page have "Random rink seed" (press to type digits, left off, right a new one;
+  `Settings.RinkSeed`), the online lobby a "Random rink" row (left off, right new). The seed goes in the rules (three
+  bytes after the bits byte; `RulesView.SeedOf`), and `MakeOnlineSim` / local `StartMatch` / the lobby backdrop
+  (`LobbySeedRink`) use it. Tests `RinkGenTests`; screenshot scene `rinkgen` (16 seeds, the pause menu, the setting).
+  Not tried online with two PCs. No moving pieces yet.
+- After 0.1.93, not released (yet) (Claude, 29 Nov 2026): **New Map chaos card, no Rounds mode setting.**
+  New Map (Stats "NewMap", kept like any card, stacks): taking it moves the match to another rink at random
+  (`Simulation.NewMap`). The rinks are `Simulation.MapPool`, set by the game (`GameRunner.Pooled`) to the game's
+  own plain rinks, the same list on every PC; `GameState.MapNow` (0 = the match's own rink, k = MapPool[k-1]) picks
+  the one in play, and `Simulation.Map`/`MapFor`/`RinkOf` follow it. Moving clears what was left on the old rink
+  (Stone Walls, portals, ice, shots, Swap rocks, Black Hole); free play does a face-off after the pick when it moved
+  (`MapMoved`). Not offered without another rink to go to. Purification takes the match back to its own rink.
+  Drawing: `RinkNets` redraws from `MapFor`; the camera uses `PlayRink`; an arena skin hides while on another rink.
+  Rounds mode: the setting is gone (`Settings.Rounds` is always true); a match with every card switched off has no
+  picks (`Simulation` constructor sets `CardsAfterGoals` false). Protocol 122. Screenshot scene "newmap".
 - 0.1.93 (Claude, 29 Nov 2026): **smooth title animation.** The card pictures (mostly 1254 px
   JPEGs, 20-45 ms each on the main thread) were all loaded one a frame while the title animation played, dropping it to
   25-50 fps for about 1.5 s. `CardScreen.PreloadArt` now waits until `MainMenu.TitleBusy` is over (the title screen

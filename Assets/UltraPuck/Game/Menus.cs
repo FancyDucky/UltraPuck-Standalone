@@ -69,6 +69,10 @@ namespace UltraPuck.Game
         public Action<byte> HostCommand;
         public Func<int, int> Score;
         public Func<int> MapCount, CurrentMap;
+        /// <summary>Free play: make a new random rink and switch to it.</summary>
+        public Action OnGenerateRink;
+        /// <summary>The seed of the random rink being played (-1: not a random rink).</summary>
+        public Func<int> GeneratedSeed;
         public Func<int, string> MapName;
         /// <summary>Restart the match with the match settings as they are now, on this rink.</summary>
         public Action<int> OnRestart;
@@ -121,11 +125,13 @@ namespace UltraPuck.Game
             public Action ClearKeys;              // Controls rebinds: Delete takes the keys off
             public Action AltPress;               // Controls rebinds: X / Square or a right click binds the alternative
             public Action<Rect> Picture;          // drawn on the right instead of Value (the crosshair in use)
+            public Action Paste;                  // Y / Triangle (or Ctrl+V) pastes what was copied (a rink seed)
         }
 
         // typing your name
         private bool _typing;
         private string _buffer = "";
+        private bool _digits;
         private Action<string> _typed;
 
         /// <summary>A text box in the settings has the keyboard (other keyboard shortcuts should leave it alone).</summary>
@@ -182,6 +188,13 @@ namespace UltraPuck.Game
                             Hint = "Switches rink right away (starts free play again on the new one).",
                         });
                     }
+                    if (OnGenerateRink != null)
+                        _rows.Add(new Row
+                        {
+                            Label = "Generate random rink",
+                            Press = () => { Sound.Select(); OnGenerateRink(); _pendingMap = CurrentMap != null ? CurrentMap() : _pendingMap; },
+                            Hint = "A new random rink each press. Like one? Copy its seed (bottom right) to keep it.",
+                        });
                     _rows.Add(Button("Cards", () => { Close(); if (OnGetCard != null) OnGetCard(); }));
                 }
                 if (!FreePlay && ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch()))) _rows.Add(Button("Match settings", OpenMatch));
@@ -238,6 +251,9 @@ namespace UltraPuck.Game
                         Press = () => _pendingMap = (_pendingMap + 1) % MapCount(),
                         Hint = "Changes when the match restarts.",
                     });
+                _rows.Add(SeedRow("Changes when the match restarts (instead of the Rink above)."));
+                _rows.Add(new Row { Label = "New rink every goal", Value = () => OnOff(Settings.RinkEveryGoal), Step = d => Settings.RinkEveryGoal = d > 0, Press = () => Settings.RinkEveryGoal = !Settings.RinkEveryGoal,
+                    Hint = "On: after every goal the match moves to a newly generated random rink. Changes when the match restarts." });
                 _rows.Add(new Row { Label = "Match", Value = () => Settings.MatchText, Step = Settings.StepMatch, Press = () => Settings.StepMatch(1), Hint = "First to so many goals, or a time limit." });
                 if (AddBotNow != null && CanAddBot != null)
                     for (var t = 0; t < 2; t++)
@@ -393,8 +409,6 @@ namespace UltraPuck.Game
                 "When a bot on your team picks up the puck, you take over that bot."));
             _rows.Add(Choice("Dash direction", new[] { "Where you move", "Where you look" }, () => Settings.DashWhereMoving ? 0 : 1, v => Settings.DashWhereMoving = v == 0,
                 "Which way a check dashes. Where you move: along the move stick (where you look if it's still)."));
-            _rows.Add(Switch("Charge auto-aim", () => Settings.ChargeAutoAim, v => Settings.ChargeAutoAim = v,
-                "Controllers: holding charge turns you to the net you're attacking, with or without the puck, unless you're aiming with the right stick."));
             _rows.Add(new Row
             {
                 Label = "Change crosshair",
@@ -484,7 +498,6 @@ namespace UltraPuck.Game
             const string hint = "Only the host can change the match settings.";
             if (r == null) { _rows.Add(new Row { Label = "Waiting for the host's settings...", Hint = hint }); return; }
             _rows.Add(new Row { Label = "Match", Value = () => r.MatchText, Hint = hint });
-            _rows.Add(new Row { Label = "Rounds mode", Value = () => OnOff(r.Rounds), Hint = hint });
             _rows.Add(new Row { Label = "Goal replays", Value = () => OnOff(r.Replays), Hint = hint });
             _rows.Add(new Row { Label = "Picking", Value = () => Settings.PickModes[Mathf.Clamp(r.PickMode, 0, Settings.PickModes.Length - 1)], Hint = hint });
             _rows.Add(new Row { Label = "Cards offered", Value = () => r.CardsOffered.ToString(), Hint = hint });
@@ -492,7 +505,8 @@ namespace UltraPuck.Game
             _rows.Add(new Row { Label = "Multiple utilities", Value = () => OnOff(r.MultiUtility), Hint = hint });
             _rows.Add(new Row { Label = "Multiple chaos cards", Value = () => OnOff(r.MultiChaos), Hint = hint });
             _rows.Add(new Row { Label = "Wavedash for everyone", Value = () => OnOff(r.WavedashForAll), Hint = hint });
-            _rows.Add(new Row { Label = "Auto aim", Value = () => OnOff(r.AutoAim), Hint = hint });
+            _rows.Add(new Row { Label = "Random rink", Value = () => Settings.RinkSeedText(r.RinkSeed), Hint = hint });
+            _rows.Add(new Row { Label = "New rink every goal", Value = () => OnOff(r.RinkEveryGoal), Hint = hint });
             if (Cards != null) _rows.Add(new Row { Label = "Cards", Value = () => Mathf.Max(0, Cards.Cards.Count - r.CardsOff) + " of " + Cards.Cards.Count + " on", Hint = hint });
             // Carry-through can change mid-match: the match's own when there is one
             _rows.Add(new Row { Label = "Carry-through", Value = () => { var s = Live(); return OnOff(s != null ? s.CarryOn : r.Carry); }, Hint = hint });
@@ -527,11 +541,9 @@ namespace UltraPuck.Game
         private void MatchRows()
         {
             if (ReadOnly) { ShownMatchRows(); return; }
-            _rows.Add(Switch("Rounds mode", () => Settings.Rounds, v => Settings.Rounds = v, "After each goal, the team that conceded picks a card that powers them up for the rest of the match."));
             _rows.Add(Switch("Goal replays", () => Settings.Replays, v => Settings.Replays = v, "Every goal is shown again, up to 10 seconds back, in slow motion on the big moments. Everyone pressing A skips it (bots always agree)."));
             var vote = Choice("Picking", Settings.PickModes, () => Settings.PickMode, v => Settings.PickMode = v,
                 "Each player: everyone takes their own card. Same draw: your team is offered the same cards, each takes their own. Team vote: your team votes on one card for everyone.");
-            vote.Enabled = () => Settings.Rounds;
             _rows.Add(vote);
             var offered = new string[Settings.OfferCounts.Length];
             for (var k = 0; k < offered.Length; k++) offered[k] = Settings.OfferCounts[k].ToString();
@@ -544,8 +556,9 @@ namespace UltraPuck.Game
                 "Off: you can only hold one utility card (Puck Gun, Invisibility, Shockwave, Swap). Taking another replaces the one you have. On: you can hold several."));
             _rows.Add(Switch("Multiple chaos cards", () => Settings.MultiChaos, v => Settings.MultiChaos = v,
                 "Off: one kind of chaos card at a time. On: different kinds can be in play together. Giant Nets and More Pucks can come again and add up. Changes when the match restarts."));
-            _rows.Add(Switch("Auto aim", () => Settings.AutoAimRule, v => Settings.AutoAimRule = v,
-                "On: controllers can auto-aim a charged shot at the net (Settings > Controls > Charge auto-aim). Off: nobody can. Online, the host's setting applies."));
+            _rows.Add(SeedRow("Changes when the match starts. Online, the host's applies."));
+            _rows.Add(Switch("New rink every goal", () => Settings.RinkEveryGoal, v => Settings.RinkEveryGoal = v,
+                "On: after every goal the match moves to a newly generated random rink. Changes when the match restarts. Online, the host's applies."));
             _rows.Add(Switch("Wavedash for everyone", () => Settings.WavedashForAll, v => Settings.WavedashForAll = v,
                 "On: everyone has the Wavedash card all match (picking up the puck refills your dashes), and it's never offered. Changes when the match restarts."));
             _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; },
@@ -616,10 +629,14 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ typing
 
-        private void StartTyping(string current, Action<string> done)
+        private void StartTyping(string current, Action<string> done) { StartTyping(current, done, false); }
+
+        /// <summary><paramref name="digits"/>: a number (a rink seed): digits only, six at most.</summary>
+        private void StartTyping(string current, Action<string> done, bool digits)
         {
+            _digits = digits;
             // a controller: Steam's on-screen keyboard if it's available (Big Picture, Steam Deck); otherwise the keyboard
-            if (InputMode.Pad && SteamNet.AskText("Your name", current, Settings.MaxNameLength, done)) return;
+            if (InputMode.Pad && SteamNet.AskText(digits ? "Rink seed" : "Your name", current, digits ? 6 : Settings.MaxNameLength, done)) return;
             _typing = Typing = true;
             _buffer = current ?? "";
             _typed = done;
@@ -630,7 +647,8 @@ namespace UltraPuck.Game
         private void OnText(char c)
         {
             if (!_typing || char.IsControl(c) || c == '<' || c == '>') return;
-            if (_buffer.Length < Settings.MaxNameLength) _buffer += c;
+            if (_digits && !char.IsDigit(c)) return;
+            if (_buffer.Length < (_digits ? 6 : Settings.MaxNameLength)) _buffer += c;
         }
 
         private void TypingTick()
@@ -754,6 +772,7 @@ namespace UltraPuck.Game
             if (Current == Page.Crosshair) { CrosshairTick(m); return; }
             BuildRows();
             if (_rows.Count == 0) return;
+            if (SeedHere && CopySeedPressed()) { CopySeed(); return; }
             if (m.Back)
             {
                 Sound.Back();
@@ -778,6 +797,7 @@ namespace UltraPuck.Game
             var row = _rows[_focus];
             if (!row.Enabled()) return;
             if (row.Clear != null && NorthPressed()) { row.Clear(); Sound.Back(); return; }
+            if (row.Paste != null && (NorthPressed() || CtrlVPressed())) { row.Paste(); return; }
             if (row.ClearKeys != null && DeletePressed()) { row.ClearKeys(); Sound.Back(); return; }
             if (row.AltPress != null && WestPressed()) { Sound.Select(); row.AltPress(); return; }
             if (m.X != 0 && row.Step != null) { row.Step(m.X); Sound.Step(m.X); } // after the change: a volume slider ticks at its new volume
@@ -824,6 +844,69 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ drawing
 
+        /// <summary>
+        /// The match setting for a random rink: press to type a seed (empty: off), left for off, right for a new random
+        /// one. <paramref name="when"/> says when it takes effect.
+        /// </summary>
+        private Row SeedRow(string when)
+        {
+            return new Row
+            {
+                Label = "Random rink seed",
+                Value = () => _typing && _digits ? _buffer + "_" : Settings.RinkSeedText(Settings.RinkSeed),
+                Press = () => StartTyping(Settings.RinkSeed > 0 ? Settings.RinkSeed.ToString() : "", v =>
+                {
+                    int seed;
+                    Settings.RinkSeed = int.TryParse(v, out seed) && seed > 0 && seed <= UltraPuck.Core.RinkGen.MaxSeed ? seed : 0;
+                }, true),
+                Step = d => Settings.RinkSeed = d < 0 ? 0 : UnityEngine.Random.Range(1, UltraPuck.Core.RinkGen.MaxSeed + 1),
+                Paste = PasteSeed,
+                Hint = "Play a random rink: press to type its seed, paste a copied one, left for off, right for a new one. " + when,
+            };
+        }
+
+        // ------------------------------------------------------------------ a random rink's seed
+
+        /// <summary>The pause menu over a random rink in free play: the Copy seed button shows.</summary>
+        private bool SeedHere { get { return Current == Page.Pause && FreePlay && GeneratedSeed != null && GeneratedSeed() >= 0; } }
+
+        /// <summary>Y / Triangle, or V, copies the seed (the mouse clicks the button).</summary>
+        private static bool CopySeedPressed()
+        {
+            if (LocalPlayers.Blocked) return false;
+            foreach (var g in UnityEngine.InputSystem.Gamepad.all) if (g.buttonNorth.wasPressedThisFrame) return true;
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            return kb != null && kb.vKey.wasPressedThisFrame && !Typing;
+        }
+
+        private void CopySeed()
+        {
+            var seed = GeneratedSeed();
+            GUIUtility.systemCopyBuffer = seed.ToString();
+            Sound.Select();
+            _seedCopiedAt = Time.unscaledTime;
+            Toasts.Show("Rink seed " + seed + " copied.", 3f);
+        }
+        private float _seedCopiedAt = -10f;
+
+        /// <summary>Bottom right of the pause screen on a random rink: "Copy seed", with its number (above the now-playing card when that's up).</summary>
+        private void SeedButton()
+        {
+            if (!SeedHere) return;
+            var seed = GeneratedSeed();
+            const float bw = 250f, bh = 56f, margin = 18f;
+            var bottom = MusicPlayer.CardUp ? MusicPlayer.CardTop - 10f : Ui.H - margin;
+            var r = new Rect(Ui.W - bw - margin, bottom - bh, bw, bh);
+            var hot = r.Contains(Ui.Mouse);
+            var copied = Time.unscaledTime - _seedCopiedAt < 1.5f;
+            Ui.Box(r, new Color(0.08f, 0.08f, 0.09f, hot ? 0.98f : 0.9f), 12f);
+            Ui.Box(new Rect(r.x, r.y, r.width, 3f), copied ? new Color(0.45f, 0.95f, 0.55f) : new Color(1f, 1f, 1f, hot ? 0.5f : 0.25f), 2f);
+            Ui.Label(new Rect(r.x + 16f, r.y + 6f, bw - 32f, 22f), copied ? "Copied!" : "Copy seed", Ui.Font(17, true), copied ? new Color(0.6f, 1f, 0.65f) : Color.white);
+            Ui.Label(new Rect(r.x + 16f, r.y + 28f, bw - 32f, 22f), "Random Rink " + seed, Ui.Font(14, false), new Color(1f, 1f, 1f, 0.6f));
+            Glyphs.Hint(new Rect(r.x, r.y + 6f, bw - 16f, 22f), "{copyclip}", 15, Color.white, TextAnchor.MiddleRight);
+            if (hot && Ui.TakeClick()) CopySeed();
+        }
+
         private void OnGUI()
         {
             if (!IsOpen) return;
@@ -843,6 +926,7 @@ namespace UltraPuck.Game
             if (_settingsFromLobby && Current != Page.Pause) Ui.Fill(Palette.Background);
             else Ui.Fill(new Color(0f, 0f, 0f, 0.55f * Ui.EaseOut(t / 0.2f)));
 
+            SeedButton();
             var pause = Current == Page.Pause;
             var rowH = pause ? 54f : 50f;
             var panelW = pause ? 440f : 780f;
@@ -930,7 +1014,9 @@ namespace UltraPuck.Game
                 Ui.Label(new Rect(x + 30f, y + panelH - 92f, panelW - 60f, 52f), hint, hintStyle, Ui.TextDim); // (its last line just above the controls)
                 hintStyle.wordWrap = false;
                 Glyphs.Hint(new Rect(x, y + panelH - 40f, panelW, 24f),
-                    _typing ? (InputMode.Pad ? "Type on the keyboard    {confirm} Done    {back} Cancel" : "Type your name    {confirm} Done    {back} Cancel")
+                    !_typing && _focus < _rows.Count && _rows[_focus].Paste != null
+                        ? (InputMode.Pad ? "{confirm} Type      {delete} Paste      {side} Off / new      {back} Back" : "{confirm} Type      Ctrl+V  Paste      {side} Off / new      {back} Back")
+                    : _typing ? (InputMode.Pad ? "Type on the keyboard    {confirm} Done    {back} Cancel" : (_digits ? "Type the seed" : "Type your name") + "    {confirm} Done    {back} Cancel")
                             : cardsPage ? "{nav} Scroll      {confirm} On / off      {back} Back" : matchPage && ReadOnly && !teamPage ? "{nav} Scroll      {back} Back" : matchPage ? "{nav} Choose      {side} Change      {back} Back" : _tab == 4 && _focus < _rows.Count && _rows[_focus].AltPress != null ? (_listen.HasValue ? "Esc  Cancel" : InputMode.Pad ? "{confirm} Bind      {clip} Alt bind      {freeplay} Clear      {back} Back" : "Left click  Bind      Right click  Alt bind      {delete} Clear      {back} Back") : "{tabs} Tabs      {back} Back",
                     14, new Color(1f, 1f, 1f, 0.45f));
             }
@@ -1069,6 +1155,35 @@ namespace UltraPuck.Game
             return true;
         }
         private static int _rightFrame = -1;
+
+        /// <summary>Ctrl+V on the keyboard (not while typing).</summary>
+        private static bool CtrlVPressed()
+        {
+            if (LocalPlayers.Blocked || Typing) return false;
+            var kb = Keyboard.current;
+            return kb != null && kb.vKey.wasPressedThisFrame && (kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed);
+        }
+
+        /// <summary>
+        /// The rink seed copied (Copy seed, or any text with the number in it: "Random Rink 48213" works): it becomes
+        /// the match's random rink seed. Nothing usable copied: a "can't" sound and a note.
+        /// </summary>
+        private static void PasteSeed()
+        {
+            var text = GUIUtility.systemCopyBuffer ?? "";
+            var digits = new System.Text.StringBuilder();
+            foreach (var c in text) { if (char.IsDigit(c)) digits.Append(c); else if (digits.Length > 0) break; }
+            int seed;
+            if (digits.Length == 0 || digits.Length > 6 || !int.TryParse(digits.ToString(), out seed) || seed < 1 || seed > UltraPuck.Core.RinkGen.MaxSeed)
+            {
+                Sound.Deny();
+                Toasts.Show("No rink seed copied (Copy seed in free play's pause menu).", 3f);
+                return;
+            }
+            Settings.RinkSeed = seed;
+            Sound.Select();
+            Toasts.Show("Random rink seed " + seed + " pasted.", 3f);
+        }
 
         private static bool NorthPressed()
         {

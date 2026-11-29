@@ -174,6 +174,8 @@ namespace UltraPuck.Game
             _menus.MapCount = () => _mode == Mode.Online ? _builtinMaps : PlayableMaps; // (online: only the game's own rinks)
             _menus.MapName = MapName;
             _menus.CurrentMap = () => _mapIndex;
+            _menus.OnGenerateRink = GenerateRink;
+            _menus.GeneratedSeed = () => _map != null && _free && _mode == Mode.Match ? _map.Seed : -1;
             _menus.OnRestart = map =>
             {
                 if (map != _mapIndex) UseMap(map);
@@ -995,6 +997,34 @@ namespace UltraPuck.Game
                 GoMainMenu();
             }
 
+            if (want("newmap"))
+            {
+                // New Map on offer, then the match moved to another rink (the face-off on it)
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 3;
+                yield return new WaitForSecondsRealtime(0.8f);
+                PickACard();
+                if (_cards != null && _state.Players.Length > 0)
+                {
+                    var offer = new List<int>();
+                    foreach (var id in new[] { "ultrapuck.momentum", "ultrapuck.loyal", "ultrapuck.portalgun", "ultrapuck.newmap" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                    _state.Players[0].Offer = offer.ToArray();
+                }
+                yield return new WaitForSecondsRealtime(2.2f);
+                yield return Shot("newmap-1");
+                _state.Players[0].Offer = new int[0];
+                _sim.NewMap(_state);
+                _sim.FaceOff(_state);
+                _prev = _state.Clone();
+                yield return new WaitForSecondsRealtime(2.5f);
+                yield return Shot("newmap-2");
+                GoMainMenu();
+            }
+
             if (want("chaos"))
             {
                 // chaos cards: Giant Nets flying into the corner of a pick (a hand of three and the chaos card last), in free play's card
@@ -1146,6 +1176,65 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("dip-pause");
                 _menus.Close();
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("everygoal"))
+            {
+                // a new random rink every goal: a goal, then the next face-off on a new rink (twice)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _sim.T.RinkEveryGoal = true; _sim.T.CardsAfterGoals = false; _sim.T.Replays = false; // (just for the pictures)
+                _shotNoInput = true;
+                for (var goal = 0; goal < 2; goal++)
+                {
+                    while (_state != null && _state.Phase != Phase.Play) yield return null;
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    var net = _sim.Map.Goals.Find(x => x.Team == 1);
+                    _state.Carrier = -1;
+                    _state.PuckPos = new FixVec2(net.Min.X - Fix.FromInt(2), (net.Min.Y + net.Max.Y) * Fix.Half);
+                    _state.PuckVel = new FixVec2(Fix.FromInt(30), Fix.Zero);
+                    while (_state.Phase == Phase.Play) yield return null;
+                    while (_state.Phase == Phase.Scored) yield return null;
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    yield return Shot("everygoal-" + goal);
+                }
+                _shotNoInput = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("rinkgen"))
+            {
+                // random rinks: a sheet of seeds (each in free play), then the pause menu on one (Generate, Copy seed)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                _shotNoInput = true;
+                var seeds = new[] { 1, 7, 42, 99, 314, 777, 1234, 4242, 9001, 12345, 48213, 65536, 99999, 271828, 500000, 999999 };
+                foreach (var seed in seeds)
+                {
+                    GenerateRink(seed);
+                    yield return new WaitForSecondsRealtime(0.7f);
+                    yield return Shot("rinkgen-" + seed);
+                }
+                _menus.FreePlay = true;
+                _menus.OpenPause("Free play");
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("rinkgen-pause");
+                _menus.Close();
+                _menus.OpenSettings(false);
+                _menus.Tab = 5;
+                _menus.ShotFocus("Random rink seed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("rinkgen-setting");
+                _menus.Close();
+                _shotNoInput = false;
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -2003,8 +2092,9 @@ namespace UltraPuck.Game
         /// </summary>
         private void UpdateCamera(bool follow, bool snap = false)
         {
-            var mapMin = V.Of(_map.BoundsMin) - Vector2.one * RinkMargin;
-            var mapMax = V.Of(_map.BoundsMax) + Vector2.one * RinkMargin;
+            var rink = PlayRink;
+            var mapMin = V.Of(rink.BoundsMin) - Vector2.one * RinkMargin;
+            var mapMax = V.Of(rink.BoundsMax) + Vector2.one * RinkMargin;
             var aspect = Mathf.Max(0.1f, _cam.aspect);
             var keep = 1f - ScoreBarShare; // the part of the screen below the score bar
             var zoom = Settings.CameraZoom;
@@ -2125,6 +2215,7 @@ namespace UltraPuck.Game
             var musicHere = _mode == Mode.Menu || _mode == Mode.Lobby || (_mode == Mode.Online && !OnlinePlaying) || (_menus.IsOpen && _mode != Mode.Editor);
             var replaysPage = _mode == Mode.Menu && (_mainMenu.Current == MainMenu.Page.Replays || _mainMenu.Current == MainMenu.Page.Saved || _mainMenu.Current == MainMenu.Page.History);
             _music.Tick(musicHere && !Updater.Busy, !replaysPage); // (N deletes a replay there)
+            LobbySeedRink();
             // (screenshot runs take no input at all: a controller in use by a game the owner is playing mustn't change things, or saved settings)
             LocalPlayers.Blocked = SteamNet.OverlayOpen || _music.Busy || ShotDir != null;
             InputMode.Update();
@@ -2227,27 +2318,6 @@ namespace UltraPuck.Game
                 if (steer >= 0) p = steer;
                 return V.Of(_state.Players[p].Pos);
             };
-            // controller pre-charge auto-aim: the way to a scoreable spot in the net this slot's skater attacks
-            _local.NetAim = i =>
-            {
-                var p = i;
-                if (_mode == Mode.Online && _session != null) p = _session.PlayerOf(i);
-                if (_state == null || _sim == null || p < 0 || p >= _state.Players.Length || _state.Phase != Phase.Play) return null;
-                // the Auto aim match rule: online the host's (sent with the rules), here the setting straight away
-                if (_mode == Mode.Online ? _sim.T.NoAutoAim : !Settings.AutoAimRule) return null;
-                var steer = Simulation.Steers(_state, p);
-                if (steer >= 0) p = steer;
-                // a shot (or pre-charged one) that actually goes in: straight in or off the boards, followed like Laser
-                // Sights. Worked out again about 15 times a second (it follows you as you skate).
-                float at0; Vector2 was;
-                if (_autoAimAt.TryGetValue(p, out at0) && Time.unscaledTime - at0 < 0.066f && _autoAim.TryGetValue(p, out was)) return was.sqrMagnitude > 0f ? (Vector2?)was : null;
-                FixVec2 found;
-                Vector2 got = Vector2.zero;
-                if (_sim.AutoAim(_state, p, out found)) got = V.Of(found); // (no way in, from beside or behind the net: your own aim)
-                _autoAimAt[p] = Time.unscaledTime;
-                _autoAim[p] = got;
-                return got.sqrMagnitude > 0f ? (Vector2?)got : null;
-            };
             // reticle in a match (KBM); system cursor for menus and the card pick
             var reticle = playing && !open && !InputMode.Pad && _local.AnyKeyboardHuman();
             _hud.Reticle = reticle;
@@ -2255,9 +2325,6 @@ namespace UltraPuck.Game
             else if (reticle) Cursor.visible = false;
         }
 
-        /// <summary>The auto-aim worked out lately, per player (when, which way).</summary>
-        private readonly Dictionary<int, float> _autoAimAt = new Dictionary<int, float>();
-        private readonly Dictionary<int, Vector2> _autoAim = new Dictionary<int, Vector2>();
 
         private void OnApplicationQuit()
         {
@@ -2363,8 +2430,11 @@ namespace UltraPuck.Game
         private Simulation MakeOnlineSim()
         {
             // the host's choice of rink (everyone has the same list: the fingerprint check makes sure; custom rinks aren't on it)
-            if (_session != null && _session.Map != _mapIndex && _session.Map < _builtinMaps) UseMap(_session.Map);
-            return new Simulation(_map, RulesTuning(_session != null ? _session.Rules : null, false), _cards);
+            // (or the host's random rink: everyone makes it from the seed in the rules)
+            var seed = RulesView.SeedOf(_session != null ? _session.Rules : null);
+            if (seed > 0) UseSeedRink(seed);
+            else if (_session != null && (_session.Map != _mapIndex || _map.Seed >= 0)) UseMap(_session.Map < _builtinMaps ? _session.Map : Mathf.Max(0, _mapFiles.IndexOf("hockey-rink.json")));
+            return Pooled(new Simulation(_map, RulesTuning(_session != null ? _session.Rules : null, false), _cards));
         }
 
         // ------------------------------------------------------------------ rinks
@@ -2398,6 +2468,21 @@ namespace UltraPuck.Game
             if (i < 0 || i >= _maps.Count) return list;
             for (var k = 0; k < _maps.Count; k++) if (_mapBase[k] == _mapBase[i]) list.Add(k);
             return list;
+        }
+
+        /// <summary>New Map (a chaos card): the rinks a match can move to, the game's own plain ones (the same on every PC).</summary>
+        private Simulation Pooled(Simulation sim)
+        {
+            var list = new List<MapDef>();
+            foreach (var k in Rinks()) list.Add(_maps[k]);
+            sim.MapPool = list.ToArray();
+            return sim;
+        }
+
+        /// <summary>The rink being played on: the one the match started on, or where New Map moved it.</summary>
+        private MapDef PlayRink
+        {
+            get { return _sim != null && _state != null && _state.MapNow != 0 && (InMatch || _mode == Mode.Replay) ? _sim.RinkOf(_state) : _map; }
         }
 
         /// <summary>The plain rinks (no variants), as map indexes, in order.</summary>
@@ -2502,7 +2587,57 @@ namespace UltraPuck.Game
         private const string CustomPrefix = "custom:", TestMapFile = "rink-maker-test";
 
         public float WallThickness { get { return _matchSim.T.WallThickness.ToFloat(); } }
-        private int PlayableMaps { get { return _maps.Count - (_testMapLoaded ? 1 : 0); } }
+        private int PlayableMaps { get { return _maps.Count - (_testMapLoaded ? 1 : 0) - (_genMapLoaded ? 1 : 0); } }
+        /// <summary>The last map is a random rink (RinkGen) being played in free play.</summary>
+        private bool _genMapLoaded;
+
+        /// <summary>
+        /// Free play's "Generate random rink": a new seed, its rink loaded after the others (out of the Rink list, like
+        /// a rink being tested), and free play started again on it. Nothing is saved: the seed can be copied to keep it.
+        /// </summary>
+        private void GenerateRink() { GenerateRink(UnityEngine.Random.Range(1, RinkGen.MaxSeed + 1)); }
+
+        /// <summary>
+        /// The random rink for <paramref name="seed"/> as the rink in use (loaded after the others, out of the Rink list;
+        /// already on it: nothing). Online, the host's chosen rink number stays as it was.
+        /// </summary>
+        private void UseSeedRink(int seed)
+        {
+            if (_map != null && _map.Seed == seed) return;
+            MapDef map;
+            try { map = RinkGen.Make(seed); }
+            catch (System.Exception ex) { Debug.LogWarning("Ultra Puck: random rink " + seed + " couldn't be made: " + ex.Message); return; }
+            var keep = _session != null && _session.IsHost ? _session.Map : -1;
+            LoadCustomMaps();
+            _maps.Add(map); _mapFiles.Add("random:" + seed); _mapBase.Add("random:" + seed);
+            _genMapLoaded = true;
+            ForceMap(_maps.Count - 1);
+            if (keep >= 0) _session.Map = keep;
+            Debug.Log("Ultra Puck: random rink, seed " + seed);
+        }
+
+        /// <summary>
+        /// In a lobby: the rink behind it follows the random rink seed (the host's own setting, or online the host's
+        /// rules), and goes back to the chosen rink when it's off.
+        /// </summary>
+        private void LobbySeedRink()
+        {
+            var online = _mode == Mode.Online && !OnlinePlaying;
+            if (_mode != Mode.Lobby && !online) return;
+            var seed = online && _session != null && !_session.IsHost ? RulesView.SeedOf(_session.LobbyRules) : Settings.RinkSeed;
+            if (seed > 0) { if (_map == null || _map.Seed != seed) UseSeedRink(seed); return; }
+            if (_map == null || _map.Seed < 0) return;
+            if (online && _session != null) UseMap(_session.Map < _builtinMaps ? _session.Map : Mathf.Max(0, _mapFiles.IndexOf("hockey-rink.json")), false);
+            else UseMap(Mathf.Max(0, _mapFiles.IndexOf(PlayerPrefs.GetString("map_file", "hockey-rink.json"))), false);
+        }
+
+        private void GenerateRink(int seed)
+        {
+            UseSeedRink(seed); // (drops an older random rink or test rink)
+            if (_map == null || _map.Seed != seed) { Toasts.Show("Couldn't make that rink.", 4f); return; }
+            StartMatch(true);
+            UpdateCamera(false, true);
+        }
         /// <summary>The rink chosen is one from the maker.</summary>
         public bool MapIsCustom { get { return _mapIndex >= _builtinMaps; } }
 
@@ -2517,6 +2652,7 @@ namespace UltraPuck.Game
                 if (_previews.TryGetValue(k, out old)) { if (old != null) Destroy(old); _previews.Remove(k); }
             }
             _testMapLoaded = false;
+            _genMapLoaded = false;
             if (!RinkMakerOn) return; // (not in releases yet)
             foreach (var e in CustomRinks.Load())
             {
@@ -2758,6 +2894,7 @@ namespace UltraPuck.Game
                 want = ChosenArena(_mapIndex);
                 if (s != null && s.IsHost) s.SetArena(want != null ? want.Name : null, want != null ? want.Bytes : null);
             }
+            if (PlayRink != _map) want = null; // (New Map moved the match: the arena was made for the other rink)
             if (want == _arenaShown && _arenaMap == _mapIndex && (want == null) == (_arenaView == null)) return;
             if (_arenaView != null) { _arenaView.Destroy(); _arenaView = null; }
             if (_arenaShown != null && _arenaShown != want) _arenaShown.Unload();
@@ -2808,8 +2945,8 @@ namespace UltraPuck.Game
         {
             _mapIndex = Mathf.Clamp(index, 0, _maps.Count - 1);
             _map = _maps[_mapIndex];
-            _matchSim = new Simulation(_map, MatchTuning(false), _cards);
-            _freeSim = new Simulation(_map, MatchTuning(true), _cards);
+            _matchSim = Pooled(new Simulation(_map, MatchTuning(false), _cards));
+            _freeSim = Pooled(new Simulation(_map, MatchTuning(true), _cards));
             _sim = _matchSim;
             _attractSim = new Simulation(_map, Tuning.ForFreePlay());
             _attract = _attractSim.NewGame(new[] { 0, 1, 0, 1 }, (uint)System.Environment.TickCount | 1u);
@@ -2843,8 +2980,11 @@ namespace UltraPuck.Game
             b.Add((byte)(Settings.CarryThrough ? Settings.CarryPercent : 0));
             // then Knock-away, in 5% steps (0..100 = 0..500%)
             b.Add((byte)(Settings.KnockAwayPercent / 5));
-            // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone, 4 = no auto aim
-            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.AutoAimRule ? 0 : 4)));
+            // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone, 4 = a new random rink every goal
+            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.RinkEveryGoal ? 4 : 0)));
+            // then the random rink seed, three bytes (0: the chosen rink)
+            var seed = Settings.RinkSeed;
+            b.Add((byte)(seed & 255)); b.Add((byte)((seed >> 8) & 255)); b.Add((byte)((seed >> 16) & 255));
             return b.ToArray();
         }
 
@@ -2871,12 +3011,18 @@ namespace UltraPuck.Game
             for (var k = 0; k < n; k++) t.CardsOff[k] = rules[7 + k];
             if (rules.Length > 7 + n && rules[7 + n] > 0) { t.CarryThrough = true; t.CarryPercent = Mathf.Clamp(rules[7 + n], 1, 100); }
             if (rules.Length > 8 + n) t.KnockAwayPercent = Mathf.Clamp(rules[8 + n] * 5, 0, 500);
-            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.NoAutoAim = (rules[9 + n] & 4) != 0; }
+            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; }
             return t;
         }
 
         /// <summary>Switch rinks (between matches): new rules objects, the new rink drawn, the camera reset.</summary>
-        public void UseMap(int index) { UseMap(index, true); }
+        public void UseMap(int index)
+        {
+            // picking a rink (the rink screen, the Rink rows, a restart on another rink) turns the random rink seed off,
+            // or the seed would put its rink straight back
+            if (Settings.RinkSeed > 0 && index != _mapIndex) Settings.RinkSeed = 0;
+            UseMap(index, true);
+        }
 
         /// <summary><see cref="UseMap(int)"/>; <paramref name="remember"/>: as the rink you play on (saved), not just the menu's backdrop.</summary>
         private void UseMap(int index, bool remember)
@@ -3344,10 +3490,16 @@ namespace UltraPuck.Game
 
         private void StartMatch(bool free)
         {
+            // a local match: the random rink seed from the match settings, if there is one (else off a random rink)
+            if (!free && _mode != Mode.Online)
+            {
+                if (Settings.RinkSeed > 0) UseSeedRink(Settings.RinkSeed);
+                else if (_map != null && _map.Seed >= 0) UseMap(Mathf.Max(0, _mapFiles.IndexOf(PlayerPrefs.GetString("map_file", "hockey-rink.json"))), false);
+            }
             _free = free;
             // the settings may have changed since: the rules come from them now
-            _matchSim = new Simulation(_map, MatchTuning(false), _cards);
-            _freeSim = new Simulation(_map, MatchTuning(true), _cards);
+            _matchSim = Pooled(new Simulation(_map, MatchTuning(false), _cards));
+            _freeSim = Pooled(new Simulation(_map, MatchTuning(true), _cards));
             _sim = free ? _freeSim : _matchSim;
             // a fresh seed every match, so games (and the cards offered) don't replay the same way each time
             var bots = new bool[_local.Slots.Count];

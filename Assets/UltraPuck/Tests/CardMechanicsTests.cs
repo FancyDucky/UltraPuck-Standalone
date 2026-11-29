@@ -875,6 +875,59 @@ namespace UltraPuck.Tests
             CollectionAssert.AreEqual(new[] { b }, s.Players[0].Cards, "then their real pick");
         }
 
+        /// <summary>
+        /// New Map: not offered without another rink to go to; taking it moves the match to another rink (at random,
+        /// the face-off puts everyone on it, Stone Walls go), and Purification brings the match back to its own.
+        /// </summary>
+        [Test]
+        public void NewMapMovesTheMatchToAnotherRink()
+        {
+            var card = _lib.ById("ultrapuck.newmap");
+            Assert.IsNotNull(card, "the card is in the library");
+            Assert.IsTrue(card.Chaos);
+            var maps = Path.Combine(Application.streamingAssetsPath, "Maps");
+            var big = MapDef.FromJson(File.ReadAllText(Path.Combine(maps, "big-rink.json")));
+            var own = Rink();
+            // no other rink: never offered
+            var lone = new Simulation(own, new Tuning { ChaosOdds = 1 }, _lib) { MapPool = new[] { own } };
+            for (var k = 0; k < 40; k++)
+            {
+                var g = lone.NewGame(new[] { 0, 1 }, (uint)(k * 7919 + 1));
+                lone.StartPicking(g, new[] { 0 });
+                CollectionAssert.DoesNotContain(g.Players[0].Offer, card.Index, "nowhere to go");
+            }
+            var sim = new Simulation(own, null, _lib) { MapPool = new[] { own, big } };
+            var s = sim.NewGame(new[] { 0, 1 });
+            Assert.AreSame(own, sim.RinkOf(s));
+            s.Stones = new[] { new Stone { A = At(0, 0), B = At(1, 0), Life = Fix.One } };
+            sim.StartPicking(s, new[] { 0 });
+            s.Players[0].Offer = new[] { _lib.ById("ultrapuck.speedup").Index, card.Index };
+            s.Players[0].PickHeld = false;
+            sim.Step(s, new[] { new PlayerInput { Pick = 2 }, default(PlayerInput) });
+            Assert.AreSame(big, sim.RinkOf(s), "the only other rink");
+            Assert.AreSame(big, sim.MapFor(s));
+            Assert.AreEqual(0, s.Stones.Length, "the Stone Wall stayed on the old rink");
+            Assert.AreNotEqual(Phase.Picking, s.Phase, "it was the pick");
+            CollectionAssert.Contains(s.Players[0].Cards, card.Index, "kept (Purification can undo it)");
+            foreach (var q in s.Players) Assert.IsTrue(big.Inside(q.Pos), "everyone on the new rink");
+            Assert.IsTrue(big.Inside(s.PuckPos), "the puck too");
+            // Purification: back home
+            sim.Purify(s);
+            Assert.AreEqual(0, s.MapNow);
+            Assert.AreSame(own, sim.RinkOf(s));
+        }
+
+        /// <summary>No Rounds mode setting any more: every card switched off means no card picks after goals.</summary>
+        [Test]
+        public void EveryCardOffMeansNoPicks()
+        {
+            var off = new System.Collections.Generic.List<int>();
+            foreach (var c in _lib.Cards) off.Add(c.Index);
+            Assert.IsFalse(new Simulation(Rink(), new Tuning { CardsOff = off.ToArray() }, _lib).T.CardsAfterGoals);
+            off.RemoveAt(0);
+            Assert.IsTrue(new Simulation(Rink(), new Tuning { CardsOff = off.ToArray() }, _lib).T.CardsAfterGoals);
+        }
+
         [Test]
         public void PuckGunKnocksBackAndKnocksThePuckLoose()
         {
@@ -1766,50 +1819,6 @@ namespace UltraPuck.Tests
                 Assert.Less(me.Vel.Length.ToDouble(), 2.0, "hardly moved");
                 Assert.Less(them.Vel.X.ToDouble(), -4.0, "the checker is knocked back");
                 Assert.AreEqual(Fix.Zero, me.CounterCooldown, "ready again after a counter");
-            }
-        }
-
-        /// <summary>
-        /// Controller auto-aim (Simulation.AutoAim): from in front, at a steep angle and from beside the net, whatever
-        /// way it picks, a full shot that way goes in that net. In front and at an angle it always finds one.
-        /// </summary>
-        [TestCase("hockey-rink.json")]
-        [TestCase("test-rink.json")]
-        [TestCase("s-rink.json")]
-        public void AutoAimPicksAShotThatGoesIn(string file)
-        {
-            var map = MapDef.FromJson(File.ReadAllText(Path.Combine(Application.streamingAssetsPath, "Maps", file)));
-            var sim = new Simulation(map, null, _lib);
-            GoalDef net = null;
-            foreach (var g in map.Goals) if (g.Team == 1) net = g; // blue's net: red attacks it
-            Assert.IsNotNull(net);
-            var mid = (net.Min + net.Max) * Fix.Half;
-            var f = net.HasFacing ? net.Facing : (Fix.Abs(mid.X) >= Fix.Abs(mid.Y) ? new FixVec2(mid.X > Fix.Zero ? -Fix.One : Fix.One, Fix.Zero) : new FixVec2(Fix.Zero, mid.Y > Fix.Zero ? -Fix.One : Fix.One));
-            var side = new FixVec2(-f.Y, f.X);
-            var half = Fix.Abs(FixVec2.Dot(net.Max - net.Min, side)) * Fix.Half;
-            // (in front, out to one side at a steep angle, and level with the net beside it)
-            var spots = new[] { mid + f * Fix.FromInt(7), mid + f * Fix.FromInt(4) + side * (half + Fix.FromInt(4)), mid + side * (half + Fix.FromInt(3)) };
-            for (var k = 0; k < spots.Length; k++)
-            {
-                if (!map.Inside(spots[k])) continue;
-                var s = sim.NewGame(new[] { 0, 1 }, 3u);
-                s.Phase = Phase.Play;
-                var me = s.Players[0];
-                s.Players[1].Pos = -spots[k]; // (out of the way)
-                me.Pos = spots[k]; me.Vel = FixVec2.Zero; me.Facing = (mid - spots[k]).Normalized;
-                s.Carrier = 0; s.PuckTeam = 0;
-                var hold = Press(PlayerInput.ChargeBrake);
-                for (var t = 0; t < 130; t++) { me.Pos = spots[k]; me.Vel = FixVec2.Zero; sim.Step(s, new[] { hold, default(PlayerInput) }); }
-                FixVec2 aim;
-                var ok = sim.AutoAim(s, 0, out aim);
-                if (k < 2) Assert.IsTrue(ok, file + " spot " + k + ": found a way in");
-                if (!ok) continue;
-                me.Facing = aim;
-                sim.Step(s, new PlayerInput[2]); // let go
-                Assert.AreEqual(-1, s.Carrier, "shot");
-                for (var t = 0; t < 400 && s.Phase == Phase.Play; t++) sim.Step(s, new PlayerInput[2]);
-                Assert.AreEqual(Phase.Scored, s.Phase, file + " spot " + k + ": the auto-aimed shot went in");
-                Assert.AreEqual(0, s.LastScorer, "for red");
             }
         }
 

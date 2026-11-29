@@ -13,20 +13,57 @@ namespace UltraPuck.Core
         /// The map as it plays in the state last handed to this simulation (every public call that takes a state
         /// switches to it first): <see cref="BaseMap"/>, or its wide-net copy while anyone holds Giant Nets.
         /// </summary>
-        public MapDef Map { get { return WideMapOf(_wide); } }
-        /// <summary>The map as loaded.</summary>
+        public MapDef Map { get { return WideMapOf(_base, _wide); } }
+        /// <summary>The map as loaded (the one every match starts on).</summary>
         public readonly MapDef BaseMap;
-        private readonly MapDef[] _wideMaps = new MapDef[MaxWide + 1];
-        private int _wide;
+        /// <summary>
+        /// New Map (a chaos card): the rinks it can move a match to, the same list in the same order on every PC (the
+        /// game's own rinks; custom ones aren't on everyone's PC). Null or no other rink: New Map isn't offered.
+        /// </summary>
+        public MapDef[] MapPool;
+        private readonly System.Collections.Generic.Dictionary<int, MapDef[]> _wideMaps = new System.Collections.Generic.Dictionary<int, MapDef[]>();
+        private int _wide, _base;
+        /// <summary>The rink <paramref name="s"/> is played on, before any Giant Nets (<see cref="GameState.MapNow"/>).</summary>
+        public MapDef RinkOf(GameState s) { return BaseOf(s != null ? s.MapNow : 0); }
+        private MapDef BaseOf(int now)
+        {
+            if (now < 0) return Generated(-now);
+            return now > 0 && MapPool != null && now <= MapPool.Length && MapPool[now - 1] != null ? MapPool[now - 1] : BaseMap;
+        }
+
+        /// <summary>Random rinks played on in this match (by seed), each made once (RinkGen: the same on every PC).</summary>
+        private readonly System.Collections.Generic.Dictionary<int, MapDef> _generated = new System.Collections.Generic.Dictionary<int, MapDef>();
+        private MapDef Generated(int seed)
+        {
+            MapDef m;
+            if (!_generated.TryGetValue(seed, out m)) _generated[seed] = m = RinkGen.Make(seed);
+            return m;
+        }
+
+        /// <summary>
+        /// A new random rink every goal (<see cref="Tuning.RinkEveryGoal"/>): after the goal, before the face-off, the
+        /// match moves to a fresh random rink (its seed rolled from the match's own random numbers, so every PC rolls
+        /// the same one; <see cref="GameState.MapNow"/> is minus the seed).
+        /// </summary>
+        private void NextRandomRink(GameState s)
+        {
+            var seed = 1 + (int)(s.NextRandom() % (uint)RinkGen.MaxSeed);
+            if (-seed == s.MapNow) seed = seed % RinkGen.MaxSeed + 1;
+            MoveRink(s, -seed);
+        }
         /// <summary>Giant Nets copies that still make a difference: 1 = twice as wide, 2 = three times.</summary>
         public const int MaxWide = 2;
         /// <summary>The map with every net twice as wide (made the first time it's needed; the same on every PC).</summary>
-        public MapDef WideMap { get { return WideMapOf(1); } }
-        private MapDef WideMapOf(int copies)
+        public MapDef WideMap { get { return WideMapOf(_base, 1); } }
+        private MapDef WideMapOf(int now, int copies)
         {
-            if (copies <= 0) return BaseMap;
+            var map = BaseOf(now);
+            if (copies <= 0) return map;
             copies = Math.Min(MaxWide, copies);
-            return _wideMaps[copies] ?? (_wideMaps[copies] = BaseMap.WithWideNets(1 + copies));
+            var key = map == BaseMap ? 0 : now;
+            MapDef[] wide;
+            if (!_wideMaps.TryGetValue(key, out wide)) _wideMaps[key] = wide = new MapDef[MaxWide + 1];
+            return wide[copies] ?? (wide[copies] = map.WithWideNets(1 + copies));
         }
         /// <summary>Does anyone in <paramref name="s"/> hold Giant Nets (the nets are wider)?</summary>
         public static bool WideNets(GameState s) { return WideCopies(s) > 0; }
@@ -47,8 +84,48 @@ namespace UltraPuck.Core
         }
 
         /// <summary>The map as it plays in <paramref name="s"/> (what to draw for it).</summary>
-        public MapDef MapFor(GameState s) { return WideMapOf(WideCopies(s)); }
-        private void Use(GameState s) { _wide = WideCopies(s); }
+        public MapDef MapFor(GameState s) { return WideMapOf(s != null ? s.MapNow : 0, WideCopies(s)); }
+        private void Use(GameState s) { _wide = WideCopies(s); _base = s != null ? s.MapNow : 0; }
+
+        // ------------------------------------------------------------------ New Map
+
+        /// <summary>The rinks New Map could move <paramref name="s"/> to (indexes into <see cref="MapPool"/>): every one but the rink it's on.</summary>
+        private System.Collections.Generic.List<int> OtherRinks(GameState s)
+        {
+            var list = new System.Collections.Generic.List<int>();
+            if (MapPool == null) return list;
+            var on = RinkOf(s);
+            for (var k = 0; k < MapPool.Length; k++) if (MapPool[k] != null && MapPool[k] != on) list.Add(k);
+            return list;
+        }
+
+        /// <summary>
+        /// New Map: the match moves to another rink, at random (the face-off after the pick puts everyone on it).
+        /// Everything left on the old rink goes: Stone Walls, portals, ice, shots, Swap rocks, a Black Hole.
+        /// </summary>
+        public void NewMap(GameState s)
+        {
+            var other = OtherRinks(s);
+            if (other.Count == 0) return;
+            MoveRink(s, 1 + other[(int)(s.NextRandom() % (uint)other.Count)]);
+        }
+
+        private void MoveRink(GameState s, int now)
+        {
+            if (now == s.MapNow) return;
+            s.MapNow = now;
+            s.MapMoved = true;
+            s.MapChanges++;
+            s.Stones = new Stone[0]; s.StoneLaying = Fix.Zero; s.StoneLeft = Fix.Zero;
+            s.Portals = new Portal[0]; s.PortalShots = new Shot[0]; s.PuckPortal = 0;
+            s.Ice = new IcePoint[0]; s.IceLaying = Fix.Zero;
+            s.Shots = new Shot[0];
+            s.HoleTime = Fix.Zero;
+            var rocks = new System.Collections.Generic.List<Rock>();
+            foreach (var rk in s.Rocks) if (rk.Puck) rocks.Add(rk);
+            if (rocks.Count != s.Rocks.Length) s.Rocks = rocks.ToArray();
+            Use(s);
+        }
 
         // ------------------------------------------------------------------ More Pucks (extra pucks are rocks with Puck set)
 
@@ -124,6 +201,14 @@ namespace UltraPuck.Core
                 var off = new System.Collections.Generic.List<int>(T.CardsOff ?? new int[0]) { wave.Index };
                 T.CardsOff = off.ToArray();
             }
+            // every card switched off: no card picks after goals at all
+            if (cards != null && T.CardsOff != null && cards.Cards.Count > 0)
+            {
+                var off = new System.Collections.Generic.HashSet<int>(T.CardsOff);
+                var allOff = true;
+                foreach (var c in cards.Cards) allOff &= off.Contains(c.Index);
+                if (allOff) T.CardsAfterGoals = false;
+            }
         }
 
         /// <summary>The Wavedash card (the match rule <see cref="Tuning.WavedashForAll"/> keeps it out of every offer).</summary>
@@ -173,11 +258,13 @@ namespace UltraPuck.Core
                 if (p.Offer.Length > 0 && !(shared && teamOffer[p.Team & 1] != null))
                 {
                     var chaosOff = T.CardsOff;
-                    if (T.TeamVote)
+                    var noRinks = OtherRinks(s).Count == 0;
+                    if (T.TeamVote || noRinks)
                     {
                         var list = new System.Collections.Generic.List<int>();
                         if (T.CardsOff != null) list.AddRange(T.CardsOff);
-                        foreach (var c in Cards.Cards) if (Cards.IsPurify(c.Index)) list.Add(c.Index);
+                        foreach (var c in Cards.Cards)
+                            if ((T.TeamVote && Cards.IsPurify(c.Index)) || (noRinks && Cards.IsNewMap(c.Index))) list.Add(c.Index);
                         chaosOff = list.ToArray();
                     }
                     var chaos = Cards.ChaosRoll(s, i, T.ChaosOdds, chaosOff, T.MultiChaos);
@@ -465,7 +552,9 @@ namespace UltraPuck.Core
             PlacePylons(s);
             PruneRocks(s);
             SyncExtraPucks(s, false); // More Pucks picked (or let go) in free play, which carries on without a face-off
-            if (T.FreePlay) s.Phase = Phase.Play; // free play: carry on where everyone stands
+            var moved = s.MapMoved;
+            s.MapMoved = false;
+            if (T.FreePlay && !moved) s.Phase = Phase.Play; // free play: carry on where everyone stands (unless the rink changed)
             else
             {
                 FaceOff(s, true); // (the spots everyone went to before the pick)
@@ -596,6 +685,7 @@ namespace UltraPuck.Core
             }
             if (kind == 0) p.PickRounds++; // (Choose's deck and New Hand's fresh hand are part of the same card round)
             if (took >= 0) GiveCard(s, p, took);
+            if (took >= 0 && Cards.IsNewMap(took)) NewMap(s);
             p.Offer = new int[0];
             p.Picked = -1;
             p.Hover = 0;
@@ -647,6 +737,7 @@ namespace UltraPuck.Core
             foreach (var rk in s.Rocks) if (!rk.Puck) rocks.Add(rk);
             if (rocks.Count != s.Rocks.Length) s.Rocks = rocks.ToArray();
             s.Purifications++;
+            if (s.MapNow != 0) MoveRink(s, 0); // (New Map undone: back to the match's own rink)
             Cards.Recompute(s);
         }
 
@@ -1605,6 +1696,7 @@ namespace UltraPuck.Core
                     else if (T.FreePlay) { ResetPuck(s); s.Phase = Phase.Play; }
                     else
                     {
+                        if (T.RinkEveryGoal) NextRandomRink(s); // (a fresh random rink for the next point)
                         FaceOff(s);
                         if (T.CardsAfterGoals) PickAfterGoal(s); // after the face-off set-up, so play resumes from the spawns
                     }
@@ -2076,98 +2168,6 @@ namespace UltraPuck.Core
             }
             if (pts != null) pts.Add(pos);
             return -1;
-        }
-
-        /// <summary>
-        /// Controller auto-aim (charging, the aim stick still): the way for player <paramref name="i"/> to face so a shot
-        /// let go now (at least half charged) goes in the nearest net they attack. Tries a few spots across its mouth,
-        /// straight in where the way is clear for the whole puck, and a bank shot off the boards to each; each one is
-        /// followed like Laser Sights (the skater's own speed included, as the real shot has it) and only one that ends in
-        /// that net counts. Of those, straight in before a bank shot, and then the nearest to the way they face now (so it
-        /// holds steady while they skate). False if none goes in. Changes nothing.
-        /// </summary>
-        public bool AutoAim(GameState s, int i, out FixVec2 aim)
-        {
-            aim = FixVec2.Zero;
-            if (s == null || i < 0 || i >= s.Players.Length) return false;
-            Use(s);
-            var p = s.Players[i];
-            var carrying = s.Carrier == i;
-            var from = carrying ? s.PuckPos : p.Pos + p.Facing * (RadiusOf(p) + T.PuckRadius);
-            // the net they attack: the nearest of the other team's
-            var target = -1;
-            var near = Fix.Zero;
-            for (var g = 0; g < Map.Goals.Count; g++)
-            {
-                var gd = Map.Goals[g];
-                if (gd.Team == p.Team) continue;
-                var d = ((gd.Min + gd.Max) * Fix.Half - from).SqrLength;
-                if (target < 0 || d < near) { target = g; near = d; }
-            }
-            if (target < 0) return false;
-            var net = Map.Goals[target];
-            var charge = Fix.Max(p.Charge, Fix.Half);
-            var charged = charge <= Fix.One
-                ? T.ChargedShotMin + (T.ChargedShotMax - T.ChargedShotMin) * charge
-                : T.ChargedShotMax * charge;
-            charged *= p.Stats.ShotPower;
-            var least = p.Stats.Momentum > 0 ? charged * Fix.Min(Fix.One, Fix.Ratio(T.MomentumPercent * p.Stats.Momentum, 100)) : Fix.Zero;
-
-            // the mouth: the side the net opens to (the map says; else towards the middle of the rink), five spots across it
-            var mid = (net.Min + net.Max) * Fix.Half;
-            FixVec2 f;
-            if (net.HasFacing) f = net.Facing;
-            else f = Fix.Abs(mid.X) >= Fix.Abs(mid.Y) ? new FixVec2(mid.X > Fix.Zero ? -Fix.One : Fix.One, Fix.Zero) : new FixVec2(Fix.Zero, mid.Y > Fix.Zero ? -Fix.One : Fix.One);
-            var alongX = Fix.Abs(f.X) >= Fix.Abs(f.Y);
-            Fix lo = alongX ? net.Min.Y : net.Min.X, hi = alongX ? net.Max.Y : net.Max.X;
-            var room = T.PuckRadius + Fix.Ratio(1, 10);
-            lo += room; hi -= room;
-            if (lo > hi) { lo = (lo + hi) * Fix.Half; hi = lo; }
-            var mouthAt = alongX ? (f.X > Fix.Zero ? net.Max.X : net.Min.X) : (f.Y > Fix.Zero ? net.Max.Y : net.Min.Y);
-            var best = FixVec2.Zero;
-            var bestCost = Fix.Zero;
-            var found = false;
-            for (var bank = 0; bank < 2; bank++)
-            {
-                for (var k = 0; k < 5; k++)
-                {
-                    var across = lo + (hi - lo) * Fix.Ratio(k, 4);
-                    // a little way into the net, past the mouth
-                    var inside = mouthAt - (alongX ? f.X : f.Y) * Fix.Ratio(1, 2);
-                    var spot = alongX ? new FixVec2(inside, across) : new FixVec2(across, inside);
-                    FixVec2 want;
-                    if (bank == 0)
-                    {
-                        if (!Clear(from, spot, T.PuckRadius)) continue;
-                        want = (spot - from).Normalized;
-                    }
-                    else
-                    {
-                        Fix len;
-                        if (!Bot.BankAim(this, s, i, spot, out want, out len)) continue;
-                    }
-                    // skating adds half your speed to the shot: face so the two together go the wanted way
-                    var face = (want * charged - p.Vel * Fix.Half);
-                    if (face.SqrLength.Raw <= 0) continue;
-                    face = face.Normalized;
-                    var cost = Fix.One - FixVec2.Dot(face, p.Facing);
-                    if (found && cost >= bestCost) continue;
-                    if (Trace(s, from, face * charged + p.Vel * Fix.Half, least, null, T.LaserLength) != target) continue;
-                    found = true; best = face; bestCost = cost;
-                }
-                if (found) break; // (straight in found: no need for a bank shot)
-            }
-            aim = best;
-            return found;
-        }
-
-        /// <summary>A puck of radius <paramref name="r"/> can slide from <paramref name="a"/> to <paramref name="b"/> without touching a wall (its middle and both edges).</summary>
-        private bool Clear(FixVec2 a, FixVec2 b, Fix r)
-        {
-            var d = b - a;
-            if (d.SqrLength.Raw <= 0) return true;
-            var side = new FixVec2(-d.Y, d.X).Normalized * r;
-            return !Map.Blocked(a, b) && !Map.Blocked(a + side, b + side) && !Map.Blocked(a - side, b - side);
         }
 
         private void Shoot(GameState s, int i, bool released)

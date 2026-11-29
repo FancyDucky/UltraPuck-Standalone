@@ -79,6 +79,13 @@ namespace UltraPuck.Game
 
         private bool Showing { get { return Time.unscaledTime - _shownAt < Life; } }
 
+        /// <summary>The now-playing card (or the playlists window) is on screen at the bottom right.</summary>
+        public static bool CardUp { get { return _instance != null && _instance._allowed && (_instance._open || _instance.Showing); } }
+        /// <summary>Its top edge, on the usual UI canvas (for whatever sits above it).</summary>
+        public static float CardTop { get { return Ui.H - Margin - CardH * CardScale; } }
+        private static MusicPlayer _instance;
+        private void Awake() { _instance = this; }
+
         /// <summary>The right stick pressed in on any controller, or N.</summary>
         private static bool ButtonDown(bool keyboard)
         {

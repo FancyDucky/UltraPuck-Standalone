@@ -281,13 +281,6 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("dash_where_moving", value ? 1 : 0); }
         }
 
-        /// <summary>Controllers: holding charge (with or without the puck) faces the net you attack, unless the right stick aims. On by default.</summary>
-        public static bool ChargeAutoAim
-        {
-            get { return PlayerPrefs.GetInt("charge_auto_aim", 1) != 0; }
-            set { PlayerPrefs.SetInt("charge_auto_aim", value ? 1 : 0); }
-        }
-
         /// <summary>With separate keyboard and controller players: player 1 is the controller (true) or the keyboard.</summary>
         public static bool ControllerIsPlayer1
         {
@@ -350,12 +343,11 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ match rules (online, the host's apply)
 
-        /// <summary>Rounds: after every goal the team that conceded picks a card.</summary>
-        public static bool Rounds
-        {
-            get { return PlayerPrefs.GetInt("rounds", 1) != 0; }
-            set { PlayerPrefs.SetInt("rounds", value ? 1 : 0); }
-        }
+        /// <summary>
+        /// Rounds: after every goal the team that conceded picks a card. Always on (no setting any more): a match with
+        /// every card switched off has no picks (see the Simulation constructor).
+        /// </summary>
+        public static bool Rounds { get { return true; } }
 
         /// <summary>Every goal is shown again, with slow motion on the shot.</summary>
         public static bool Replays
@@ -400,12 +392,26 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("multi_chaos", value ? 1 : 0); }
         }
 
-        /// <summary>Match rule: controllers may auto-aim a charged shot (each player's own Charge auto-aim setting still applies). On by default.</summary>
-        public static bool AutoAimRule
+        /// <summary>
+        /// Match rule: play a random rink (RinkGen) with this seed instead of the chosen rink (0: off). Online, the host's
+        /// (sent with the rules: everyone makes the same rink from it).
+        /// </summary>
+        public static int RinkSeed
         {
-            get { return PlayerPrefs.GetInt("auto_aim_rule", 1) != 0; }
-            set { PlayerPrefs.SetInt("auto_aim_rule", value ? 1 : 0); }
+            get { return Mathf.Clamp(PlayerPrefs.GetInt("rink_seed", 0), 0, UltraPuck.Core.RinkGen.MaxSeed); }
+            set { PlayerPrefs.SetInt("rink_seed", Mathf.Clamp(value, 0, UltraPuck.Core.RinkGen.MaxSeed)); }
         }
+
+        /// <summary>Match rule: a new random rink after every goal (off by default). Online, the host's.</summary>
+        public static bool RinkEveryGoal
+        {
+            get { return PlayerPrefs.GetInt("rink_every_goal", 0) != 0; }
+            set { PlayerPrefs.SetInt("rink_every_goal", value ? 1 : 0); }
+        }
+
+        /// <summary>A rink seed as shown in the menus.</summary>
+        public static string RinkSeedText(int seed) { return seed > 0 ? "Random Rink " + seed : "Off"; }
+
 
         /// <summary>Wavedash for everyone: every player has the Wavedash card's effect all match, and the card is never offered. Off by default.</summary>
         public static bool WavedashForAll
@@ -546,7 +552,9 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class RulesView
     {
-        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, AutoAim = true;
+        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal;
+        /// <summary>The host's random rink seed (0: none).</summary>
+        public int RinkSeed;
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;
 
         /// <summary>Null when there's nothing (yet) to read.</summary>
@@ -563,8 +571,19 @@ namespace UltraPuck.Game
             v.CardsOff = n;
             if (r.Length > 7 + n && r[7 + n] > 0) { v.Carry = true; v.CarryPercent = r[7 + n]; }
             if (r.Length > 8 + n) v.KnockPercent = r[8 + n] * 5;
-            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.AutoAim = (r[9 + n] & 4) == 0; }
+            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; }
+            v.RinkSeed = SeedOf(r);
             return v;
+        }
+
+        /// <summary>The random rink seed in a rules message (three bytes after the rules' bits byte; 0 when there's none).</summary>
+        public static int SeedOf(byte[] r)
+        {
+            if (r == null || r.Length < 7) return 0;
+            var n = Mathf.Min(r[6], r.Length - 7);
+            if (r.Length <= 12 + n) return 0;
+            var seed = r[10 + n] | (r[11 + n] << 8) | (r[12 + n] << 16);
+            return seed <= UltraPuck.Core.RinkGen.MaxSeed ? seed : 0;
         }
 
         public string MatchText { get { return MatchMode == 0 ? "First to " + GoalsToWin : MatchMinutes + (MatchMinutes == 1 ? " minute" : " minutes"); } }

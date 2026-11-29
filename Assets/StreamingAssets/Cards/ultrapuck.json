@@ -529,6 +529,18 @@
       "stats": { "DashPower": "x1.5", "KnockbackGiven": "x1.5" }
     },
     {
+      "id": "ultrapuck.newmap",
+      "name": "New Map",
+      "tier": "B",
+      "chaos": true,
+      "stacks": true,
+      "color": "#B46CFF",
+      "flavor": "Pack your bags!",
+      "face": [],
+      "text": "Changes the current map to a [bad]random map.[/]",
+      "stats": { "NewMap": "+1" }
+    },
+    {
       "id": "ultrapuck.purification",
       "name": "Purification",
       "tier": "B",

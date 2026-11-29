@@ -99,7 +99,7 @@ namespace UltraPuck.Core
             "DashPower", "ExtraDashes", "Size", "Weight", "KnockbackGiven", "KnockbackTaken",
             "HeadStart", "DoubleAgent", "Pylons", "PuckGun", "Invisibility", "FriendlyFire", "Shockwave", "Swap", "PassRefresh", "PassRefreshTeam", "IceTrail",
             "QuickShotFull", "GhostShot", "CannonBall", "PassSpeed", "StoneWall", "PortalGun", "SlotMachine",
-            "Choose", "DoubleCard", "NewHand", "Rage", "Purify", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter", "Smash",
+            "Choose", "DoubleCard", "NewHand", "Rage", "Purify", "NewMap", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter", "Smash",
         };
 
         /// <summary>Stats that need the utility button (Triangle / Y). Used to offer only one utility at a time.</summary>
@@ -285,6 +285,7 @@ namespace UltraPuck.Core
                 case "Wavedash": case "MovementTech": st.Wavedash = Count(st.Wavedash, m); break; // (its name before)
                 case "DoubleDip": st.DoubleDip = Count(st.DoubleDip, m); break;
                 case "Smash": st.Smash = Count(st.Smash, m); break;
+                case "NewMap": break; // (taking it moves the match to another rink: Simulation.NewMap)
                 case "Purify": break; // (taking it clears the chaos cards: Simulation.Purify; it's never kept)
                 case "Counter": st.Counter = Count(st.Counter, m); break;
                 case "IceTrail": st.IceTrail = Count(st.IceTrail, m); break;
@@ -340,6 +341,9 @@ namespace UltraPuck.Core
 
         /// <summary>New Hand: taking it re-rolls the hand straight away, and it re-rolls later hands.</summary>
         public bool IsNewHand(int index) { return HasStat(index, "NewHand"); }
+
+        /// <summary>New Map (chaos): taking it moves the match to another rink, picked at random.</summary>
+        public bool IsNewMap(int index) { return HasStat(index, "NewMap"); }
 
         /// <summary>New Hand: how many re-rolls a pick this player gets (one per copy held).</summary>
         public int NewHands(PlayerState p)

@@ -101,6 +101,8 @@ namespace UltraPuck.Core
     {
         public string Name = "Untitled";
         public string Author = "";
+        /// <summary>A rink made by <see cref="RinkGen"/>: its seed (-1: a rink from a file or the maker).</summary>
+        public int Seed = -1;
         /// <summary>
         /// A look for a rink: "" for the plain one, or a variant's (from a variant file: one naming a "base" map, with a
         /// "variant" name and a "theme", e.g. "underwater"). Only looks: a variant plays exactly as its base.
@@ -148,6 +150,14 @@ namespace UltraPuck.Core
         public static MapDef FromJson(string json)
         {
             var root = Json.Obj(Json.Parse(json), "map");
+            // a file that only names a seed: that random rink (RinkGen), under the file's name if it gives one
+            if (Json.Get(root, "seed") != null && Json.Get(root, "walls") == null)
+            {
+                var g = RinkGen.Make(Json.Int(Json.Get(root, "seed"), "seed"));
+                g.Name = Json.Str(Json.Get(root, "name"), g.Name);
+                g.Author = Json.Str(Json.Get(root, "author"), g.Author);
+                return g;
+            }
             var m = new MapDef();
             m.Name = Json.Str(Json.Get(root, "name"), m.Name);
             m.Author = Json.Str(Json.Get(root, "author"), m.Author);

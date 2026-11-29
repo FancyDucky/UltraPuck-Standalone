@@ -290,12 +290,18 @@ namespace UltraPuck.Game
                             Step = StepLength,
                             Press = () => StepLength(1),
                         });
-                        if (Runner.MapCount > 1) _rows.Add(new Row { Label = "Rink", Value = () => Runner.MapName(Runner.MapIndex), Step = d => Runner.StepMap(d), Press = () => Runner.StepMap(1) });
+                        if (Runner.MapCount > 1) _rows.Add(new Row { Label = "Rink", Value = () => Settings.RinkSeed > 0 ? Settings.RinkSeedText(Settings.RinkSeed) : Runner.MapName(Runner.MapIndex), Step = d => { Settings.RinkSeed = 0; Runner.StepMap(d); }, Press = () => { Settings.RinkSeed = 0; Runner.StepMap(1); } });
+                        // a random rink: right for a new seed, left for off (to type one: Settings > Match)
+                        _rows.Add(new Row
+                        {
+                            Label = "Random rink",
+                            Value = () => Settings.RinkSeed > 0 ? Settings.RinkSeed.ToString() : "Off",
+                            Step = d => Settings.RinkSeed = d < 0 ? 0 : UnityEngine.Random.Range(1, UltraPuck.Core.RinkGen.MaxSeed + 1),
+                            Press = () => Settings.RinkSeed = UnityEngine.Random.Range(1, UltraPuck.Core.RinkGen.MaxSeed + 1),
+                        });
                         if (Runner.HasArenas) _rows.Add(new Row { Label = "Arena", Value = Runner.ArenaLabel, Step = Runner.StepArena, Press = () => Runner.StepArena(1) });
-                        _rows.Add(Cycle("Rounds mode", new[] { "Off", "On" }, () => Settings.Rounds ? 1 : 0, v => Settings.Rounds = v == 1));
                         _rows.Add(Cycle("Goal replays", new[] { "Off", "On" }, () => Settings.Replays ? 1 : 0, v => Settings.Replays = v == 1));
                         var picking = Cycle("Picking", Settings.PickModes, () => Settings.PickMode, v => Settings.PickMode = v);
-                        picking.Enabled = () => Settings.Rounds;
                         _rows.Add(picking);
                         var offered = new string[Settings.OfferCounts.Length];
                         for (var k = 0; k < offered.Length; k++) offered[k] = Settings.OfferCounts[k].ToString();
@@ -306,7 +312,7 @@ namespace UltraPuck.Game
                         _rows.Add(Cycle("Multiple utilities", new[] { "Off", "On" }, () => Settings.MultiUtility ? 1 : 0, v => Settings.MultiUtility = v == 1));
                         _rows.Add(Cycle("Multiple chaos cards", new[] { "Off", "On" }, () => Settings.MultiChaos ? 1 : 0, v => Settings.MultiChaos = v == 1));
                         _rows.Add(Cycle("Wavedash for everyone", new[] { "Off", "On" }, () => Settings.WavedashForAll ? 1 : 0, v => Settings.WavedashForAll = v == 1));
-                        _rows.Add(Cycle("Auto aim", new[] { "Off", "On" }, () => Settings.AutoAimRule ? 1 : 0, v => Settings.AutoAimRule = v == 1));
+                        _rows.Add(Cycle("New rink every goal", new[] { "Off", "On" }, () => Settings.RinkEveryGoal ? 1 : 0, v => Settings.RinkEveryGoal = v == 1));
                         _rows.Add(Cycle("Carry-through", new[] { "Off", "On" }, () => Settings.CarryThrough ? 1 : 0, v => Settings.CarryThrough = v == 1));
                         var carry = new Row
                         {
@@ -334,7 +340,6 @@ namespace UltraPuck.Game
                             _rows.Add(Shown("Match", () => r.MatchText));
                             if (Runner.MapCount > 1) _rows.Add(Shown("Rink", () => Runner.MapName(s.Map)));
                             _rows.Add(Shown("Arena", Runner.HostArenaText));
-                            _rows.Add(Shown("Rounds mode", () => r.Rounds ? "On" : "Off"));
                             _rows.Add(Shown("Goal replays", () => r.Replays ? "On" : "Off"));
                             _rows.Add(Shown("Picking", () => Settings.PickModes[Mathf.Clamp(r.PickMode, 0, Settings.PickModes.Length - 1)]));
                             _rows.Add(Shown("Cards offered", () => r.CardsOffered.ToString()));
@@ -342,7 +347,8 @@ namespace UltraPuck.Game
                             _rows.Add(Shown("Multiple utilities", () => r.MultiUtility ? "On" : "Off"));
                             _rows.Add(Shown("Multiple chaos cards", () => r.MultiChaos ? "On" : "Off"));
                             _rows.Add(Shown("Wavedash for everyone", () => r.WavedashForAll ? "On" : "Off"));
-                            _rows.Add(Shown("Auto aim", () => r.AutoAim ? "On" : "Off"));
+                            _rows.Add(Shown("New rink every goal", () => r.RinkEveryGoal ? "On" : "Off"));
+                            if (r.RinkSeed > 0) _rows.Add(Shown("Rink", () => Settings.RinkSeedText(r.RinkSeed)));
                             if (r.CardsOff > 0) _rows.Add(Shown("Cards switched off", () => r.CardsOff.ToString()));
                             _rows.Add(Shown("Carry-through", () => r.Carry ? "On, " + r.CarryPercent + "%" : "Off"));
                             _rows.Add(Shown("Knock-away", () => r.KnockPercent + "%"));
