@@ -170,7 +170,7 @@ namespace UltraPuck.Game
                 case "reset": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.ResetPuck)) };
                 case "tabs": return new[] { PadButton.LB, PadButton.RB };
                 case "move": return new[] { PadButton.LS };
-                case "aim": case "look": return new[] { PadButton.RS };
+                case "aim": case "look": case "music": return new[] { PadButton.RS };
                 case "side": return new[] { PadButton.DPadLR };
                 case "nav": return new[] { PadButton.DPad };
                 case "updown": return new[] { PadButton.DPadUD };
@@ -193,7 +193,7 @@ namespace UltraPuck.Game
                 case "charge": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Charge)) };
                 case "utility": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Utility)) };
                 case "freeplay": return new[] { "F" };
-                case "profile": return new[] { "N" };
+                case "profile": case "music": return new[] { "N" };
                 case "savereplay": return new[] { "R" };
                 case "camera": return new[] { "C" };
                 case "clip": return new[] { "X" };

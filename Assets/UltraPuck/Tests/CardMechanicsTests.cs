@@ -2309,6 +2309,57 @@ namespace UltraPuck.Tests
             Assert.AreEqual(0, s.LastGoalBy, "the shooter's goal");
         }
 
+        [Test]
+        public void DashUpMakesDashesFasterAndChecksHarderUpToThreeCopies()
+        {
+            var card = _lib.ById("ultrapuck.dashup");
+            Assert.IsNotNull(card, "the card is in the library");
+            Assert.AreEqual(3, card.MaxPerPlayer, "up to three copies");
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.dashup");
+            Assert.AreEqual(1.5, s.Players[0].Stats.DashPower.ToDouble(), 0.01, "dashes 50% faster");
+            Assert.AreEqual(1.5, s.Players[0].Stats.KnockbackGiven.ToDouble(), 0.01, "checks 50% harder");
+            Give(s, 0, "ultrapuck.dashup", "ultrapuck.dashup", "ultrapuck.dashup");
+            Assert.AreEqual(3.375, s.Players[0].Stats.DashPower.ToDouble(), 0.02, "three copies: 1.5 x 1.5 x 1.5");
+            // a dash: 50% more speed than without the card
+            Play(s);
+            Give(s, 0, "ultrapuck.dashup");
+            s.Players[0].Vel = FixVec2.Zero; s.Players[0].Facing = new FixVec2(Fix.One, Fix.Zero);
+            s.Players[1].Pos = At(0, 20);
+            s.Carrier = -1; s.PuckPos = At(0, -20);
+            _sim.Step(s, new[] { new PlayerInput { Buttons = PlayerInput.ShootCheck }, default(PlayerInput) });
+            var fast = s.Players[0].Vel.Length.ToDouble();
+            var t = Game(0, 1);
+            Play(t);
+            t.Players[0].Vel = FixVec2.Zero; t.Players[0].Facing = new FixVec2(Fix.One, Fix.Zero);
+            t.Players[1].Pos = At(0, 20);
+            t.Carrier = -1; t.PuckPos = At(0, -20);
+            _sim.Step(t, new[] { new PlayerInput { Buttons = PlayerInput.ShootCheck }, default(PlayerInput) });
+            var plain = t.Players[0].Vel.Length.ToDouble();
+            Assert.Greater(plain, 1.0, "a dash happened");
+            Assert.AreEqual(1.5, fast / plain, 0.15, "about 50% faster");
+        }
+
+        [Test]
+        public void AGoalRemembersHowFastThePuckWentIn()
+        {
+            var s = Game(0, 1);
+            Play(s);
+            var net = _sim.Map.Goals.Find(g => g.Team == 1);
+            var side = net.Min.X > Fix.Zero ? 1 : -1;
+            var mouth = (side > 0 ? net.Min.X : net.Max.X).ToDouble();
+            // a loose puck sliding into the net (nobody near it)
+            s.Players[0].Pos = At(mouth - side * 14, 0); s.Players[1].Pos = At(mouth - side * 14, 6);
+            s.Carrier = -1;
+            s.PuckPos = At(mouth - side * 4, (net.Min.Y + net.Max.Y).ToDouble() / 2);
+            s.PuckVel = new FixVec2(Fix.FromInt(side * 30), Fix.Zero);
+            for (var t = 0; t < 60 && s.Phase == Phase.Play; t++) _sim.Step(s, new PlayerInput[2]);
+            Assert.AreEqual(Phase.Scored, s.Phase, "it went in");
+            var kmh = s.LastGoalSpeed.ToDouble() * 3.6;
+            Assert.Greater(kmh, 60.0, "about 30 units a second (a little slowed): the banner's km/h");
+            Assert.Less(kmh, 110.0);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void AnOwnGoalOnlyWhenNobodyOnTheScoringTeamTouchedIt(bool touched)

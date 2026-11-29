@@ -87,6 +87,37 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 28 Nov 2026): **Dash Up card; protocol 113.** `ultrapuck.dashup` (tier B, max 3, the owner's
+  art): `DashPower` x1.5 (dash speed) and `KnockbackGiven` x1.5 (checks), stacking (three: x3.375). Adding a card moved
+  the random draws and showed that Double Card could give the same card twice (one with max > 1): `GiveRandom` now
+  takes a card to leave out, so its second card is never its first. Sound tab: the Puck bounce and Chaos card sound
+  choices are gone; `Settings.PuckBounceSound` is always 1 (Snap) and `ChaosSound` always 8 (H: short stinger), saved
+  choices ignored. Test `DashUpMakesDashesFasterAndChecksHarderUpToThreeCopies`. The card's face hasn't been
+  screenshotted.
+- unreleased (Claude, 28 Nov 2026): **More dash trails, banner speed, Auto aim rule; protocol 112.** Eight new dash
+  trails in `StyleFx.DashTrail` / `Cosmetics.DashNames` (9-16: Snow, Neon, Petals, Galaxy, Toxic, Gold Dust, Hearts,
+  Ice Shards; `DashTint` for each). Edit character: "Replay banner" is now "Banner"; title 0 is "Player" (was None) and
+  is drawn over the name on the banner instead of "GOAL" (the scoreboard still shows titles above 0 only). The banner
+  shows the goal's puck speed at the right ("km/h:" over the number; a unit is a metre, so km/h = units/s x 3.6):
+  new `GameState.LastGoalSpeed`, set in `Simulation.Goal` (carried in: the carrier's speed; an extra puck: its own),
+  `Banners.Draw(..., speed)`; banners are 330 wide. Auto aim match rule (`Settings.AutoAimRule`, on; bit 4 of the
+  rules byte after Knock-away = off, `Tuning.NoAutoAim`, `RulesView.AutoAim`): `GameRunner` `NetAim` returns nothing
+  when it's off (online the host's, locally the setting at once); rows in the pause menu's Match settings and the
+  lobby. Free play no longer counts as a match for the music (`Sound.Music(InMatch && !_free, ...)`): the menu's song
+  carries on. Test `AGoalRemembersHowFastThePuckWentIn`. The `replayview` scene's goal is staged (puck dropped in,
+  standing still), so its banner reads 0.
+- unreleased (Claude, 28 Nov 2026): **Music player: now-playing pop-up, skip, playlists.** New `Game/MusicPlayer.cs`
+  (made by `GameRunner`, ticked at the top of `Update`): in the menus, lobbies and the pause menu a card slides in at
+  the bottom right for 10 s when a song starts or on a tap of the right stick in / N (not on the replays pages, where N
+  deletes); a tap while it's up skips (`Sound.Skip`: in the menus the theme gives way to the playlists until the next
+  match); holding 0.5 s opens the playlists window (d-pad / stick, A toggles, B / Esc / tap closes; mouse click a tile,
+  X or outside). While it's open `LocalPlayers.Blocked` is set so nothing else takes input. Playlists are the table
+  `Sound.Lists` (name, folder under Music): "Ultra Puck" = Music/Match, "Retro" = Music/Retro (Contra Stage 2.mp3).
+  On/off in `Settings.PlaylistOn` (`playlist_off_<name>`, all on; the last one on can't be turned off);
+  `Playlist.Next(..., allowed)` picks only from those on. Art: Music/Art/<playlist>.jpg or <song name>.jpg (both
+  playlists use Contra's embedded cover for now: placeholder, the owner will replace it). Glyph action `{music}`.
+  No rules change. Test `TheNextSongComesOnlyFromThePlaylistsThatAreOn`; screenshot scene `nowplaying`. Not checked
+  with a real controller or by ear.
 - unreleased (Claude, 28 Nov 2026): **Controller auto-aim finds a shot that goes in.** `Simulation.AutoAim`: five spots
   across the mouth of the nearest net attacked, straight in where the whole puck's way is clear (`Clear`), else a bank
   shot to each (`Bot.BankAim`); the facing allows for the skater's speed (half of it goes into the shot), and each is

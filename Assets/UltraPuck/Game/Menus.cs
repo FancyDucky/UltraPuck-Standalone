@@ -372,13 +372,6 @@ namespace UltraPuck.Game
                     _rows.Add(Slider("Volume", () => Settings.Volume, v => Settings.Volume = v, Percent, "How loud the whole game is."));
                     _rows.Add(Slider("Music", () => Settings.MusicVolume, v => Settings.MusicVolume = v, Percent, "How loud the music is next to everything else."));
                     _rows.Add(Slider("Sound effects", () => Settings.SoundVolume, v => Settings.SoundVolume = v, Percent, "Hits, shots, goals, cards and menu sounds."));
-                    // (each choice plays as you pick it: a soft bounce, then a hard one)
-                    _rows.Add(Choice("Puck bounce", Settings.PuckBounceNames, () => Settings.PuckBounceSound,
-                        v => { Settings.PuckBounceSound = v; Sound.Bounce(1f, 0f); },
-                        "The sound of the puck bouncing off the boards: lower and quieter when it's slow, higher when it's fast."));
-                    _rows.Add(Choice("Chaos card", Settings.ChaosSoundNames, () => Settings.ChaosSound,
-                        v => { Settings.ChaosSound = v; Sound.Chaos(v); },
-                        "The sound a chaos card makes when it flies in from the corner."));
                     _rows.Add(Switch("Pause music when unfocused", () => Settings.PauseMusicWhenUnfocused, v => Settings.PauseMusicWhenUnfocused = v,
                         "When the game window isn't focused: pause the music. Leave this off and the next song still starts if one ends while you're looking elsewhere."));
                     _rows.Add(Switch("Music in clips", () => Settings.MusicInClips, v => Settings.MusicInClips = v,
@@ -499,6 +492,7 @@ namespace UltraPuck.Game
             _rows.Add(new Row { Label = "Multiple utilities", Value = () => OnOff(r.MultiUtility), Hint = hint });
             _rows.Add(new Row { Label = "Multiple chaos cards", Value = () => OnOff(r.MultiChaos), Hint = hint });
             _rows.Add(new Row { Label = "Wavedash for everyone", Value = () => OnOff(r.WavedashForAll), Hint = hint });
+            _rows.Add(new Row { Label = "Auto aim", Value = () => OnOff(r.AutoAim), Hint = hint });
             if (Cards != null) _rows.Add(new Row { Label = "Cards", Value = () => Mathf.Max(0, Cards.Cards.Count - r.CardsOff) + " of " + Cards.Cards.Count + " on", Hint = hint });
             // Carry-through can change mid-match: the match's own when there is one
             _rows.Add(new Row { Label = "Carry-through", Value = () => { var s = Live(); return OnOff(s != null ? s.CarryOn : r.Carry); }, Hint = hint });
@@ -550,6 +544,8 @@ namespace UltraPuck.Game
                 "Off: you can only hold one utility card (Puck Gun, Invisibility, Shockwave, Swap). Taking another replaces the one you have. On: you can hold several."));
             _rows.Add(Switch("Multiple chaos cards", () => Settings.MultiChaos, v => Settings.MultiChaos = v,
                 "Off: one kind of chaos card at a time. On: different kinds can be in play together. Giant Nets and More Pucks can come again and add up. Changes when the match restarts."));
+            _rows.Add(Switch("Auto aim", () => Settings.AutoAimRule, v => Settings.AutoAimRule = v,
+                "On: controllers can auto-aim a charged shot at the net (Settings > Controls > Charge auto-aim). Off: nobody can. Online, the host's setting applies."));
             _rows.Add(Switch("Wavedash for everyone", () => Settings.WavedashForAll, v => Settings.WavedashForAll = v,
                 "On: everyone has the Wavedash card all match (picking up the puck refills your dashes), and it's never offered. Changes when the match restarts."));
             _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; },

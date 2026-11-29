@@ -308,9 +308,11 @@ namespace UltraPuck.Game
             var assist = _state.LastAssist;
             var below = assist >= 0 && assist < _state.Players.Length ? "Assist: " + SeatName(assist) : null;
             // centred along the bottom, above the skip hint
-            var bw = Mathf.Min(280f, w - 48f);
+            var bw = Mathf.Min(330f, w - 48f);
+            // (a unit is a metre: km/h is 3.6 times units a second)
+            var kmh = Mathf.RoundToInt(_state.LastGoalSpeed.ToFloat() * 3.6f);
             Banners.Draw(new Rect(w / 2f - bw / 2f, h - 118f, bw, 52f), Cosmetics.Banner(look), Cosmetics.BannerTint(look), _state.Players[by].Team, SeatName(by), Cosmetics.Title(look), below, a,
-                SymbolOf != null ? SymbolOf(by) : -1, PictureOf != null ? PictureOf(by) : null);
+                SymbolOf != null ? SymbolOf(by) : -1, PictureOf != null ? PictureOf(by) : null, kmh);
             return true;
         }
 

@@ -512,6 +512,20 @@
       ],
       "text": "[note]Shots and shockwaves bounce back too. Cooldown: a check's.[/]",
       "stats": { "Counter": "+1" }
+    },
+    {
+      "id": "ultrapuck.dashup",
+      "name": "Dash Up",
+      "tier": "B",
+      "glare": false,
+      "max": 3,
+      "color": "#FF5A3C",
+      "flavor": "Coming through!",
+      "face": [
+        { "label": "Dash speed", "value": "[good]+50%[/]" },
+        { "label": "Check strength", "value": "[good]+50%[/]" }
+      ],
+      "stats": { "DashPower": "x1.5", "KnockbackGiven": "x1.5" }
     }
   ]
 }

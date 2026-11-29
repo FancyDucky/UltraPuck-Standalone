@@ -291,6 +291,8 @@ namespace UltraPuck.Core
         public bool MultiChaos;
         /// <summary>Wavedash for everyone: every player has the Wavedash card's effect all match, and the card is never offered.</summary>
         public bool WavedashForAll;
+        /// <summary>Auto aim off for everyone (the controller charge auto-aim; input only, the rules never read it). Bit 4 of the rules byte after Knock-away.</summary>
+        public bool NoAutoAim;
         /// <summary>The count before a face-off: 3, 2, 1, go.</summary>
         public Fix CountdownTime = Fix.FromInt(3);
         /// <summary>After a card pick: this long before the countdown starts, so the cards finish flying off first.</summary>

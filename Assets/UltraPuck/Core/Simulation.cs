@@ -329,10 +329,11 @@ namespace UltraPuck.Core
         }
 
         /// <summary>Double Card: one random card for player <paramref name="i"/>, with the usual limits (never a card giver, never another utility for someone who has one).</summary>
-        private int GiveRandom(GameState s, int i)
+        private int GiveRandom(GameState s, int i, int not = -1)
         {
             var p = s.Players[i];
             var off = new System.Collections.Generic.List<int>(Cards.CardGivers());
+            if (not >= 0) off.Add(not); // (Double Card's second card isn't its first again)
             if (T.CardsOff != null) off.AddRange(T.CardsOff);
             var utilities = StandInOff(p);
             if (utilities != null) off.AddRange(utilities);
@@ -582,7 +583,7 @@ namespace UltraPuck.Core
             else if (Cards.IsDouble(took))
             {
                 var gifts = new System.Collections.Generic.List<int>();
-                for (var n = 0; n < 2; n++) { var g = GiveRandom(s, me); if (g >= 0) gifts.Add(g); }
+                for (var n = 0; n < 2; n++) { var g = GiveRandom(s, me, gifts.Count > 0 ? gifts[0] : -1); if (g >= 0) gifts.Add(g); }
                 if (gifts.Count > 0) { p.Gifts = gifts.ToArray(); p.Gifted++; }
             }
             // New Hand: a fresh hand to pick from straight away (none of the cards just shown, and not New Hand again),
@@ -2807,6 +2808,7 @@ namespace UltraPuck.Core
                     // it and the puck trade places, so everything after a goal (the blast, the sound, the replay) happens
                     // where it went in: the puck sits in the net, the extra puck carries on where the puck was
                     var was = s.PuckPos;
+                    s.LastGoalSpeed = rk.Carrier >= 0 && rk.Carrier < s.Players.Length ? s.Players[rk.Carrier].Vel.Length : rk.Vel.Length;
                     s.PuckPos = rk.Pos;
                     rk.Pos = was;
                     rk.Vel = s.PuckVel;
@@ -2854,6 +2856,8 @@ namespace UltraPuck.Core
                 s.Touch1 = -1; s.Touch2 = -1;
                 s.TeamTouch0 = -1; s.TeamTouch1 = -1;
                 var blastAt = s.PuckPos;
+                // how fast it went in (carried in: the carrier's speed); an extra puck's is set by its caller
+                if (!extra) s.LastGoalSpeed = s.Carrier >= 0 && s.Carrier < s.Players.Length ? s.Players[s.Carrier].Vel.Length : s.PuckVel.Length;
                 // the puck is gone (until the face-off): it stops where it went in, and anything it was doing ends
                 if (s.Carrier >= 0) s.Carrier = -1;
                 s.PuckVel = FixVec2.Zero;

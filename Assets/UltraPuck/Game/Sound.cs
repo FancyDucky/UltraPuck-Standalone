@@ -723,6 +723,22 @@ namespace UltraPuck.Game
     public static class Playlist
     {
         /// <summary>
+        /// The same, only from the songs <paramref name="allowed"/> says yes to (the playlists that are on): the index
+        /// of one of them out of <paramref name="count"/>, never <paramref name="last"/> unless it's the only one.
+        /// When none is allowed, any song is (better some music than none).
+        /// </summary>
+        public static int Next(int count, int last, int roll, System.Func<int, bool> allowed)
+        {
+            if (allowed == null) return Next(count, last, roll);
+            var pick = new List<int>();
+            for (var k = 0; k < count; k++) if (allowed(k)) pick.Add(k);
+            if (pick.Count == 0) return Next(count, last, roll);
+            var at = pick.IndexOf(last);
+            var j = Next(pick.Count, at, roll);
+            return j < 0 ? -1 : pick[j];
+        }
+
+        /// <summary>
         /// The next song out of <paramref name="count"/> (0-based), or -1 when there are none: any of them except
         /// <paramref name="last"/> (the one that just played; -1 = nothing has played yet), each as likely as the
         /// others, so the order is random but a song never plays twice in a row. With only one song there's no
@@ -751,7 +767,19 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class Sound : MonoBehaviour
     {
-        private const string ThemePath = "UltraPuck/Music/MenuTheme", SongsPath = "UltraPuck/Music/Match", RinksPath = "UltraPuck/Music/Rinks";
+        private const string ThemePath = "UltraPuck/Music/MenuTheme", SongsPath = "UltraPuck/Music/Match", RinksPath = "UltraPuck/Music/Rinks", ArtPath = "UltraPuck/Music/Art/";
+
+        /// <summary>
+        /// The playlists: a name, and the folder under Resources/UltraPuck/Music its songs are in. Art for one is
+        /// Music/Art/(its name) (a picture), and a song can have its own, Music/Art/(the song's name); without, a
+        /// song shows its playlist's. The player turns playlists on and off (<see cref="Settings.PlaylistOn"/>):
+        /// the songs come from the ones that are on.
+        /// </summary>
+        private static readonly string[][] Lists =
+        {
+            new[] { "Ultra Puck", "Match" },
+            new[] { "Retro", "Retro" },
+        };
 
         /// <summary>How loud the music is next to the effects at full volume (the effects need to cut through it).</summary>
         private const float MusicLevel = 0.6f;
@@ -809,8 +837,64 @@ namespace UltraPuck.Game
         private bool _chargeFull;
         private int _chargeFrame = -10;
 
-        /// <summary>A piece of music. <see cref="Song"/>: one of the match playlist (played from its start each time) rather than the theme.</summary>
-        private sealed class Track { public string Name; public AudioSource Source; public float Level; public bool Started, Paused, Song; public int Plays; }
+        /// <summary>A piece of music. <see cref="Song"/>: one of the match playlist (played from its start each time) rather than the theme. <see cref="List"/>: its playlist (in <see cref="Lists"/>; 0 for the theme and rink songs).</summary>
+        private sealed class Track { public string Name; public AudioSource Source; public float Level; public bool Started, Paused, Song; public int Plays, List; public Texture2D Art; public bool ArtLooked; }
+        private Texture2D[] _listArt;
+        /// <summary>The menus are playing the playlists (someone skipped the theme), until the next match.</summary>
+        private bool _menuSongs;
+
+        /// <summary>Goes up every time a new song (or the theme) starts: the now-playing pop-up shows then.</summary>
+        public static int SongChanges { get; private set; }
+
+        /// <summary>The playlists' names, in order.</summary>
+        public static int PlaylistCount { get { return Lists.Length; } }
+        public static string PlaylistName(int k) { return k >= 0 && k < Lists.Length ? Lists[k][0] : ""; }
+
+        /// <summary>Playlist <paramref name="k"/>'s picture (null if it has none).</summary>
+        public static Texture PlaylistArt(int k)
+        {
+            var s = _it;
+            if (s == null || k < 0 || k >= Lists.Length) return null;
+            if (s._listArt == null) s._listArt = new Texture2D[Lists.Length];
+            if (s._listArt[k] == null) s._listArt[k] = Resources.Load<Texture2D>(ArtPath + Lists[k][0]);
+            return s._listArt[k];
+        }
+
+        /// <summary>How many songs playlist <paramref name="k"/> has.</summary>
+        public static int PlaylistSongs(int k)
+        {
+            var s = _it;
+            if (s == null) return 0;
+            var n = 0;
+            foreach (var t in s._songs) if (t.List == k) n++;
+            return n;
+        }
+
+        /// <summary>What's playing now: its name, its playlist's name and its picture. False when nothing is.</summary>
+        public static bool NowPlaying(out string title, out string playlist, out Texture art)
+        {
+            title = playlist = ""; art = null;
+            var s = _it;
+            if (s == null || s._wanted == null) return false;
+            var t = s._wanted;
+            title = t == s._theme ? "Main Theme" : t.Name;
+            playlist = PlaylistName(t.List);
+            if (!t.ArtLooked) { t.ArtLooked = true; t.Art = Resources.Load<Texture2D>(ArtPath + t.Name); }
+            art = t.Art != null ? t.Art : PlaylistArt(t.List);
+            return true;
+        }
+
+        /// <summary>
+        /// On to the next song (from the playlists that are on), faded across. In the menus the theme gives way to the
+        /// playlists until the next match.
+        /// </summary>
+        public static void Skip()
+        {
+            var s = _it;
+            if (s == null) return;
+            if (!s._matchMusic) s._menuSongs = true;
+            s.NextSong(false);
+        }
         private readonly List<Track> _tracks = new List<Track>();
         private readonly List<Track> _songs = new List<Track>();
         private Track _theme, _wanted;
@@ -875,11 +959,14 @@ namespace UltraPuck.Game
             // the music: the theme, and every song in the Match folder (by name, so the list is the same on every PC)
             var theme = Resources.Load<AudioClip>(ThemePath);
             if (theme != null) _theme = NewTrack(theme, false);
-            var songs = new List<AudioClip>(Resources.LoadAll<AudioClip>(SongsPath));
-            songs.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
-            foreach (var clip in songs) _songs.Add(NewTrack(clip, true));
+            for (var k = 0; k < Lists.Length; k++)
+            {
+                var songs = new List<AudioClip>(Resources.LoadAll<AudioClip>("UltraPuck/Music/" + Lists[k][1]));
+                songs.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+                foreach (var clip in songs) { var t = NewTrack(clip, true); t.List = k; _songs.Add(t); }
+            }
             var names = new List<string>();
-            foreach (var t in _songs) names.Add(t.Name + " (" + Mathf.RoundToInt(t.Source.clip.length) + " s)");
+            foreach (var t in _songs) names.Add(t.Name + " (" + PlaylistName(t.List) + ", " + Mathf.RoundToInt(t.Source.clip.length) + " s)");
             Debug.Log("Ultra Puck: music: " + (_theme != null ? "theme " + _theme.Name + " (" + Mathf.RoundToInt(theme.length) + " s)" : "no theme (Resources/" + ThemePath + ")") +
                 "; " + (_songs.Count > 0 ? _songs.Count + " match songs: " + string.Join(", ", names.ToArray()) : "no match songs (Resources/" + SongsPath + ")"));
 
@@ -1029,16 +1116,25 @@ namespace UltraPuck.Game
             if (s == null) return;
             rinkSong = rinkSong ?? "";
             if (s._musicChosen && s._matchMusic == match && (match || s._rinkSong == rinkSong)) return;
+            var wasMatch = s._musicChosen && s._matchMusic;
             s._musicChosen = true;
             s._matchMusic = match;
             s._rinkSong = rinkSong;
             if (match)
             {
+                s._menuSongs = false;
                 var first = s.RinkTrack(rinkSong, true);
                 if (first != null) s.Begin(first, false);
                 else s.NextSong(false);
             }
-            else s._wanted = s.RinkTrack(rinkSong, false) ?? s._theme;
+            else
+            {
+                if (wasMatch) s._menuSongs = false; // back from a match: the theme again
+                if (s._menuSongs) return;           // (the menus are on the playlists: a new rink behind them doesn't change that)
+                var theme = s.RinkTrack(rinkSong, false) ?? s._theme;
+                if (theme != s._wanted) SongChanges++;
+                s._wanted = theme;
+            }
         }
 
         /// <summary>Rink song <paramref name="name"/> as a match song or a (looping) theme, or null if there's no such file.</summary>
@@ -1062,7 +1158,7 @@ namespace UltraPuck.Game
         private void NextSong(bool straightIn)
         {
             _songOver = 0f;
-            var k = Playlist.Next(_songs.Count, _lastSong, UnityEngine.Random.Range(0, int.MaxValue));
+            var k = Playlist.Next(_songs.Count, _lastSong, UnityEngine.Random.Range(0, int.MaxValue), j => Settings.PlaylistOn(PlaylistName(_songs[j].List)));
             if (k < 0) { _wanted = null; return; } // no songs: a match is played without music
             _lastSong = k;
             Begin(_songs[k], straightIn);
@@ -1078,6 +1174,7 @@ namespace UltraPuck.Game
             t.Level = straightIn ? 1f : 0f;
             t.Plays++;
             _wanted = t;
+            SongChanges++;
             Debug.Log("Ultra Puck: match song: " + t.Name);
         }
 

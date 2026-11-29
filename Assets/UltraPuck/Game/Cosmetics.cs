@@ -11,7 +11,8 @@ namespace UltraPuck.Game
     /// </summary>
     public static class Cosmetics
     {
-        public static readonly string[] DashNames = { "Classic", "Comet", "Sparkle", "Bubbles", "Flames", "Lightning", "Rainbow", "Shadow", "Pixels" };
+        public static readonly string[] DashNames = { "Classic", "Comet", "Sparkle", "Bubbles", "Flames", "Lightning", "Rainbow", "Shadow", "Pixels",
+            "Snow", "Neon", "Petals", "Galaxy", "Toxic", "Gold Dust", "Hearts", "Ice Shards" };
         public static readonly string[] BoomNames = { "Classic", "Fireworks", "Supernova", "Confetti", "Black Hole", "Thunder", "Bubbles", "Pixel Blast", "Starburst" };
         /// <summary>Banner colours: the team's, or one of these (the pictures with their own colours are shifted to it).</summary>
         public static readonly string[] BannerColourNames = { "Team", "Red", "Orange", "Gold", "Green", "Teal", "Sky", "Blue", "Purple", "Pink", "White", "Black" };
@@ -26,10 +27,11 @@ namespace UltraPuck.Game
         public static Color BannerColour(int index, Color team) { return index <= 0 || index >= BannerColours.Length ? team : BannerColours[index]; }
 
         /// <summary>
-        /// Titles, shown over a scorer's name on their banner and under it on the scoreboard. The last, Developer, is
+        /// Titles, shown over a scorer's name on their banner and under it on the scoreboard (Player, the first and the
+        /// one everybody starts with, only on the banner). The last, Developer, is
         /// only for the game's developer's Steam account (<see cref="DeveloperAccount"/>): anyone else wearing it is shown none.
         /// </summary>
-        public static readonly string[] TitleNames = { "None", "Legend", "Master", "Unstoppable", "Rat", "Destroyer", "Developer" };
+        public static readonly string[] TitleNames = { "Player", "Legend", "Master", "Unstoppable", "Rat", "Destroyer", "Developer" };
         public const int DeveloperTitle = 6;
         public const ulong DeveloperAccount = 76561198089817775UL;
 
@@ -82,7 +84,7 @@ namespace UltraPuck.Game
         /// </summary>
         public static void DrawTitle(Rect r, int title, int size, TextAnchor align, float a)
         {
-            if (title <= 0 || title >= TitleNames.Length || a <= 0f) return;
+            if (title < 0 || title >= TitleNames.Length || a <= 0f) return;
             var text = TitleNames[title].ToUpperInvariant();
             var font = Ui.Font(size, true, align);
             if (title != DeveloperTitle) { Ui.Label(r, text, font, new Color(1f, 1f, 1f, a)); return; }
@@ -117,6 +119,14 @@ namespace UltraPuck.Game
                 case 6: return Color.HSVToRGB(Mathf.Repeat(Clock.Now * 0.8f, 1f), 0.65f, 1f);
                 case 7: return new Color(0.55f, 0.35f, 0.75f);
                 case 8: return Color.Lerp(team, Color.white, 0.2f);
+                case 9: return new Color(0.9f, 0.97f, 1f);
+                case 10: return Color.Lerp(team, Color.white, 0.15f);
+                case 11: return new Color(1f, 0.7f, 0.82f);
+                case 12: return new Color(0.7f, 0.55f, 1f);
+                case 13: return new Color(0.55f, 1f, 0.35f);
+                case 14: return new Color(1f, 0.82f, 0.3f);
+                case 15: return new Color(1f, 0.4f, 0.55f);
+                case 16: return new Color(0.65f, 0.92f, 1f);
                 default: return Color.white;
             }
         }
@@ -400,8 +410,77 @@ namespace UltraPuck.Game
                         var px = Add(Shape.Square, at, -dir * R(1f, 2.5f), R(0.3f, 0.5f), radius * 0.32f, radius * 0.32f, UnityEngine.Random.value < 0.3f ? Color.white : team, Palette.Darker(team, 0.7f));
                         if (px != null) px.Grid = radius * 0.32f;
                         break;
+                    case 9: // Snow: soft white flakes that drift down and spin
+                        if (UnityEngine.Random.value < 0.45f) break;
+                        var sn = Add(UnityEngine.Random.value < 0.4f ? Shape.Star : Shape.Disc, at + Rnd(radius * 0.4f), -dir * R(0.4f, 1.2f) + Rnd(0.5f), R(0.7f, 1.1f), radius * R(0.1f, 0.2f), radius * 0.06f,
+                            Color.white, new Color(0.8f, 0.92f, 1f, 0.5f));
+                        if (sn != null) { sn.Gravity = new Vector2(R(-0.3f, 0.3f), -0.9f); sn.Drag = 1.5f; sn.Spin = R(-120f, 120f); }
+                        break;
+                    case 10: // Neon: bright team-coloured streaks with a white-hot core
+                        var ne = Add(Shape.Line, back + side * R(-0.45f, 0.45f) * radius, -dir * R(5f, 9f), R(0.2f, 0.3f), radius * R(1.3f, 1.9f), radius * 0.5f,
+                            UnityEngine.Random.value < 0.35f ? Color.white : Color.Lerp(team, Color.white, 0.25f), team);
+                        if (ne != null) { ne.Drag = 5f; ne.Stretch = 1.3f; }
+                        break;
+                    case 11: // Petals: pink blossom petals tumbling away
+                        if (UnityEngine.Random.value < 0.5f) break;
+                        var pe = Add(Shape.Square, at, -dir * R(1f, 2.5f) + Rnd(1.2f), R(0.6f, 1f), radius * R(0.26f, 0.38f), radius * R(0.18f, 0.26f),
+                            UnityEngine.Random.value < 0.3f ? Color.white : new Color(1f, 0.68f, 0.8f), new Color(1f, 0.45f, 0.65f, 0.6f));
+                        if (pe != null) { pe.Drag = 2.5f; pe.Spin = R(-400f, 400f); pe.Angle = R(0f, 360f); pe.Stretch = R(0.5f, 0.8f); pe.Gravity = new Vector2(R(-0.5f, 0.5f), -0.6f); }
+                        break;
+                    case 12: // Galaxy: purple and blue haze with little twinkling stars in it
+                        if (UnityEngine.Random.value < 0.6f)
+                        {
+                            var gx = Add(Shape.Disc, at, -dir * R(0.4f, 1f) + Rnd(0.4f), R(0.45f, 0.7f), radius * R(0.25f, 0.4f), radius * R(0.5f, 0.7f),
+                                UnityEngine.Random.value < 0.5f ? new Color(0.55f, 0.3f, 0.95f, 0.55f) : new Color(0.25f, 0.4f, 1f, 0.5f), new Color(0.1f, 0.05f, 0.3f, 0f));
+                            if (gx != null) gx.Drag = 3f;
+                        }
+                        else
+                        {
+                            var st = Add(Shape.Star, at + Rnd(radius * 0.6f), -dir * R(0.3f, 0.8f), R(0.5f, 0.8f), radius * R(0.1f, 0.18f), 0.02f, Color.white, new Color(0.8f, 0.7f, 1f));
+                            if (st != null) { st.Twinkle = true; st.Spin = R(-90f, 90f); }
+                        }
+                        break;
+                    case 13: // Toxic: bubbling green goo that pops into rings
+                        if (UnityEngine.Random.value < 0.4f) break;
+                        var tx = Add(UnityEngine.Random.value < 0.6f ? Shape.Disc : Shape.Ring, at, -dir * R(0.8f, 2f) + Rnd(0.5f), R(0.35f, 0.6f), radius * R(0.15f, 0.3f), radius * R(0.3f, 0.45f),
+                            new Color(0.6f, 1f, 0.3f, 0.9f), new Color(0.15f, 0.55f, 0.1f, 0.2f));
+                        if (tx != null) { tx.Drag = 2.5f; tx.Gravity = new Vector2(0f, 0.8f); }
+                        break;
+                    case 14: // Gold Dust: fine glittering specks that hang in the air
+                        var gd = Add(Shape.Disc, at + Rnd(radius * 0.5f), -dir * R(0.3f, 1.2f) + Rnd(0.6f), R(0.5f, 0.9f), radius * R(0.08f, 0.15f), 0.01f,
+                            UnityEngine.Random.value < 0.3f ? Color.white : new Color(1f, 0.82f, 0.3f), new Color(0.85f, 0.55f, 0.1f));
+                        if (gd != null) { gd.Twinkle = true; gd.Drag = 3f; }
+                        break;
+                    case 15: // Hearts: little pink and red hearts floating up (two discs and a turned square)
+                        if (UnityEngine.Random.value < 0.72f) break;
+                        Heart(at + Rnd(radius * 0.3f), -dir * R(0.5f, 1.2f) + new Vector2(0f, 0.6f), radius * R(0.6f, 0.8f), UnityEngine.Random.value < 0.5f ? new Color(1f, 0.35f, 0.5f) : new Color(1f, 0.6f, 0.75f));
+                        break;
+                    case 16: // Ice Shards: sharp pale-blue splinters flung out and spinning
+                        if (UnityEngine.Random.value < 0.35f) break;
+                        var ic = Add(Shape.Line, at, (-dir + Rnd(0.9f)).normalized * R(3f, 6f), R(0.35f, 0.55f), radius * R(0.7f, 1f), radius * 0.25f,
+                            UnityEngine.Random.value < 0.4f ? Color.white : new Color(0.7f, 0.93f, 1f), new Color(0.4f, 0.75f, 1f, 0.4f));
+                        if (ic != null) { ic.Drag = 4f; ic.Stretch = 0.8f; }
+                        break;
                 }
             }
+        }
+
+        /// <summary>A little heart at <paramref name="at"/>, <paramref name="size"/> across, drifting with <paramref name="vel"/>.</summary>
+        private void Heart(Vector2 at, Vector2 vel, float size, Color c)
+        {
+            var fade = new Color(c.r, c.g, c.b, 0f);
+            var life = R(0.7f, 1f);
+            // a square stood on its corner, with a disc on each of its two upper sides
+            var r = size * 0.3f;
+            var lobe = r * 0.707f;
+            var parts = new[]
+            {
+                Add(Shape.Disc, at + new Vector2(-lobe, lobe), vel, life, r, r, c, fade),
+                Add(Shape.Disc, at + new Vector2(lobe, lobe), vel, life, r, r, c, fade),
+                Add(Shape.Square, at, vel, life, r * 2f, r * 2f, c, fade),
+            };
+            if (parts[2] != null) parts[2].Angle = 45f;
+            foreach (var p in parts) if (p != null) p.Drag = 1.2f;
         }
 
         // ------------------------------------------------------------------ goal explosions
@@ -583,10 +662,11 @@ namespace UltraPuck.Game
         private static bool Whole(int style) { return style == 7 || style == 10; }
 
         /// <summary>
-        /// A banner: <paramref name="name"/> big, their <paramref name="title"/> small over it ("GOAL" without one), and
+        /// A banner: <paramref name="name"/> big, their <paramref name="title"/> small over it, and
         /// <paramref name="below"/> under it (e.g. who assisted), in <paramref name="r"/>; faded by <paramref name="a"/>.
+        /// <paramref name="speed"/>: the goal's puck speed in km/h, at the right (below 0: none).
         /// </summary>
-        public static void Draw(Rect r, int style, int tint, int team, string name, int title, string below, float a, int symbol = -1, Texture picture = null)
+        public static void Draw(Rect r, int style, int tint, int team, string name, int title, string below, float a, int symbol = -1, Texture picture = null, int speed = -1)
         {
             if (Event.current.type != EventType.Repaint) return;
             var colour = Cosmetics.BannerColour(tint, Palette.Team(team));
@@ -626,11 +706,19 @@ namespace UltraPuck.Game
                 x += s + 14f;
             }
             var big = Mathf.RoundToInt(Mathf.Clamp(r.height * 0.36f, 16f, 60f));
-            // their title over the name ("GOAL" without one)
-            var over = new Rect(x, r.y + r.height * 0.06f, r.width - x + r.x, r.height * 0.26f);
-            if (title > 0) Cosmetics.DrawTitle(new Rect(over.x, over.y - 2f, over.width, over.height + 2f), title, Mathf.RoundToInt(big * 0.52f), TextAnchor.MiddleLeft, a);
-            else Ui.Label(over, "GOAL", Ui.Font(Mathf.RoundToInt(big * 0.42f), true), new Color(1f, 0.85f, 0.3f, a));
-            Ui.Label(new Rect(x, r.y + r.height * 0.24f, r.width - x + r.x - 10f, r.height * 0.5f), name, Ui.Font(big, true), new Color(1f, 1f, 1f, a));
+            // the puck's speed on the right: "km/h" small over the number
+            var room = 0f;
+            if (speed >= 0)
+            {
+                room = Mathf.Max(big * 1.9f, 46f);
+                var sr = new Rect(r.xMax - room - 8f, r.y, room, r.height);
+                Ui.Label(new Rect(sr.x, r.y + r.height * 0.08f, sr.width, r.height * 0.3f), "km/h:", Ui.Font(Mathf.RoundToInt(big * 0.42f), true, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.85f * a));
+                Ui.Label(new Rect(sr.x, r.y + r.height * 0.3f, sr.width, r.height * 0.6f), speed.ToString(), Ui.Font(big, true, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, a));
+            }
+            // their title over the name (Player when they haven't picked one)
+            var over = new Rect(x, r.y + r.height * 0.06f, r.width - x + r.x - room, r.height * 0.26f);
+            Cosmetics.DrawTitle(new Rect(over.x, over.y - 2f, over.width, over.height + 2f), Mathf.Max(0, title), Mathf.RoundToInt(big * 0.52f), TextAnchor.MiddleLeft, a);
+            Ui.Label(new Rect(x, r.y + r.height * 0.24f, r.width - x + r.x - 10f - room, r.height * 0.5f), name, Ui.Font(big, true), new Color(1f, 1f, 1f, a));
             if (!string.IsNullOrEmpty(below)) Ui.Label(new Rect(x, r.y + r.height * 0.72f, r.width - x + r.x, r.height * 0.24f), below, Ui.Font(Mathf.RoundToInt(big * 0.42f), true), new Color(1f, 1f, 1f, 0.85f * a));
         }
 

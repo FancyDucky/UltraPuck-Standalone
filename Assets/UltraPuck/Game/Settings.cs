@@ -128,21 +128,14 @@ namespace UltraPuck.Game
 
         /// <summary>The sound effects' share of <see cref="Volume"/>, 0 (off) .. 1.</summary>
         /// <summary>
-        /// The puck's wall-bounce sound: 0 = none, 1 = the dry snap (Sfx.BounceSnap, the usual one), 2..4 = the toks,
-        /// 5 = the plink, 6..11 = the drum taps A..F.
+        /// The puck's wall-bounce sound: always 1, the dry snap (Sfx.BounceSnap). (0 = none, 2..4 the toks, 5 the plink,
+        /// 6..11 the drum taps A..F were choices on the Sound tab while one was being picked; a choice saved then is
+        /// ignored.)
         /// </summary>
-        public static int PuckBounceSound
-        {
-            get { return Mathf.Clamp(PlayerPrefs.GetInt("puck_bounce_snap", 1), 0, PuckBounceNames.Length - 1); }
-            set { PlayerPrefs.SetInt("puck_bounce_snap", Mathf.Clamp(value, 0, PuckBounceNames.Length - 1)); }
-        }
+        public static int PuckBounceSound { get { return 1; } }
 
-        /// <summary>The sound a chaos card makes as it flies in: 0 = none, 1..8 = Sfx.ChaosA..H (default 8, H: the short stinger).</summary>
-        public static int ChaosSound
-        {
-            get { return Mathf.Clamp(PlayerPrefs.GetInt("chaos_sound", 8), 0, ChaosSoundNames.Length - 1); }
-            set { PlayerPrefs.SetInt("chaos_sound", Mathf.Clamp(value, 0, ChaosSoundNames.Length - 1)); }
-        }
+        /// <summary>The sound a chaos card makes as it flies in: always 8, Sfx.ChaosH (the short stinger). (A..G were choices once.)</summary>
+        public static int ChaosSound { get { return 8; } }
 
         public static readonly string[] ChaosSoundNames = { "Off", "A: glitch zap", "B: corrupted chime", "C: whoosh + stinger", "D: error bleeps",
             "E: deep stinger", "F: stuttering stinger", "G: sharp stinger", "H: short stinger" };
@@ -166,6 +159,10 @@ namespace UltraPuck.Game
             get { return PlayerPrefs.GetInt("clip_music", 1) != 0; }
             set { PlayerPrefs.SetInt("clip_music", value ? 1 : 0); }
         }
+
+        /// <summary>Is the playlist called <paramref name="name"/> on (its songs play)? All are, to begin with.</summary>
+        public static bool PlaylistOn(string name) { return PlayerPrefs.GetInt("playlist_off_" + name, 0) == 0; }
+        public static void SetPlaylistOn(string name, bool on) { PlayerPrefs.SetInt("playlist_off_" + name, on ? 0 : 1); PlayerPrefs.Save(); }
 
         public static bool PauseMusicWhenUnfocused
         {
@@ -403,6 +400,13 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("multi_chaos", value ? 1 : 0); }
         }
 
+        /// <summary>Match rule: controllers may auto-aim a charged shot (each player's own Charge auto-aim setting still applies). On by default.</summary>
+        public static bool AutoAimRule
+        {
+            get { return PlayerPrefs.GetInt("auto_aim_rule", 1) != 0; }
+            set { PlayerPrefs.SetInt("auto_aim_rule", value ? 1 : 0); }
+        }
+
         /// <summary>Wavedash for everyone: every player has the Wavedash card's effect all match, and the card is never offered. Off by default.</summary>
         public static bool WavedashForAll
         {
@@ -542,7 +546,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class RulesView
     {
-        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll;
+        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, AutoAim = true;
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;
 
         /// <summary>Null when there's nothing (yet) to read.</summary>
@@ -559,7 +563,7 @@ namespace UltraPuck.Game
             v.CardsOff = n;
             if (r.Length > 7 + n && r[7 + n] > 0) { v.Carry = true; v.CarryPercent = r[7 + n]; }
             if (r.Length > 8 + n) v.KnockPercent = r[8 + n] * 5;
-            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; }
+            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.AutoAim = (r[9 + n] & 4) == 0; }
             return v;
         }
 

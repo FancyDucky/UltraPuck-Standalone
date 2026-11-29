@@ -85,6 +85,31 @@ namespace UltraPuck.Tests
         }
 
         [Test]
+        public void TheNextSongComesOnlyFromThePlaylistsThatAreOn()
+        {
+            var random = new Random(777);
+            System.Func<int, bool> evens = k => k % 2 == 0;
+            var last = -1;
+            var turns = new int[6];
+            for (var k = 0; k < 3000; k++)
+            {
+                var next = Playlist.Next(6, last, random.Next(), evens);
+                Assert.IsTrue(next == 0 || next == 2 || next == 4, "song " + next + " is in a playlist that's off");
+                Assert.AreNotEqual(last, next, "the same song twice in a row");
+                turns[next]++;
+                last = next;
+            }
+            Assert.Greater(turns[0], 500); Assert.Greater(turns[2], 500); Assert.Greater(turns[4], 500);
+            // after a song from a playlist that's now off: any of the ones on
+            Assert.IsTrue(evens(Playlist.Next(6, 3, 12, evens)));
+            // one song on: that one, even twice running
+            Assert.AreEqual(4, Playlist.Next(6, 4, 99, k => k == 4));
+            // none on: any song rather than silence
+            var any = Playlist.Next(6, 1, 5, k => false);
+            Assert.IsTrue(any >= 0 && any < 6 && any != 1);
+        }
+
+        [Test]
         public void TheNextMatchSongIsRandomButNeverTheSameAgain()
         {
             Assert.AreEqual(-1, Playlist.Next(0, -1, 5), "no songs: nothing to play");

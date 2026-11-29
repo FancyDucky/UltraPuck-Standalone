@@ -196,7 +196,7 @@ namespace UltraPuck.Game
                     var boom = Cycle("Goal explosion", Cosmetics.BoomNames, () => Cosmetics.MyBoom, v => { Cosmetics.MyBoom = v; Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; });
                     boom.Press = () => { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; };
                     _rows.Add(boom);
-                    _rows.Add(Cycle("Replay banner", Cosmetics.BannerNames, () => Cosmetics.MyBanner, v => Cosmetics.MyBanner = v));
+                    _rows.Add(Cycle("Banner", Cosmetics.BannerNames, () => Cosmetics.MyBanner, v => Cosmetics.MyBanner = v));
                     _rows.Add(Cycle("Banner colour", Cosmetics.BannerColourNames, () => Cosmetics.MyBannerColour, v => Cosmetics.MyBannerColour = v));
                     _rows.Add(Cycle("Title", Cosmetics.TitleChoices, () => Cosmetics.MyTitle, v => Cosmetics.MyTitle = v));
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Profile) });
@@ -285,6 +285,7 @@ namespace UltraPuck.Game
                         _rows.Add(Cycle("Multiple utilities", new[] { "Off", "On" }, () => Settings.MultiUtility ? 1 : 0, v => Settings.MultiUtility = v == 1));
                         _rows.Add(Cycle("Multiple chaos cards", new[] { "Off", "On" }, () => Settings.MultiChaos ? 1 : 0, v => Settings.MultiChaos = v == 1));
                         _rows.Add(Cycle("Wavedash for everyone", new[] { "Off", "On" }, () => Settings.WavedashForAll ? 1 : 0, v => Settings.WavedashForAll = v == 1));
+                        _rows.Add(Cycle("Auto aim", new[] { "Off", "On" }, () => Settings.AutoAimRule ? 1 : 0, v => Settings.AutoAimRule = v == 1));
                         _rows.Add(Cycle("Carry-through", new[] { "Off", "On" }, () => Settings.CarryThrough ? 1 : 0, v => Settings.CarryThrough = v == 1));
                         var carry = new Row
                         {
@@ -320,6 +321,7 @@ namespace UltraPuck.Game
                             _rows.Add(Shown("Multiple utilities", () => r.MultiUtility ? "On" : "Off"));
                             _rows.Add(Shown("Multiple chaos cards", () => r.MultiChaos ? "On" : "Off"));
                             _rows.Add(Shown("Wavedash for everyone", () => r.WavedashForAll ? "On" : "Off"));
+                            _rows.Add(Shown("Auto aim", () => r.AutoAim ? "On" : "Off"));
                             if (r.CardsOff > 0) _rows.Add(Shown("Cards switched off", () => r.CardsOff.ToString()));
                             _rows.Add(Shown("Carry-through", () => r.Carry ? "On, " + r.CarryPercent + "%" : "Off"));
                             _rows.Add(Shown("Knock-away", () => r.KnockPercent + "%"));
@@ -772,8 +774,8 @@ namespace UltraPuck.Game
             var a = Ui.EaseOut((t - 0.15f) / 0.35f);
             var x = Mathf.Max(660f, Ui.W - 620f);
             var bw = Mathf.Min(560f, Ui.W - x - 30f);
-            Ui.Label(new Rect(x, Ui.H - 330f, bw, 24f), "Your replay banner", Ui.Font(15, true), new Color(1f, 1f, 1f, 0.7f * a));
-            Banners.Draw(new Rect(x, Ui.H - 300f, Mathf.Min(280f, bw), 52f), Cosmetics.MyBanner, Cosmetics.MyBannerColour, 0, Settings.PlayerName, Cosmetics.MyTitle, "Assist: Bot", a, 0, SteamNet.Avatar(SteamNet.MyId));
+            Ui.Label(new Rect(x, Ui.H - 330f, bw, 24f), "Your banner", Ui.Font(15, true), new Color(1f, 1f, 1f, 0.7f * a));
+            Banners.Draw(new Rect(x, Ui.H - 300f, Mathf.Min(330f, bw), 52f), Cosmetics.MyBanner, Cosmetics.MyBannerColour, 0, Settings.PlayerName, Cosmetics.MyTitle, "Assist: Bot", a, 0, SteamNet.Avatar(SteamNet.MyId), 102);
             Ui.Label(new Rect(x, Ui.H - 180f, bw, 44f), "Shown when your goal is replayed. Your goal explosion goes off over here, and the bots dash with your trail.",
                 WrapStyle(), new Color(1f, 1f, 1f, 0.55f * a));
         }

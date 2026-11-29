@@ -40,6 +40,7 @@ namespace UltraPuck.Game
         private PuckView _puck;
         private Camera _cam;
         private Hud _hud;
+        private MusicPlayer _music;
         private PlayScreens _play;
         private Menus _menus;
         private CardScreen _cardScreen;
@@ -92,6 +93,7 @@ namespace UltraPuck.Game
             _maker.Runner = this;
             gameObject.AddComponent<Updater>();
             gameObject.AddComponent<Toasts>();
+            _music = gameObject.AddComponent<MusicPlayer>();
             _mainMenu.Runner = this;
             _mainMenu.Local = _local;
             LoadMaps();
@@ -1144,6 +1146,36 @@ namespace UltraPuck.Game
                 yield return Shot("main-menu");
             }
 
+            if (want("nowplaying"))
+            {
+                // the now-playing pop-up in the main menu, after a skip, the playlists window, and over the pause menu
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(1f);
+                _music.ShowNow(false);
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("music-toaster");
+                Sound.Skip();
+                _music.ShowNow(false);
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("music-skipped");
+                _music.ShowNow(true);
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return Shot("music-playlists");
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return new WaitForSecondsRealtime(0.5f);
+                _menus.FreePlay = false;
+                _menus.OpenPause("Shot");
+                _music.ShowNow(false);
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("music-pause");
+                _menus.Close();
+                GoMainMenu();
+            }
+
             if (want("teampage"))
             {
                 // a local match's pause menu: Change team (under Match settings), then the match settings scrolled to the
@@ -1989,7 +2021,12 @@ namespace UltraPuck.Game
             SteamNet.Update();
             if (_mode == Mode.Online) OnlineColours();
             RinkColours();
-            LocalPlayers.Blocked = SteamNet.OverlayOpen;
+            // the now-playing pop-up and the playlists window (menus, lobbies and the pause menu); while the window is
+            // open, nothing else takes the controls
+            var musicHere = _mode == Mode.Menu || _mode == Mode.Lobby || (_mode == Mode.Online && !OnlinePlaying) || (_menus.IsOpen && _mode != Mode.Editor);
+            var replaysPage = _mode == Mode.Menu && (_mainMenu.Current == MainMenu.Page.Replays || _mainMenu.Current == MainMenu.Page.Saved || _mainMenu.Current == MainMenu.Page.History);
+            _music.Tick(musicHere && !Updater.Busy, !replaysPage); // (N deletes a replay there)
+            LocalPlayers.Blocked = SteamNet.OverlayOpen || _music.Busy;
             InputMode.Update();
             if (Updater.Busy) { AttractUpdate(); UpdateCamera(false); return; } // updating: the bots play on behind, nothing else
             var playing = _mode == Mode.Match || (_mode == Mode.Online && OnlinePlaying);
@@ -2046,7 +2083,8 @@ namespace UltraPuck.Game
             _cardScreen.Frame(playing ? _state : null);
             // the theme plays through the menus and lobbies; a match plays its own songs, one after another (see Sound)
             // (a rink's own song: first in a match there, and the theme while it's the main menu's rink)
-            Sound.Music(InMatch, _map != null && (InMatch || _mode == Mode.Menu) ? _map.Music : "");
+            // (free play isn't a match for the music: whatever the menu was playing carries on)
+            Sound.Music(InMatch && !_free, _map != null && (InMatch || _mode == Mode.Menu) ? _map.Music : "");
             Sound.QuietMusic = _menus.IsOpen; // pause menu (and settings from it): music at half volume
             Sound.HearingMusic = _menus.HearingMusic; // unless you're on the Music slider
             _hud.Show(false, _free, _local, _state, _sim, _error, _menus.IsOpen || _cardScreen.Showing || (!playing && _mode != Mode.Replay));
@@ -2095,6 +2133,8 @@ namespace UltraPuck.Game
                 var p = i;
                 if (_mode == Mode.Online && _session != null) p = _session.PlayerOf(i);
                 if (_state == null || _sim == null || p < 0 || p >= _state.Players.Length || _state.Phase != Phase.Play) return null;
+                // the Auto aim match rule: online the host's (sent with the rules), here the setting straight away
+                if (_mode == Mode.Online ? _sim.T.NoAutoAim : !Settings.AutoAimRule) return null;
                 var steer = Simulation.Steers(_state, p);
                 if (steer >= 0) p = steer;
                 // a shot (or pre-charged one) that actually goes in: straight in or off the boards, followed like Laser
@@ -2703,8 +2743,8 @@ namespace UltraPuck.Game
             b.Add((byte)(Settings.CarryThrough ? Settings.CarryPercent : 0));
             // then Knock-away, in 5% steps (0..100 = 0..500%)
             b.Add((byte)(Settings.KnockAwayPercent / 5));
-            // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone
-            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0)));
+            // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone, 4 = no auto aim
+            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.AutoAimRule ? 0 : 4)));
             return b.ToArray();
         }
 
@@ -2731,7 +2771,7 @@ namespace UltraPuck.Game
             for (var k = 0; k < n; k++) t.CardsOff[k] = rules[7 + k];
             if (rules.Length > 7 + n && rules[7 + n] > 0) { t.CarryThrough = true; t.CarryPercent = Mathf.Clamp(rules[7 + n], 1, 100); }
             if (rules.Length > 8 + n) t.KnockAwayPercent = Mathf.Clamp(rules[8 + n] * 5, 0, 500);
-            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; }
+            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.NoAutoAim = (rules[9 + n] & 4) != 0; }
             return t;
         }
 
