@@ -89,20 +89,20 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
-- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Purification (chaos card).** Art from the owner's Purification.jpg.
+- 0.1.91 (Claude, 29 Nov 2026): **Purification (chaos card).** Art from the owner's Purification.jpg.
   Only rolled while a chaos card is in play (`CardLibrary.ChaosRoll`; allowed even with one kind already in play), never in
   a Team Vote (shared hand). Taking it (`Simulation.TakePicked`) is not a pick: `Simulation.Purify` takes every chaos card
   out of everyone's hands and clears what they left (extra pucks, Smash damage and flights), it isn't kept, and the pick
   goes on from the rest of the same hand. Looks: "aura": "heal" (`CardDef.Aura`) instead of the glitch: a breathing
   green glow and plus signs rising (`CardScreen.HealAura`). Stat `Purify`, `GameState.Purifications`. Test
   `PurificationClearsChaosAndThePickGoesOn`; screenshot scene `purify`. Protocol 120.
-- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Smash as a pinball.** Flights keep full steering; the light
+- 0.1.91 (Claude, 29 Nov 2026): **Smash as a pinball.** Flights keep full steering; the light
   drag lasts until they slow below `SmashFlightEnd` (10; the time is only a cap); flying players bounce off the boards
   from `WallBounce` (0.5) at 0 % up to `SmashBounceMax` (0.9) at 100 % (`Simulation.SmashBounce`); knock-outs
   from 130 % (still the first boards near the check). Protocol 118.
   Smash hits look heavier the more damage (`HitPower` raised towards 1 by damage/100: lightning and the big thud from
   about 60 %, the full hit at 100 %). Protocol 119.
-- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **free play cards for bots, Smash harder, bots slip.** Free play's
+- 0.1.91 (Claude, 29 Nov 2026): **free play cards for bots, Smash harder, bots slip.** Free play's
   card editor (Y / Triangle, Tab) now goes round everyone: the people here, then the bots (`GameRunner` OpenEditor list;
   the heading says "Name's cards (bot) · 2 of 4"). Smash: knockback 1 + damage/20, flights 3x as long (1.5 s + 7.5 s per
   100 %, at most 12 s). Bots no longer tech or Counter perfectly: `Bot.Roll` (a hash, the same on every PC) lets them try a
@@ -110,7 +110,7 @@ so whoever works next knows what changed.
   threats, sometimes too early. Screenshot runs now take no input at all (`LocalPlayers.Blocked` while ULTRAPUCK_SHOTS is set:
   a controller in use in another copy of the game had changed tabs and saved colour picks). Edit character always has the
   Hockey Rink behind it (`GameRunner.CharacterRink`; the menu's own rink comes back after, never saved).
-- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Edit character in tabs, colours.** Profile > Edit character has
+- 0.1.91 (Claude, 29 Nov 2026): **Edit character in tabs, colours.** Profile > Edit character has
   tabs (L1 / R1, Q / E, or click): Dash Trail, Goal Animation, Colors, Goal Banner (`MainMenu._charTab`, `CharacterTabs`).
   Colors: Blue team, Red team and Accent colour open swatch grids (`SwatchGrid` / `SwatchTick`: the stick moves round it,
   picking as it goes; A / B done; the mouse hovers and clicks), with the player shown big on the right in those colours,
@@ -122,7 +122,7 @@ so whoever works next knows what changed.
   Players are painted with `PlayerView.Paint(body, accent)` (body on their team, its arrow lighter; the symbol in the
   accent); Double Agent, RAGE and Counter still tint over it. Replays keep the plain colours. **Accent colour put aside**
   (the owner wants symbols white): no Accent row, `Cosmetics.Accent` always white; the accent grid stays for the banner.
-- After 0.1.90, not released (yet) (Claude, 29 Nov 2026): **Smash tuned.** Card text: flavour "Show me your moves!", no
+- 0.1.91 (Claude, 29 Nov 2026): **Smash tuned.** Card text: flavour "Show me your moves!", no
   face rows, text "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out of the arena. Brake as
   you hit the boards to recover." Checks knock 1 + damage/40 times as hard (`SmashKnockPer`); a check's flight lasts
   0.5 s + 2.5 s per 100 % (`SmashFlightTime` / `SmashFlightPer100`, at most 4 s) with light drag (`SmashDrag` 0.8, braking
