@@ -89,6 +89,10 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- After 0.1.92, not released (yet) (Claude, 29 Nov 2026): **smooth title animation.** The card pictures (mostly 1254 px
+  JPEGs, 20-45 ms each on the main thread) were all loaded one a frame while the title animation played, dropping it to
+  25-50 fps for about 1.5 s. `CardScreen.PreloadArt` now waits until `MainMenu.TitleBusy` is over (the title screen
+  and its hand-over to the menu), then loads one every other frame.
 - 0.1.92 (Claude, 29 Nov 2026): **Laser Sights and the charge hum with More Pucks' extra pucks.**
   Both only looked at `s.Carrier` (the first puck). `Simulation.HoldsAPuck` (the puck, or a carried rock with `Puck` set);
   `LaserPath` starts from whichever is held. Looks / sound only: no protocol change.

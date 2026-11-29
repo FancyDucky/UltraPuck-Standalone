@@ -128,7 +128,8 @@ namespace UltraPuck.Game
             SteamNet.OnFailed = why => _mainMenu.Message = why;
 
             _cardScreen.Local = _local;
-            StartCoroutine(_cardScreen.PreloadArt(_cards)); // every card picture loaded before the first pick
+            // every card picture loaded before the first pick, but only once the title animation is over
+            StartCoroutine(_cardScreen.PreloadArt(_cards, () => _mainMenu == null || !_mainMenu.TitleBusy));
             Crosshairs.UseGameCursor(); // the game's own mouse pointer
             StartCoroutine(WarmPreviews()); // and every rink's picture for the rink screen
             _cardScreen.PlayerOnScreen = i => i >= 0 && i < _players.Count && _players[i].Root != null ? _cam.WorldToScreenPoint(_players[i].Root.transform.position) : (Vector3?)null;

@@ -119,6 +119,12 @@ namespace UltraPuck.Game
         // when the title screen appeared, and when a button was pressed on it (the change to the main menu takes a moment)
         private float _titleAt, _leftTitleAt = -100f;
 
+        /// <summary>
+        /// The title screen is up or still handing over to the menu (its animation playing): heavy loading waits for this
+        /// (it made the animation stutter).
+        /// </summary>
+        public bool TitleBusy { get { return Current == Page.Title || Time.unscaledTime - _leftTitleAt < TitleScreen.LeaveTime + 0.3f; } }
+
         /// <summary>Screenshots: buttons don't leave the title screen (someone using the PC mustn't spoil the picture).</summary>
         public bool TitleStays;
 

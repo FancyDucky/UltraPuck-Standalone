@@ -2770,12 +2770,21 @@ namespace UltraPuck.Game
         /// Load every card's picture ahead of time, one a frame, so a card pick never stops to read and decode one
         /// (a big picture takes a moment, and online that moment makes everyone else wait).
         /// </summary>
-        public System.Collections.IEnumerator PreloadArt(CardLibrary cards)
+        /// <summary>
+        /// Every card picture loaded before the first pick, one at a time with a couple of frames between (each big one
+        /// holds up its frame for 20-45 ms). Not until <paramref name="ready"/> says so: the title animation plays first
+        /// (loading during it made it stutter). A card screen opening sooner loads what it needs itself.
+        /// </summary>
+        public System.Collections.IEnumerator PreloadArt(CardLibrary cards, System.Func<bool> ready = null)
         {
             if (cards == null) yield break;
+            // (a few frames first: this starts before the title screen is up)
+            for (var k = 0; k < 3; k++) yield return null;
+            while (ready != null && !ready()) yield return null;
             foreach (var c in cards.Cards)
             {
                 if (c.Art != null && !_art.ContainsKey(c.Art)) Art(c.Art);
+                yield return null;
                 yield return null;
             }
         }
