@@ -34,6 +34,9 @@ namespace UltraPuck.Core.Net
         /// </summary>
         public const int ResendTicks = 16;
         private const double RepairEvery = 0.2;
+        /// <summary>Seconds without a PC's controls for this match before it stops counting as playing it (for
+        /// <see cref="Advantage"/>, and the host sends it controls only now and then).</summary>
+        private const double Quiet = 1.0;
 
         public enum Stage { Connecting, Lobby, Playing, Closed }
 
@@ -166,6 +169,11 @@ namespace UltraPuck.Core.Net
             public double LastHeard, LastPing;
             public float Rtt = 0.1f;
             public int RemoteTick;
+            /// <summary>When this PC's controls for this match (and seating) last arrived. A PC that isn't sending
+            /// them (still in the lobby, not handed the match yet) doesn't count for <see cref="Advantage"/>.</summary>
+            public double InputsAt = double.NegativeInfinity;
+            /// <summary>Host: when controls last went to this PC while it wasn't sending any (see <see cref="Quiet"/>).</summary>
+            public double QuietSent = double.NegativeInfinity;
             public bool StartAcked;
             /// <summary>Host: this PC joined while a match was on (it gets the game handed over, not a Start).</summary>
             public bool MidMatch;
@@ -471,7 +479,7 @@ namespace UltraPuck.Core.Net
             RebuildSeats(); // (bots added during the last match get their seats; anyone away is dropped)
             MatchId++;
             Seed = seed == 0 ? 1u : seed;
-            foreach (var l in _links.Values) { l.StartAcked = false; l.LayoutAcked = -1; for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = -1; }
+            foreach (var l in _links.Values) { l.StartAcked = false; l.LayoutAcked = -1; l.InputsAt = double.NegativeInfinity; for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = -1; }
             _seatsDirty = false;
             Begin();
             _lobbyVersion++;
@@ -545,7 +553,9 @@ namespace UltraPuck.Core.Net
                 var worst = 0f;
                 foreach (var l in _links.Values)
                 {
-                    if (l.Peer < 0) continue;
+                    // (only PCs sending this match's controls: one that has stopped, or never started, would
+                    // otherwise look further behind every tick and keep the whole game in slow motion)
+                    if (l.Peer < 0 || _now - l.InputsAt > Quiet) continue;
                     var theirs = l.RemoteTick + l.Rtt / 2f * Match.Sim.T.TicksPerSecond;
                     worst = Math.Max(worst, Match.Tick - theirs);
                 }
@@ -615,7 +625,18 @@ namespace UltraPuck.Core.Net
                 if (_now >= _nextSend - 0.25 / SendRate)
                 {
                     _nextSend = Math.Max(_nextSend + 1.0 / SendRate, _now - 1.0 / SendRate);
-                    foreach (var l in _links.Values) if (l.Peer >= 0 && !(IsHost && NeedsHandOver(l))) SendInputs(l);
+                    foreach (var l in _links.Values)
+                    {
+                        if (l.Peer < 0 || (IsHost && NeedsHandOver(l))) continue;
+                        // host: a PC that isn't sending this match's controls (in the lobby, say) gets ours only once
+                        // a second, not 120 times (it can't use them; once it starts sending, it gets them all again)
+                        if (IsHost && _now - l.InputsAt > Quiet && _now - _started > Quiet)
+                        {
+                            if (_now - l.QuietSent < 1.0) continue;
+                            l.QuietSent = _now;
+                        }
+                        SendInputs(l);
+                    }
                 }
                 Checksums();
             }
@@ -1043,6 +1064,7 @@ namespace UltraPuck.Core.Net
             if (r.I32() != _layout) return; // for another seating of the match (player numbers may differ)
             if (IsHost) l.LayoutAcked = _layout;
             l.RemoteTick = r.I32();
+            l.InputsAt = _now;
             var blocks = r.U8();
             for (var b = 0; b < blocks; b++)
             {
@@ -1176,7 +1198,10 @@ namespace UltraPuck.Core.Net
             var names = new List<string>();
             foreach (var p in l.Players) names.Add(p.Key);
             _kickedPeers.Add(peer);
-            Send(l.Conn, new Writer(Msg.Refuse).Str("The host removed you from the game.").ToArray());
+            // (three times: there's no answer to wait for, and if the only copy were lost they'd find out only when
+            // the connection times out)
+            var refuse = new Writer(Msg.Refuse).Str("The host removed you from the game.").ToArray();
+            for (var k = 0; k < 3; k++) Send(l.Conn, refuse);
             Lost(l, "was removed by the host");
             Notice = (names.Count > 0 ? string.Join(" & ", names.ToArray()) : "A player") + (names.Count > 1 ? " were" : " was") + " removed from the game.";
             if (Current == Stage.Playing && Match != null) _seatsDirty = true;

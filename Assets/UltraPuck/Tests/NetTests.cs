@@ -145,6 +145,47 @@ namespace UltraPuck.Tests
         }
 
         /// <summary>
+        /// Someone joins mid-match and stays in the lobby (never sending controls for the match): the host doesn't
+        /// think it's running ahead of them (which put the whole game in slow motion, 75% speed), and doesn't keep
+        /// sending them the match's controls 120 times a second.
+        /// </summary>
+        [Test, Timeout(120000)]
+        public void APcInTheLobbyDoesNotSlowTheMatchDown()
+        {
+            var map = Rink();
+            System.Func<Simulation> make = () => new Simulation(map, null, null);
+            var net = new FakeNetwork(7) { Latency = 0.03, Jitter = 0.01 };
+            var host = NetSession.Host(net.Add(), make, 42u);
+            var client = NetSession.Join(net.Add(), make, 42u);
+            host.SetLocalPlayers(new[] { new KeyValuePair<string, int>("Host", 0) });
+            client.SetLocalPlayers(new[] { new KeyValuePair<string, int>("Guest", 1) });
+            const double dt = 1.0 / 120.0;
+            var now = 0.0;
+            NetSession late = null;
+            System.Action tickNet = () => { now += dt; net.Advance(dt); host.Update(now); client.Update(now); if (late != null) late.Update(now); };
+            for (var k = 0; k < 600 && !(client.Current == NetSession.Stage.Lobby && host.Seats.Count == 2); k++) tickNet();
+            host.StartMatch(777u);
+            for (var k = 0; k < 600 && client.Current != NetSession.Stage.Playing; k++) tickNet();
+            Assert.AreEqual(NetSession.Stage.Playing, client.Current);
+            System.Action play = () => { tickNet(); host.Step(new[] { Person(1, host.Match.LocalInputTick) }); client.Step(new[] { Person(2, client.Match.LocalInputTick) }); };
+            for (var k = 0; k < 2 * 120; k++) play();
+
+            // a third PC joins and sits in the lobby (not ready)
+            late = NetSession.Join(net.Add(), make, 42u);
+            late.SetLocalPlayers(new[] { new KeyValuePair<string, int>("Late", 0) });
+            for (var k = 0; k < 2 * 120; k++) play();
+            Assert.IsNull(late.Match, "still in the lobby");
+            long msgs = host.MessagesSent;
+            var worst = 0f;
+            for (var k = 0; k < 10 * 120; k++) { play(); worst = Mathf.Max(worst, host.Advantage); }
+            // (a few ticks is the PC really playing, over the lag; the one in the lobby made it thousands)
+            Assert.Less(worst, 6f, "the host isn't ahead of a PC that isn't playing");
+            var perSecond = (host.MessagesSent - msgs) / 10.0;
+            TestContext.WriteLine("host ahead at most " + worst.ToString("0.0") + " ticks, " + perSecond.ToString("0") + " messages a second");
+            Assert.Less(perSecond, NetSession.SendRate * 1.4, "controls go to the PC playing, hardly any to the one in the lobby");
+        }
+
+        /// <summary>
 
         /// Six PCs drawing about 600 frames a second over a laggy network: controls still go out at the fixed rate
 

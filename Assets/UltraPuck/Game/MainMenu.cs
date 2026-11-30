@@ -194,7 +194,7 @@ namespace UltraPuck.Game
                     _rows.Add(new Row { Label = "Quit", Press = Application.Quit });
                     break;
                 case Page.Profile:
-                    _rows.Add(new Row { Label = "Edit character", Detail = "Dash trail, goal explosion, replay banner and title", Press = () => Show(Page.Character) });
+                    _rows.Add(new Row { Label = "Edit character", Detail = "Dash trail, goal explosion, banner and title", Press = () => Show(Page.Character) });
                     _rows.Add(new Row { Label = "Replays", Detail = "Watch saved matches, and make clips", Press = () => Show(Page.Replays) });
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Main) });
                     break;
@@ -442,7 +442,7 @@ namespace UltraPuck.Game
             if (Current == Page.Character && _swatches >= 0) { SwatchTick(m); return; }
             if (Current == Page.Character && m.Tab != 0)
             {
-                _charTab = (_charTab + m.Tab + CharTabs.Length) % CharTabs.Length;
+                _charTab = CharTabs[(CharTabSlot(_charTab) + m.Tab + CharTabs.Length) % CharTabs.Length];
                 _focus = 0; _focusY = -1f; _openedAt = Time.unscaledTime;
                 if (_charTab == 1) _nextBoom = Time.unscaledTime + 0.3f;
                 Sound.Move();
@@ -811,7 +811,10 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ Edit character: tabs and colour swatches
 
-        private static readonly string[] CharTabs = { "Dash Trail", "Goal Animation", "Colors", "Goal Banner" };
+        private static readonly string[] CharTabNames = { "Dash Trail", "Goal Animation", "Colors", "Goal Banner" };
+        /// <summary>The tabs shown, in order (Colors, 2, is put aside for now: everyone wears the default colours).</summary>
+        private static readonly int[] CharTabs = { 0, 1, 3 };
+        private static int CharTabSlot(int tab) { var i = System.Array.IndexOf(CharTabs, tab); return i < 0 ? 0 : i; }
         private int _charTab;
         private float _charTabX = -1f;
         // the swatch grid open (-1: none): 0 blue team, 1 red team, 2 accent, 3 banner; and the swatch under the focus
@@ -890,20 +893,24 @@ namespace UltraPuck.Game
         {
             const float h = 40f, gap = 6f;
             var tw = (w - gap * (CharTabs.Length - 1)) / CharTabs.Length;
-            var target = x + _charTab * (tw + gap);
+            var target = x + CharTabSlot(_charTab) * (tw + gap);
             _charTabX = _charTabX < 0f ? target : Mathf.Lerp(_charTabX, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 20f));
             Ui.Box(new Rect(x - 5f, y - 5f, w + 10f, h + 10f), new Color(1f, 1f, 1f, 0.05f), 12f);
             Ui.Box(new Rect(_charTabX, y, tw, h), new Color(1f, 1f, 1f, 0.92f), 9f);
             for (var i = 0; i < CharTabs.Length; i++)
             {
                 var r = new Rect(x + i * (tw + gap), y, tw, h);
-                if (r.Contains(Ui.Mouse) && Ui.TakeClick() && i != _charTab)
+                var tab = CharTabs[i];
+                if (r.Contains(Ui.Mouse) && Ui.TakeClick() && tab != _charTab)
                 {
-                    Sound.Move(); _charTab = i; _focus = 0; _focusY = -1f; _swatches = -1; _openedAt = Time.unscaledTime;
-                    if (i == 1) _nextBoom = Time.unscaledTime + 0.3f;
+                    Sound.Move(); _charTab = tab; _focus = 0; _focusY = -1f; _swatches = -1; _openedAt = Time.unscaledTime;
+                    if (tab == 1) _nextBoom = Time.unscaledTime + 0.3f;
                 }
-                var on = i == _charTab;
-                Ui.Label(r, CharTabs[i], Ui.Font(16, on, TextAnchor.MiddleCenter), on ? new Color(0.08f, 0.08f, 0.09f) : Ui.TextDim, !on);
+                var on = tab == _charTab;
+                // (the name made smaller if it doesn't fit the tab: bold, the highlighted one is wider)
+                var size = 16;
+                while (size > 11 && Ui.Font(size, on, TextAnchor.MiddleCenter).CalcSize(new GUIContent(CharTabNames[tab])).x > tw - 14f) size--;
+                Ui.Label(r, CharTabNames[tab], Ui.Font(size, on, TextAnchor.MiddleCenter), on ? new Color(0.08f, 0.08f, 0.09f) : Ui.TextDim, !on);
             }
         }
 

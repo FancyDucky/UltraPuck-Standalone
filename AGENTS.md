@@ -89,6 +89,20 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 29 Nov 2026): **Online slow motion fixed (no protocol change).** In a real 6-player match the game
+  ran at 75% speed for minutes: `NetSession.Advantage` (the catch-up brake in `GameRunner`, up to 25% slower when
+  "ahead" > 1.5) counted a connected PC that wasn't sending the match's controls (in the lobby after joining
+  mid-match), whose `RemoteTick` never moved, so "ahead" grew by the tick (net log: "ahead 25658 ticks", rising
+  900 per 10 s). Now `Link.InputsAt` (set in `ReadInputs`, cleared at `StartMatch`) says when a PC's controls for
+  this match last arrived, and only PCs heard from within `Quiet` (1 s) count. The host also sends its controls to
+  such a quiet PC only once a second (it was 120 a second with full repairs, ~110 KB/s). Test
+  `APcInTheLobbyDoesNotSlowTheMatchDown`. Not tried between real PCs yet.
+  Also: `Kick` sends its Refuse three times (one lost copy left the kicked PC in until the 8 s timeout; the
+  kick test's fake network started losing it once the message count changed). Counter's card text is now
+  "Press {utility} to use." (its note dropped). Edit character: the Colors tab is hidden (`MainMenu.CharTabs` lists
+  the tabs shown, 0 1 3; tab 2's code stays), and `Cosmetics.ClearColoursOnce` (from `GameRunner.Awake`, not in
+  screenshot runs) deletes `look_blue` / `look_red` / `look_accent` once (flag `look_colours_cleared`), so
+  everyone's back on the team colours; the banner colour swatch stays. Tab names shrink to fit the highlight.
 - unreleased (Claude, 29 Nov 2026): **New rink every goal; protocol 124.** Match setting "New rink every goal"
   (`Settings.RinkEveryGoal`, off; bit 4 of the rules byte after Knock-away, freed by the auto-aim's removal;
   `Tuning.RinkEveryGoal`, `RulesView.RinkEveryGoal`; rows in Settings > Match, the in-match Match page, the online lobby

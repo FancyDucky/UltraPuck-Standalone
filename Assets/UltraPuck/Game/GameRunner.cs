@@ -82,6 +82,7 @@ namespace UltraPuck.Game
         private void Awake()
         {
             Settings.ApplyGraphics();
+            if (ShotDir == null) Cosmetics.ClearColoursOnce(); // (screenshot runs never change the settings)
             Sound.Create(gameObject, ShotDir != null ? ShotVolume : -1f); // taking screenshots: silent unless asked
             Sound.Music(false);
             _hud = gameObject.AddComponent<Hud>();

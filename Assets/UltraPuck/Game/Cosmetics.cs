@@ -78,6 +78,18 @@ namespace UltraPuck.Game
         /// <summary>Screenshot runs: colours to wear instead of the saved ones (-1: the saved ones). Never saved.</summary>
         public static int ShotColours = -1;
 
+        /// <summary>
+        /// The Colors tab is put aside for now: colours picked before are cleared once (so everyone's back on the
+        /// defaults), and from then on everyone wears the team colours. Call at startup.
+        /// </summary>
+        public static void ClearColoursOnce()
+        {
+            if (PlayerPrefs.GetInt("look_colours_cleared", 0) != 0) return;
+            PlayerPrefs.DeleteKey("look_blue"); PlayerPrefs.DeleteKey("look_red"); PlayerPrefs.DeleteKey("look_accent");
+            PlayerPrefs.SetInt("look_colours_cleared", 1);
+            PlayerPrefs.Save();
+        }
+
         public static int MyBlue { get { return ShotColours >= 0 ? BlueOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_blue", 0), 0, TeamSwatches - 1); } set { PlayerPrefs.SetInt("look_blue", Mathf.Clamp(value, 0, TeamSwatches - 1)); } }
         public static int MyRed { get { return ShotColours >= 0 ? RedOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_red", 0), 0, TeamSwatches - 1); } set { PlayerPrefs.SetInt("look_red", Mathf.Clamp(value, 0, TeamSwatches - 1)); } }
         public static int MyAccent { get { return ShotColours >= 0 ? AccentOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_accent", 0), 0, AccentSwatches - 1); } set { PlayerPrefs.SetInt("look_accent", Mathf.Clamp(value, 0, AccentSwatches - 1)); } }
