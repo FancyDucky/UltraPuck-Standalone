@@ -89,6 +89,17 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 1 Dec 2026): **Loading screen at launch; ULTRAPUCK_PERF frame timing (no protocol change).**
+  A normal start now opens on `MainMenu.Page.Loading` ("Loading" and a bar filling with one red-to-blue gradient across its length, `MainMenu.BarColour`, the version bottom right):
+  `GameRunner.Boot()` loads every card picture (`CardScreen.Art`) and rink picture (`MapPreview`), ~30 ms of work a
+  frame so the bar moves, stays up at least 0.6 s, then shows the title, which the loading screen fades into (0.4 s).
+  ~1.4 s on the owner's PC (45 pictures). Note: this code went into the v0.1.98 commit by accident (another session
+  released while it was being written), but not into the 0.1.98 builds (built before it). New `Game/PerfLog.cs`:
+  `ULTRAPUCK_PERF=<seconds>` (with `ULTRAPUCK_DEMO=8` for a bot match, or `ULTRAPUCK_CARDTEST=1`) turns V-Sync and
+  the cap off for the run and logs fps, frame / Update / draw+OnGUI times (avg and 99%), managed KB allocated a
+  frame and GC count every 5 s, then quits. Owner's PC (RTX 3080, Ryzen 3700X, 1440p): 8-bot match ~550 fps
+  (1.8 ms a frame: 0.8 Update, 1.0 draw+GUI), card pick ~400 fps; ~20 KB allocated a frame, ~6 GCs a second.
+  Screenshot scene "loading".
 - unreleased (Claude, 1 Dec 2026): **Online lag no longer freezes everyone (protocol 131).** The host's
   `NetSession.CheckLag`: a person whose controls are more than `LagStart` (36 ticks, 0.3 s) behind gets a lag span
   (`Rollback.SetAway(p, known + 1, MaxValue, coast: true)`): nobody steers them (default input, they coast; not the

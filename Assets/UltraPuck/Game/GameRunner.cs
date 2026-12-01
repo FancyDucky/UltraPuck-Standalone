@@ -96,6 +96,7 @@ namespace UltraPuck.Game
             _maker.Runner = this;
             gameObject.AddComponent<Updater>();
             gameObject.AddComponent<Toasts>();
+            PerfLog.Attach(gameObject); // (ULTRAPUCK_PERF: frame times in the log)
             _music = gameObject.AddComponent<MusicPlayer>();
             _mainMenu.Runner = this;
             _mainMenu.Local = _local;

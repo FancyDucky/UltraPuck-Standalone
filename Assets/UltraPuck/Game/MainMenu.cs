@@ -81,6 +81,10 @@ namespace UltraPuck.Game
         /// <summary>The loading screen at launch: how much is loaded (0..1).</summary>
         public float LoadProgress;
         private float _loadedAt = -100f, _barShown;
+        private static Texture2D _barGradient;
+
+        /// <summary>The loading bar's colour <paramref name="x"/> of the way along it (0 red, 1 blue).</summary>
+        private static Color BarColour(float x) { return Color.Lerp(Palette.Colours[0], Palette.Colours[1], Mathf.SmoothStep(0f, 1f, x)); }
         /// <summary>Seconds the loading screen takes to fade into the title screen.</summary>
         private const float LoadFade = 0.4f;
 
@@ -103,12 +107,27 @@ namespace UltraPuck.Game
             var fill = Mathf.Clamp01(_barShown) * bw;
             if (fill > 1f)
             {
-                // red into blue, like the beams on the title screen
-                var red = Palette.Colours[0]; red.a = alpha;
-                var blue = Palette.Colours[1]; blue.a = alpha;
-                var half = Mathf.Min(fill, bw / 2f);
-                Ui.Box(new Rect(bar.x, bar.y, half, bh), red, bh / 2f);
-                if (fill > bw / 2f) Ui.Box(new Rect(bar.x + bw / 2f, bar.y, fill - bw / 2f, bh), blue, bh / 2f);
+                // red fading into blue along the whole bar (the title screen's beams): the filled part shows the bar's
+                // gradient up to where it has got, with a round end there
+                if (_barGradient == null)
+                {
+                    const int n = 256;
+                    _barGradient = new Texture2D(n, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.DontSave };
+                    var px = new Color[n];
+                    for (var i = 0; i < n; i++) px[i] = BarColour(i / (n - 1f));
+                    _barGradient.SetPixels(px);
+                    _barGradient.Apply();
+                }
+                var cap = Mathf.Min(fill, bh);
+                var body = fill - cap / 2f;
+                if (body > 0.5f)
+                {
+                    GUI.BeginGroup(new Rect(bar.x, bar.y, body, bh));
+                    GUI.DrawTexture(new Rect(0f, 0f, bw, bh), _barGradient, ScaleMode.StretchToFill, true, 0f, new Color(1f, 1f, 1f, alpha), 0f, bh / 2f);
+                    GUI.EndGroup();
+                }
+                var end = BarColour(Mathf.Clamp01((fill - cap / 2f) / bw)); end.a = alpha;
+                Ui.Disc(new Rect(bar.x + fill - cap, bar.y + (bh - cap) / 2f, cap, cap), end);
             }
             Ui.Label(new Rect(w - 220f, h - 36f, 200f, 24f), "v" + Updater.Current, Ui.Font(14, false, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.35f * alpha));
         }
