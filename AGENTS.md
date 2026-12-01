@@ -89,7 +89,7 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
-- unreleased (Claude, 1 Dec 2026): **Loading screen at launch; ULTRAPUCK_PERF frame timing (no protocol change).**
+- 0.1.99 (Claude, 1 Dec 2026): **Loading screen at launch; ULTRAPUCK_PERF frame timing (no protocol change).**
   A normal start now opens on `MainMenu.Page.Loading` ("Loading" and a bar filling with one red-to-blue gradient across its length, `MainMenu.BarColour`, the version bottom right):
   `GameRunner.Boot()` loads every card picture (`CardScreen.Art`) and rink picture (`MapPreview`), ~30 ms of work a
   frame so the bar moves, stays up at least 0.6 s, then shows the title, which the loading screen fades into (0.4 s).
