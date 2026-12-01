@@ -410,6 +410,8 @@ namespace UltraPuck.Game
             size.Step = d => Settings.CrosshairSize = Settings.CrosshairSize + d * 10;
             _rows.Add(size);
             _rows.Add(Choice("Crosshair colour", Settings.ReticleColourNames, () => Settings.ReticleColour, v => Settings.ReticleColour = v));
+            _rows.Add(Choice("Keep mouse in window", Settings.KeepMouseNames, () => Settings.KeepMouseIn, v => Settings.KeepMouseIn = v,
+                "Stops the mouse leaving the game's window, so a click can't land on another monitor. Alt + Tab still gets you out."));
             foreach (Controls.Act a in Enum.GetValues(typeof(Controls.Act)))
             {
                 var act = a;

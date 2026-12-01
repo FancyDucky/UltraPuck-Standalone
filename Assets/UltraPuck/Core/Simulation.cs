@@ -690,16 +690,23 @@ namespace UltraPuck.Core
                 p.ChaosTook = with;
                 p.ChaosTakes++;
             }
-            // Purification: every chaos card gone, and the pick goes on from the rest of the same hand (not kept, not a pick)
-            if (took >= 0 && Cards.IsPurify(took))
+            // a chaos card is free: it's theirs (Purification: every chaos card gone, its own too), and the pick goes on
+            // from the rest of the same hand
+            if (took >= 0 && Cards.IsChaosIndex(took))
             {
-                Purify(s);
+                if (Cards.IsPurify(took)) Purify(s);
+                else
+                {
+                    GiveCard(s, p, took);
+                    if (Cards.IsNewMap(took)) NewMap(s);
+                }
                 var rest = new System.Collections.Generic.List<int>(oldOffer);
                 rest.Remove(took);
                 p.Picked = -1;
                 p.Hover = 0;
                 p.PickHeld = true;
                 if (rest.Count > 0) { p.Offer = rest.ToArray(); return true; }
+                if (kind == 0) p.PickRounds++;
                 p.Offer = new int[0];
                 p.PickKind = 0;
                 return false;
@@ -1968,6 +1975,7 @@ namespace UltraPuck.Core
             p.PortalCooldown = Fix.Max(Fix.Zero, p.PortalCooldown - dt);
             SlotTimers(s, p, dt);
             RageTimers(s, p, dt);
+            RageFlight(p, dt);
             p.SlowTime = Fix.Max(Fix.Zero, p.SlowTime - dt);
             p.FastTime = Fix.Max(Fix.Zero, p.FastTime - dt);
             p.TossTime = Fix.Max(Fix.Zero, p.TossTime - dt);
@@ -2014,7 +2022,7 @@ namespace UltraPuck.Core
             // after a dash, lighter drag for a bit so you keep more speed when you chain them
             var drag = p.SmashFlight > Fix.Zero && p.HitLag <= Fix.Zero ? T.SmashDrag // Smash: flying from a check (brake only techs, at the boards)
                 : braking ? T.BrakeDrag : p.TossTime > Fix.Zero ? T.MateTossDrag : p.Shoved > Fix.Zero ? T.TossDrag
-                : (p.DashCoast > Fix.Zero ? (p.RageTime > Fix.Zero ? T.DashCoastDrag * T.RageDashDrag : T.DashCoastDrag) : T.Drag);
+                : (p.DashCoast > Fix.Zero ? T.DashCoastDrag : T.Drag);
             p.Vel -= p.Vel * Fix.Min(Fix.One, drag * dt);
 
             var maxDashes = MaxDashes(p);
@@ -2070,8 +2078,6 @@ namespace UltraPuck.Core
                     p.DashCharge -= Fix.One;
                     p.DashTime = T.DashHitTime;
                     p.DashCoast = T.DashCoast;
-                    // RAGE: a long lunge (it still hits all the way)
-                    if (p.RageTime > Fix.Zero) { p.DashTime *= T.RageDashLonger; p.DashCoast *= T.RageDashLonger; }
                 }
                 return;
             }
@@ -2566,7 +2572,7 @@ namespace UltraPuck.Core
                     var d2 = (s.PuckPos - p.Pos).SqrLength;
                     // already holding a Swap rock or a teammate: can't pick the puck up until they shoot/drop it
                     if (RockCarriedBy(s, i) >= 0 || MateHeldBy(s, i) >= 0) continue;
-                    if (p.RageTime > Fix.Zero) continue; // RAGE: no hands for the puck
+                    if (p.RageTime > Fix.Zero || p.RageFlung > Fix.Zero) continue; // RAGE: no hands for the puck (raging, or knocked flying)
                     if (p.NoPickup > Fix.Zero) continue;
                     // (the Wedge-only rule: touching the body isn't enough, the puck has to reach the wedge)
                     if (T.WedgeOnly ? !OnWedge(p, s.PuckPos) : d2 >= r * r && !(T.WedgePickup && OnWedge(p, s.PuckPos))) continue;
@@ -2638,6 +2644,7 @@ namespace UltraPuck.Core
             var n0 = 0;
             for (var i = 0; i < s.Players.Length; i++)
             {
+                if (s.Players[i].RageFlung > Fix.Zero) continue; // RAGE: knocked flying, the puck goes straight through them
                 var r = RadiusOf(s.Players[i]) + T.PuckRadius;
                 var dd = (s.PuckPos - s.Players[i].Pos).SqrLength;
                 if (dd >= r * r) continue;
@@ -2858,7 +2865,7 @@ namespace UltraPuck.Core
             for (var j = 0; j < s.Players.Length; j++)
             {
                 var q = s.Players[j];
-                if (j == s.Carrier || q.Team == c.Team || q.NoPickup > Fix.Zero || q.Stun > Fix.Zero || MateHeldBy(s, j) >= 0 || q.HeldBy >= 0 || q.RageTime > Fix.Zero) continue;
+                if (j == s.Carrier || q.Team == c.Team || q.NoPickup > Fix.Zero || q.Stun > Fix.Zero || MateHeldBy(s, j) >= 0 || q.HeldBy >= 0 || q.RageTime > Fix.Zero || q.RageFlung > Fix.Zero) continue;
                 if (!OnWedge(q, s.PuckPos, T.PuckRadius + T.StealReach)) continue;
                 var mid = q.Pos + q.Facing * (RadiusOf(q) * (T.WedgeTip + T.WedgeBack) / Fix.FromInt(2));
                 var d2 = (s.PuckPos - mid).SqrLength;
@@ -3189,7 +3196,30 @@ namespace UltraPuck.Core
                     if (d.SqrLength >= minD * minD) continue;
                     var dist = d.Length;
                     var n = dist.Raw > 0 ? d / dist : FixVec2.Right;
-                    Fix wa = WeightOf(a), wb = WeightOf(b), sum = wa + wb;
+                    Fix wa = WeightOf(a), wb = WeightOf(b);
+                    // RAGE: against the other team a raging player hardly gives (as if Tuning.RageTaken times as heavy)
+                    if (a.RageTime > Fix.Zero && b.Team != a.Team) wa /= T.RageTaken;
+                    if (b.RageTime > Fix.Zero && a.Team != b.Team) wb /= T.RageTaken;
+                    var sum = wa + wb;
+
+                    // RAGE: someone flying from a raging check bounces off the raging player's team, and a raging player
+                    // off their own teammates; the one bounced off doesn't move at all
+                    bool aSolid = Solid(a, b), bSolid = Solid(b, a);
+                    if (aSolid != bSolid)
+                    {
+                        var mover = aSolid ? b : a;
+                        var wall = aSolid ? a : b;
+                        var away = aSolid ? n : -n; // from the solid one to the one bouncing
+                        mover.Pos += away * (minD - dist);
+                        var into = FixVec2.Dot(mover.Vel - wall.Vel, away);
+                        if (into < Fix.Zero)
+                        {
+                            mover.Vel -= away * ((Fix.One + T.WallBounce) * into);
+                            if (-into >= T.BumpHitSpeed) Hit(mover, -away, Fix.Min(Fix.Clamp01(-into / T.BumpHitMax), Fix.Ratio(7, 10)));
+                        }
+                        mover.DashTime = Fix.Zero;
+                        continue;
+                    }
 
                     // a check into someone knocks them back, dazes them and knocks the puck loose
                     var closing = FixVec2.Dot(a.Vel - b.Vel, n);
@@ -3224,6 +3254,16 @@ namespace UltraPuck.Core
                         b.Vel += n * (impulse / wb);
                     }
                 }
+        }
+
+        /// <summary>
+        /// RAGE: does <paramref name="p"/> stand like a wall when <paramref name="q"/> runs into them? Yes for the raging
+        /// player's team against someone they knocked flying, and for a raging player's teammates against them.
+        /// </summary>
+        private static bool Solid(PlayerState p, PlayerState q)
+        {
+            if (q.RageFlung > Fix.Zero && q.RageFlungTeam >= 0 && p.Team == q.RageFlungTeam && p.RageFlung <= Fix.Zero) return true;
+            return q.RageTime > Fix.Zero && p.Team == q.Team && p.RageTime <= Fix.Zero;
         }
 
         /// <summary>Is <paramref name="q"/> countering something from player <paramref name="by"/> (the other team's)?</summary>
@@ -3262,6 +3302,8 @@ namespace UltraPuck.Core
                 Countered(b);
                 return;
             }
+            // RAGE: a raging player never knocks a teammate about (see Bumps: they just bounce off)
+            if (a.RageTime > Fix.Zero && a.Team == b.Team) return;
             // how hard it was: the checker's speed into the other player, times how much heavier the checker is
             // (weight, Knockback Given and Taken). An even check is a solid hit; a much heavier checker's is a big one.
             var hard = Fix.Clamp(FixVec2.Dot(a.Vel - b.Vel, n) / (T.DashSpeed * Fix.Ratio(3, 2)), Fix.Ratio(2, 5), Fix.One);
@@ -3282,7 +3324,10 @@ namespace UltraPuck.Core
                 b.HitLag = Fix.Max(b.HitLag, longer);
                 b.SmashFlight = Fix.Max(b.SmashFlight, SmashFlightFor(b) + b.HitLag);
             }
-            b.Vel += n * (T.DashKnockback * heavier * (smash ? SmashKnock(b) : Fix.One));
+            // RAGE: harder still, and they fly: no touching the puck, and the raging player's team are walls to them
+            var raged = a.RageTime > Fix.Zero && a.Team != b.Team;
+            b.Vel += n * (T.DashKnockback * heavier * (smash ? SmashKnock(b) : Fix.One) * (raged ? T.RageHitHarder : Fix.One));
+            if (raged) { b.RageFlung = T.RageFlungTime + b.HitLag; b.RageFlungTeam = a.Team; }
             // what the screen shows: an even check at full speed is 0.6; lightning needs a clearly heavier checker
             var power = Fix.Clamp(force * Fix.Ratio(3, 5), Fix.Ratio(2, 5), Fix.One);
             // Smash: the more damage they have, the heavier the hit looks and sounds (sparks, then lightning and the big
@@ -3311,7 +3356,7 @@ namespace UltraPuck.Core
                 KnockLoose(s, to, n, from, true);
             }
             if (a.Team != b.Team) Enrage(s, to, from); // (after the puck has been knocked away: a rage starting drops it)
-            if (a.RageTime > Fix.Zero && a.Team != b.Team) Launch(s, to, n, T.DashKnockback * heavier * hard);
+            if (a.RageTime > Fix.Zero && a.Team != b.Team) Launch(s, to, n);
         }
 
         // ------------------------------------------------------------------ Friendly Fire: carrying teammates
@@ -3526,6 +3571,9 @@ namespace UltraPuck.Core
         /// <summary>RAGE: how heavy a player counts as (weight times Knockback Given, as Heavyweight's "Weight +80%").</summary>
         public static Fix Heft(PlayerState p) { return WeightOf(p) * Fix.Clamp(p.Stats.KnockbackGiven, Fix.Ratio(1, 20), Fix.FromInt(10)); }
 
+        /// <summary>RAGE: how full the meter has to get this time (the rolled need, made easier by Tuning.RageEase).</summary>
+        public Fix RageFull(PlayerState p) { return Fix.FromInt(p.RageNeed) * T.RageEase; }
+
         private void Enrage(GameState s, int i, int by)
         {
             if (i < 0 || i >= s.Players.Length) return;
@@ -3534,28 +3582,27 @@ namespace UltraPuck.Core
             if (p.RageNeed <= 0) p.RageNeed = T.RageNeedMin + (int)(s.NextRandom() % (uint)System.Math.Max(1, T.RageNeedMax - T.RageNeedMin + 1));
             var fill = by >= 0 && by < s.Players.Length ? Heft(s.Players[by]) / Heft(p) : Fix.One;
             p.RageFill += Fix.Clamp(fill, T.RageFillMin, T.RageFillMax);
-            if (p.RageFill < Fix.FromInt(p.RageNeed)) return;
+            if (p.RageFill < RageFull(p)) return;
             p.RageFill = Fix.Zero;
             p.RageNeed = 0;
             p.RageTime = T.RageTime;
             if (s.Carrier == i) KnockLoose(s, i, p.Facing, -1); // no hands for the puck while raging
             if (Cards == null) return;
             Cards.RageSize = T.RageSize; Cards.RageWeight = T.RageWeight; Cards.RageSpeed = T.RageSpeed;
-            Cards.RageKnock = T.RageKnock;
+            Cards.RageKnock = T.RageKnock; Cards.RageTaken = T.RageTaken;
             Cards.Recompute(s);
         }
 
         /// <summary>
-        /// A raging check that knocked player <paramref name="i"/> at <paramref name="push"/> the way
-        /// <paramref name="n"/>: hard enough (a heavy player may hold on), 1 time in Tuning.KnockOutChance, they fly
-        /// out of the rink, leaving it where that line crosses the boards.
+        /// A raging check that knocked player <paramref name="i"/> the way <paramref name="n"/>: with a Featherweight card
+        /// they're knocked out, every time (no roll, however hard or heavy), flying out of the rink where that line
+        /// crosses the boards. Everyone else just bounces round the rink.
         /// </summary>
-        private void Launch(GameState s, int i, FixVec2 n, Fix push)
+        private void Launch(GameState s, int i, FixVec2 n)
         {
             var p = s.Players[i];
-            if (p.OutTime > Fix.Zero || n.SqrLength.Raw <= 0 || push < T.KnockOutSpeed) return;
+            if (p.OutTime > Fix.Zero || n.SqrLength.Raw <= 0) return;
             if (!Featherweight(p)) return; // only the light ones fly out; everyone else bounces round the rink
-            if (s.NextRandom() % (uint)System.Math.Max(1, T.KnockOutChance) != 0) return;
             n = n.Normalized;
             // where the flight leaves the rink: the first point outside it along the line
             var at = p.Pos;
@@ -3689,6 +3736,17 @@ namespace UltraPuck.Core
             p.Respawns++;
             p.DashCharge = MaxDashes(p);
             p.NoPickup = Fix.Zero;
+        }
+
+        /// <summary>RAGE: a flight from a raging check ends after Tuning.RageFlungTime, or once they've slowed to skating speed.</summary>
+        private void RageFlight(PlayerState p, Fix dt)
+        {
+            if (p.RageFlung <= Fix.Zero) return;
+            p.RageFlung -= dt;
+            if (p.HitLag <= Fix.Zero && p.Vel.SqrLength < T.TossEndSpeed * T.TossEndSpeed) p.RageFlung = Fix.Zero;
+            if (p.RageFlung > Fix.Zero) return;
+            p.RageFlung = Fix.Zero;
+            p.RageFlungTeam = -1;
         }
 
         /// <summary>RAGE: the rage running out (then the cooldown starts), and the cooldown running out.</summary>
@@ -4286,7 +4344,7 @@ namespace UltraPuck.Core
                     var p = s.Players[i];
                     var r = RadiusOf(p) + RockR(rk);
                     var d2 = (rk.Pos - p.Pos).SqrLength;
-                    if (p.NoPickup > Fix.Zero) continue;
+                    if (p.NoPickup > Fix.Zero || p.RageFlung > Fix.Zero) continue;
                     // (an extra puck under the Wedge-only rule: the wedge only, like the puck)
                     if (T.WedgeOnly && rk.Puck ? !OnWedgeRock(p, rk.Pos, RockR(rk)) : d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, RockR(rk)))) continue;
                     if (best < 0 || d2 < bestD) { best = i; bestD = d2; ties = 1; }

@@ -504,8 +504,9 @@ namespace UltraPuck.Tests
         }
 
         /// <summary>
-        /// RAGE: each even check taken fills the meter by one; at a random 3-5 you rage for 7 s (2.5x size and weight,
-        /// +25% speed, 10x knockback given), then 20 s of cooldown when checks don't count.
+        /// RAGE: each even check taken fills the meter by one; at three quarters of a random 3-5 you rage for 7 s (2.5x
+        /// size and weight, 2x speed, 10x knockback given, next to no knockback taken), then 20 s of cooldown when checks
+        /// don't count.
         /// </summary>
         [Test]
         public void RageBuildsUpFromChecksAndWearsOff()
@@ -516,23 +517,26 @@ namespace UltraPuck.Tests
             var size = s.Players[0].Stats.Size;
             CheckInto(s);
             var need = s.Players[0].RageNeed;
-            Assert.That(need, Is.InRange(3, 5), "needs 3-5 checks");
-            for (var k = 1; k < need; k++)
+            Assert.That(need, Is.InRange(3, 5), "a need of 3-5");
+            var checks = (int)System.Math.Ceiling(need * 0.75 - 1e-9); // (25% easier: 3 or 4 checks)
+            Assert.AreEqual(need * 0.75, _sim.RageFull(s.Players[0]).ToDouble(), 1e-6);
+            for (var k = 1; k < checks; k++)
             {
                 if (k > 1) CheckInto(s);
                 Assert.AreEqual(k, s.Players[0].RageFill.ToDouble(), 1e-6, "check " + k + " counted as one (even weights)");
                 Assert.AreEqual(Fix.Zero, s.Players[0].RageTime);
             }
             CheckInto(s);
-            Assert.Greater(s.Players[0].RageTime.ToDouble(), 6.0, "raging after check " + need);
+            Assert.Greater(s.Players[0].RageTime.ToDouble(), 6.0, "raging after check " + checks);
             Assert.AreEqual(Fix.Zero, s.Players[0].RageFill);
             Assert.AreEqual(0, s.Players[0].RageNeed, "a new need is rolled next time");
             var st = s.Players[0].Stats;
             Assert.AreEqual(size.ToDouble() * 2.5, st.Size.ToDouble(), 1e-3, "2.5x bigger");
             Assert.AreEqual(2.5, st.Weight.ToDouble(), 1e-3, "2.5x heavier");
-            Assert.AreEqual(1.25, st.MoveSpeed.ToDouble(), 1e-3, "25% faster");
+            Assert.AreEqual(2.0, st.MoveSpeed.ToDouble(), 1e-3, "twice as fast");
             Assert.AreEqual(1.0, st.ShotPower.ToDouble(), 1e-3, "no extra shot power (no puck while raging)");
             Assert.AreEqual(10.0, st.KnockbackGiven.ToDouble(), 1e-3, "10x knockback");
+            Assert.AreEqual(0.05, st.KnockbackTaken.ToDouble(), 1e-3, "next to no knockback taken");
             Run(s, 120 * 7, default(PlayerInput), default(PlayerInput));
             Assert.AreEqual(Fix.Zero, s.Players[0].RageTime, "over after 7 s");
             Assert.AreEqual(size, s.Players[0].Stats.Size, "back to size");
@@ -737,9 +741,9 @@ namespace UltraPuck.Tests
             return s.Players[0].Pos.X.ToDouble() - from;
         }
 
-        /// <summary>RAGE: a raging dash goes about 3 times as far; no picking up the puck; straight through Stone Walls.</summary>
+        /// <summary>RAGE: a raging dash goes as far as anyone's; no picking up the puck; straight through Stone Walls.</summary>
         [Test]
-        public void RagingDashesFarSmashesWallsAndCantTakeThePuck()
+        public void RagingDashesSmashWallsAndCantTakeThePuck()
         {
             var s = Game(0, 1);
             Give(s, 0, "ultrapuck.rage");
@@ -750,7 +754,7 @@ namespace UltraPuck.Tests
             s.Players[0].RageTime = Fix.FromInt(30); // (long enough for the measuring)
             var raging = DashDistance(s);
             TestContext.WriteLine("dash: " + plain + " plain, " + raging + " raging");
-            Assert.AreEqual(3.0, raging / plain, 0.35, "about 3x as far");
+            Assert.AreEqual(1.0, raging / plain, 0.3, "the usual dash");
             // the puck right in front: not taken
             s.Players[0].Pos = At(0, 0); s.Players[0].Vel = FixVec2.Zero;
             s.PuckPos = At(0.5, 0); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
@@ -764,10 +768,148 @@ namespace UltraPuck.Tests
             Assert.AreEqual(0, s.Stones.Length, "smashed");
         }
 
+        /// <summary>A raging player 0 (team 0), next to no knockback taken, set to rage for a minute.</summary>
+        private GameState Raging(params int[] teams)
+        {
+            var s = Game(teams);
+            Give(s, 0, "ultrapuck.rage");
+            Play(s);
+            s.Players[0].RageTime = Fix.FromInt(7);
+            _lib.Recompute(s);
+            s.Players[0].RageTime = Fix.FromInt(60);
+            s.Carrier = -1; s.PuckPos = At(0, -12); s.PuckVel = FixVec2.Zero;
+            return s;
+        }
+
+        /// <summary>Player 0 dashes right from <paramref name="x"/> (y 0), for <paramref name="ticks"/> ticks in all.</summary>
+        private void DashRight(GameState s, double x, int ticks)
+        {
+            s.Players[0].Pos = At(x, 0); s.Players[0].Vel = FixVec2.Zero; s.Players[0].Facing = FixVec2.Right;
+            s.Players[0].DashCharge = Fix.One; s.Players[0].DashTime = Fix.Zero; s.Players[0].HitLag = Fix.Zero;
+            var first = new PlayerInput[s.Players.Length];
+            first[0] = Press(PlayerInput.ShootCheck);
+            _sim.Step(s, first);
+            for (var t = 1; t < ticks; t++) _sim.Step(s, new PlayerInput[s.Players.Length]);
+        }
+
+        /// <summary>RAGE: checks into a raging player hardly move them.</summary>
+        [Test]
+        public void RagingPlayersTakeNextToNoKnockback()
+        {
+            var plain = Game(0, 1);
+            Play(plain);
+            CheckInto(plain);
+            var s = Raging(0, 1);
+            var r0 = _sim.RadiusOf(s.Players[0]).ToDouble();
+            s.Players[0].Pos = At(0, 0); s.Players[0].Vel = FixVec2.Zero;
+            s.Players[1].Pos = At(-r0 - 1.2, 0); s.Players[1].Vel = FixVec2.Zero; s.Players[1].Facing = FixVec2.Right;
+            s.Players[1].DashCharge = Fix.One; s.Players[1].DashTime = Fix.Zero;
+            _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.ShootCheck) });
+            Run(s, 50, default(PlayerInput), default(PlayerInput));
+            TestContext.WriteLine("moved " + plain.Players[0].Pos.X.ToDouble() + " plain, " + s.Players[0].Pos.X.ToDouble() + " raging");
+            Assert.Greater(plain.Players[0].Pos.X.ToDouble(), 2.0, "a plain check moves you");
+            Assert.Less(s.Players[0].Pos.X.ToDouble(), plain.Players[0].Pos.X.ToDouble() * 0.1, "raging: next to nothing");
+        }
+
         /// <summary>
-        /// A hard raging check launches a Featherweight out of the rink 1 time in 5 (here forced: always / never); they're
-        /// back at their spawn 5 s later. Anyone else just bounces round the rink. A heavy player isn't knocked hard enough to go; a plain check never does; and a check
-        /// that doesn't launch doesn't put anyone through the boards either.
+        /// RAGE: someone checked by a raging player flies (harder than the old raging check) without touching the puck,
+        /// bounces off the raging player's teammate, and that teammate doesn't move.
+        /// </summary>
+        [Test]
+        public void RagingChecksSendPeopleFlyingPastThePuckAndOffTeammates()
+        {
+            var s = Raging(0, 1, 0);
+            var r0 = _sim.RadiusOf(s.Players[0]).ToDouble();
+            s.Players[1].Pos = At(-10, 0); s.Players[1].Vel = FixVec2.Zero;
+            s.Players[2].Pos = At(14, 0); s.Players[2].Vel = FixVec2.Zero; // the raging player's teammate, in the way
+            s.PuckPos = At(5, 0.3); s.PuckVel = FixVec2.Zero; // in the way too
+            var mate = s.Players[2].Pos;
+            DashRight(s, -10 - r0 - 1.2, 1);
+            var flew = false;
+            var back = false;
+            var carried = false;
+            for (var t = 0; t < 240; t++)
+            {
+                _sim.Step(s, new PlayerInput[3]);
+                flew |= s.Players[1].RageFlung > Fix.Zero;
+                back |= s.Players[1].RageFlung > Fix.Zero && s.Players[1].Vel.X < Fix.Zero;
+                carried |= s.Carrier == 1 && s.Players[1].RageFlung > Fix.Zero;
+                Assert.AreEqual(mate, s.Players[2].Pos, "the teammate stands firm (tick " + t + ")");
+            }
+            Assert.IsTrue(flew, "knocked flying");
+            Assert.IsTrue(back, "bounced back off the teammate");
+            Assert.IsFalse(carried, "no taking the puck while flying");
+            Assert.AreEqual(Fix.Zero, s.Players[1].RageFlung, "landed");
+            Assert.AreEqual(-1, s.Players[1].RageFlungTeam);
+        }
+
+        /// <summary>RAGE: someone knocked flying goes straight through the loose puck (it doesn't move).</summary>
+        [Test]
+        public void SomeoneKnockedFlyingDoesntHitThePuck()
+        {
+            var s = Raging(0, 1);
+            var r0 = _sim.RadiusOf(s.Players[0]).ToDouble();
+            s.Players[1].Pos = At(-14, 0); s.Players[1].Vel = FixVec2.Zero;
+            s.PuckPos = At(0, 0); s.PuckVel = FixVec2.Zero;
+            DashRight(s, -14 - r0 - 1.2, 1);
+            var passed = false;
+            var flying = false;
+            for (var t = 0; t < 120 && !passed; t++)
+            {
+                _sim.Step(s, new PlayerInput[2]);
+                flying |= s.Players[1].RageFlung > Fix.Zero;
+                if (flying) Assert.Greater(s.Players[1].RageFlung.Raw, 0, "still flying at tick " + t);
+                passed = s.Players[1].Pos.X > Fix.FromInt(2);
+            }
+            Assert.IsTrue(passed, "flew past where the puck is");
+            Assert.AreEqual(At(0, 0), s.PuckPos, "the puck wasn't touched");
+            Assert.AreNotEqual(1, s.Carrier);
+        }
+
+        /// <summary>RAGE: a raging dash into a teammate doesn't move them (the raging player bounces off).</summary>
+        [Test]
+        public void RagingPlayersDontKnockTeammatesAbout()
+        {
+            var s = Raging(0, 0, 1);
+            var r0 = _sim.RadiusOf(s.Players[0]).ToDouble();
+            s.Players[1].Pos = At(0, 0); s.Players[1].Vel = FixVec2.Zero;
+            s.Players[2].Pos = At(-20, 10);
+            DashRight(s, -r0 - 1.2, 60);
+            Assert.AreEqual(At(0, 0), s.Players[1].Pos, "the teammate didn't move");
+            Assert.AreEqual(FixVec2.Zero, s.Players[1].Vel);
+            Assert.AreEqual(Fix.Zero, s.Players[1].RageFlung);
+            Assert.Less(s.Players[0].Pos.X.ToDouble(), 0.0, "the raging player bounced off");
+        }
+
+        /// <summary>A chaos card is free: it's yours, and you still pick a card from the rest of the hand.</summary>
+        [Test]
+        public void AChaosCardIsFreeAndThePickGoesOn()
+        {
+            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, ChaosOdds = 0 }, _lib);
+            var s = sim.NewGame(new[] { 0, 1 }, 2u);
+            sim.StartPicking(s, new[] { 0 });
+            var p = s.Players[0];
+            int speed = Id("ultrapuck.speedup"), feather = Id("ultrapuck.featherweight"), nets = Id("ultrapuck.widenets");
+            p.Offer = new[] { speed, feather, nets };
+            var inputs = new PlayerInput[2];
+            inputs[0].Pick = 3;
+            sim.Step(s, inputs);
+            Assert.AreEqual(Phase.Picking, s.Phase, "the pick goes on");
+            Assert.Contains(nets, p.Cards, "the chaos card is theirs");
+            Assert.AreEqual(new[] { speed, feather }, p.Offer, "the rest of the hand");
+            Assert.AreEqual(0, p.PickRounds, "not the round's pick yet");
+            sim.Step(s, new PlayerInput[2]); // (let go of the pick)
+            inputs[0].Pick = 2;
+            sim.Step(s, inputs);
+            Assert.AreEqual(Phase.Countdown, s.Phase);
+            Assert.AreEqual(new[] { nets, feather }, p.Cards, "both");
+            Assert.AreEqual(1, p.PickRounds);
+            Assert.AreEqual(new[] { nets }, p.ChaosTook, "shown to everyone before the countdown");
+        }
+
+        /// <summary>
+        /// A raging check always launches a Featherweight out of the rink (no roll, even a heavy one); they're back at their
+        /// spawn 5 s later. Anyone else just bounces round the rink, never through the boards; a plain check never launches.
         /// </summary>
         [Test]
         public void RagingChecksCanLaunchPeopleOutAndTheyRespawn()
@@ -778,7 +920,6 @@ namespace UltraPuck.Tests
             s.Players[0].RageTime = Fix.FromInt(7);
             _lib.Recompute(s);
             s.Players[0].RageTime = Fix.FromInt(60);
-            var chance = _sim.T.KnockOutChance;
             System.Action<double> check = bx =>
             {
                 var r0 = _sim.RadiusOf(s.Players[0]).ToDouble();
@@ -789,18 +930,11 @@ namespace UltraPuck.Tests
                 _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
                 Run(s, 40, default(PlayerInput), default(PlayerInput));
             };
-            try
             {
-                // never: knocked back hard, but stays in the rink, even right by the boards
-                _sim.T.KnockOutChance = 1000000;
+                // not someone without a Featherweight card: knocked back hard, but they stay in the rink, even right by the boards
                 check(0);
                 check(_sim.Map.BoundsMax.X.ToDouble() - 3);
-                Assert.AreEqual(0, s.Players[1].Launches, "no knock-out, and not through the boards");
-                Assert.IsTrue(_sim.Map.Inside(s.Players[1].Pos));
-                // always, but not someone without a Featherweight card: they just bounce round the rink
-                _sim.T.KnockOutChance = 1;
-                check(0);
-                Assert.AreEqual(0, s.Players[1].Launches, "only Featherweights fly out");
+                Assert.AreEqual(0, s.Players[1].Launches, "only Featherweights fly out, and not through the boards");
                 Assert.IsTrue(_sim.Map.Inside(s.Players[1].Pos));
                 // a Featherweight: launched from the middle of the ice, out through the boards
                 Give(s, 1, "ultrapuck.featherweight");
@@ -818,25 +952,25 @@ namespace UltraPuck.Tests
                 Assert.AreEqual(Fix.Zero, s.Players[1].OutTime, "back after 5 s");
                 Assert.AreEqual(1, s.Players[1].Respawns);
                 Assert.AreEqual(_sim.FaceOffSpot(1, 0).Pos.X.ToDouble(), s.Players[1].Pos.X.ToDouble(), 1.5, "at their spawn");
-                // a heavy one holds on (a Featherweight with Heavyweights on top: too heavy to launch)
+                // a Featherweight with Heavyweights on top still goes: no roll, no weight check
                 Give(s, 1, "ultrapuck.featherweight", "ultrapuck.heavyweight", "ultrapuck.heavyweight");
                 s.Players[0].RageTime = Fix.FromInt(7);
                 _lib.Recompute(s);
                 s.Players[0].RageTime = Fix.FromInt(60);
                 check(0);
-                Assert.AreEqual(1, s.Players[1].Launches, "too heavy to launch");
+                Assert.AreEqual(2, s.Players[1].Launches, "a Featherweight always goes");
+                Run(s, 120 * 6, default(PlayerInput), default(PlayerInput));
                 // a plain check: never
                 Give(s, 1);
                 s.Players[0].RageTime = Fix.Zero; s.Players[0].RageCooldown = Fix.FromInt(60);
                 _lib.Recompute(s);
                 check(0);
-                Assert.AreEqual(1, s.Players[1].Launches, "no knock-out without the rage");
+                Assert.AreEqual(2, s.Players[1].Launches, "no knock-out without the rage");
             }
-            finally { _sim.T.KnockOutChance = chance; }
             // anyone ending up outside the rink is out as well
             s.Players[1].Pos = At(_sim.Map.BoundsMax.X.ToDouble() + 5, 0);
             Run(s, 2, default(PlayerInput), default(PlayerInput));
-            Assert.AreEqual(2, s.Players[1].Launches);
+            Assert.AreEqual(3, s.Players[1].Launches);
         }
 
         /// <summary>
@@ -907,8 +1041,12 @@ namespace UltraPuck.Tests
             Assert.AreSame(big, sim.RinkOf(s), "the only other rink");
             Assert.AreSame(big, sim.MapFor(s));
             Assert.AreEqual(0, s.Stones.Length, "the Stone Wall stayed on the old rink");
-            Assert.AreNotEqual(Phase.Picking, s.Phase, "it was the pick");
             CollectionAssert.Contains(s.Players[0].Cards, card.Index, "kept (Purification can undo it)");
+            Assert.AreEqual(Phase.Picking, s.Phase, "a chaos card is free: the pick goes on");
+            sim.Step(s, new PlayerInput[2]);
+            sim.Step(s, new[] { new PlayerInput { Pick = 1 }, default(PlayerInput) });
+            Assert.AreNotEqual(Phase.Picking, s.Phase, "then the pick");
+            Assert.AreSame(big, sim.RinkOf(s), "still the new rink");
             foreach (var q in s.Players) Assert.IsTrue(big.Inside(q.Pos), "everyone on the new rink");
             Assert.IsTrue(big.Inside(s.PuckPos), "the puck too");
             // Purification: back home

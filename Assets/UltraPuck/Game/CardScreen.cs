@@ -281,7 +281,13 @@ namespace UltraPuck.Game
                 if (_stage == Stage.Choosing && !_editing && _slot >= 0 && _slot < s.Players.Length)
                 {
                     var p = s.Players[_slot];
-                    if (p.Offer.Length > 0 && p.Picked < 0 && !SameCards(p.Offer, _dealt)) Redeal(s);
+                    if (_chaosSent != null && !SameCards(p.Offer, _chaosSent)) _chaosSent = null; // (the game has taken it)
+                    if (p.Offer.Length > 0 && p.Picked < 0 && !SameCards(p.Offer, _dealt) && _chaosSent == null)
+                    {
+                        // the chaos card taken (here, or by whoever is being watched): it flies off, the hand stays
+                        if (CornerTaken(p.Offer)) FlyCorner();
+                        else Redeal(s);
+                    }
                 }
                 // your own cards to pick (Choose's deck, a hand) come first: put away whatever is being watched
                 if (_watching && _stage == Stage.Choosing && !_editing && NextPicker(s) >= 0)
@@ -319,11 +325,12 @@ namespace UltraPuck.Game
             _dim = Mathf.MoveTowards(_dim, want, Time.unscaledDeltaTime * 2.5f);
             _dimMat.SetFloat("_Alpha", _dim);
             Minis(s, picking);
-            _root.gameObject.SetActive(_dim > 0.001f || _cards.Count > 0 || _minis.Count > 0);
+            _root.gameObject.SetActive(_dim > 0.001f || _cards.Count > 0 || _minis.Count > 0 || _flying.Count > 0);
 
             if (_stage == Stage.Choosing) { RerollPresses(); if (_teamVote) ChooseTeamVote(); else Choose(); }
             if (!picking) _reroll.Clear();
             Animate();
+            AnimateFlying();
             AnimateMinis();
             Motes();
             if (_stage == Stage.Leaving && (Time.unscaledTime - _stageAt > (_editing ? 1.1f : _chosen >= 0 ? 1.25f : 0.85f) || (_absorbed && Time.unscaledTime - _absorbedAt > 0.1f)))
@@ -540,7 +547,10 @@ namespace UltraPuck.Game
         {
             if (s == null || _slot < 0 || _slot >= s.Players.Length) return -1;
             var p = s.Players[_slot];
-            var card = p.Picked >= 0 ? p.Picked : p.Offer.Length == 0 && p.Cards.Length > 0 ? p.Cards[p.Cards.Length - 1] : -1;
+            // (taken: the first card they got in this pick, not the last, which may be one Double Card gave them)
+            int start;
+            if (!_cardsAtStart.TryGetValue(_slot, out start) || start >= p.Cards.Length) start = p.Cards.Length - 1;
+            var card = p.Picked >= 0 ? p.Picked : p.Offer.Length == 0 && p.Cards.Length > 0 ? p.Cards[start] : -1;
             return card < 0 ? -1 : System.Array.IndexOf(_watchOffer, card);
         }
 
@@ -548,13 +558,17 @@ namespace UltraPuck.Game
         private void Watch()
         {
             if (_state == null || _slot < 0 || _slot >= _state.Players.Length) return;
+            if (_held) return; // picked: their hand stays up until their team is done (see HeldFrame)
             var p = _state.Players[_slot];
             var since = Time.unscaledTime - _stageAt;
             if (p.Hover >= 1 && p.Hover <= _cards.Count && since > 0.5f) SetFocus(p.Hover - 1);
             if (since > 1.1f)
             {
                 var pick = WatchedPick(_state);
-                if (pick >= 0) { SetFocus(pick); Leave(pick); }
+                if (pick < 0) return;
+                SetFocus(pick);
+                // held like your own pick, so their teammates' picks come in at the side while it's still up
+                if (CanHoldWatched()) HoldWatched(pick); else Leave(pick);
             }
         }
 
@@ -788,6 +802,7 @@ namespace UltraPuck.Game
             _stage = Stage.Choosing;
             _stageAt = Time.unscaledTime;
             _dealt = (int[])offer.Clone();
+            _chaosSent = null;
             Debug.Log("Ultra Puck cards: dealt " + offer.Length + " to P" + (slot + 1) + (_watching ? " (watching)" : "") + (_teamVote ? " (shared)" : ""));
             _deck = _state != null && slot >= 0 && slot < _state.Players.Length && _state.Players[slot].PickKind == 1;
             if (_deck)
@@ -885,6 +900,28 @@ namespace UltraPuck.Game
                 if (_state.Players[i].Offer.Length > 0) return false;
             }
             return true;
+        }
+
+        /// <summary>Watching someone pick (a card pick, not a Team Vote or Choose's deck): keep their hand up after it?</summary>
+        private bool CanHoldWatched()
+        {
+            return _state != null && _state.Phase == Phase.Picking && _watching && !_teamVote && !_deck && !_editing && Sim != null && !Sim.T.TeamVote;
+        }
+
+        /// <summary>The watched player picked card <paramref name="k"/>: it lights up and the hand stays until their team is done.</summary>
+        private void HoldWatched(int k)
+        {
+            _held = true;
+            _heldDoneAt = -1f;
+            _chosen = k;
+            Sound.Play(Sfx.CardPick, 0.55f);
+            if (k >= 0 && k < _cards.Count)
+            {
+                var c = _cards[k];
+                c.ScaleVel += 4f;
+                c.SweepAt = Time.unscaledTime;
+                Burst(c);
+            }
         }
 
         /// <summary>Picked card <paramref name="k"/>: it goes to the game now; the cards stay (it lit, the rest dimmed).</summary>
@@ -1019,6 +1056,10 @@ namespace UltraPuck.Game
             if (ShotConfirm) { m.Confirm = true; ShotConfirm = false; }
             if (m.X != 0 || m.Y != 0) _mouseOff = false; // the keyboard / a controller: the focused card is raised again
             if (m.X != 0) SetFocus(Mathf.Clamp(_focus + m.X, 0, _cards.Count - 1));
+            // up: the chaos card in the corner; down: back to the hand, where you were
+            var corner = CornerCard();
+            if (!_deck && corner >= 0 && m.Y > 0 && _focus != corner) { _beforeCorner = _focus; SetFocus(corner); }
+            else if (!_deck && corner >= 0 && m.Y < 0 && _focus == corner && corner > 0) SetFocus(Mathf.Clamp(_beforeCorner, 0, corner - 1));
             if (_deck && m.Tab != 0) ResizeGrid(m.Tab);
             if (_deck && m.Y != 0)
             {
@@ -1048,8 +1089,97 @@ namespace UltraPuck.Game
                 if (wheel != 0f) { _editTop = Mathf.Clamp(_editTop + (wheel < 0f ? 1 : -1), 0, EditMaxTop); EditHomes(); }
             }
             // dealt cards need a moment before they can be taken, so a held button doesn't pick by accident
-            if (m.Confirm && Time.unscaledTime - _stageAt > 0.55f) { if (CanHold()) Hold(_focus); else Leave(_focus); }
+            if (m.Confirm && Time.unscaledTime - _stageAt > 0.55f)
+            {
+                if (_focus == CornerCard() && !_deck) TakeChaos(_focus);
+                else if (CanHold()) Hold(_focus);
+                else Leave(_focus);
+            }
         }
+
+        /// <summary>The offer the game still shows while a chaos pick made here is on its way (the hand on screen has already lost it).</summary>
+        private int[] _chaosSent;
+
+        /// <summary>
+        /// A chaos card taken from the corner: it's free, so it goes to the game and flies back up off the screen, and the
+        /// hand stays where it is to pick from (no new deal).
+        /// </summary>
+        private void TakeChaos(int k)
+        {
+            _ready[_slot] = (byte)(k + 1);
+            _readyOffer[_slot] = _dealt;
+            _chaosSent = _dealt;
+            Sound.Play(Sfx.CardPick, 0.55f);
+            FlyCorner();
+        }
+
+        /// <summary>Is <paramref name="offer"/> the hand on screen without its corner chaos card?</summary>
+        private bool CornerTaken(int[] offer)
+        {
+            var corner = CornerCard();
+            if (corner < 0 || _dealt == null || offer.Length != _dealt.Length - 1) return false;
+            for (int a = 0, b = 0; a < _dealt.Length; a++)
+            {
+                if (a == corner) continue;
+                if (offer[b++] != _dealt[a]) return false;
+            }
+            return true;
+        }
+
+        /// <summary>The corner chaos card flies up off the screen; the hand is the rest, and the focus goes back to it.</summary>
+        private void FlyCorner()
+        {
+            var corner = CornerCard();
+            if (corner < 0) return;
+            var c = _cards[corner];
+            _cards.RemoveAt(corner);
+            var rest = new List<int>(_dealt);
+            rest.RemoveAt(corner);
+            _dealt = rest.ToArray();
+            c.SweepAt = Time.unscaledTime;
+            c.GlowTarget = 1.2f;
+            c.ScaleVel += 4f;
+            Burst(c);
+            _flying.Add(c);
+            _flyingAt.Add(Time.unscaledTime);
+            _focus = Mathf.Clamp(_beforeCorner, 0, Mathf.Max(0, _cards.Count - 1));
+            if (_chosen >= _cards.Count) _chosen = -1;
+        }
+
+        /// <summary>Chaos cards taken from the corner, on their way up off the screen, and when each went.</summary>
+        private readonly List<CardView> _flying = new List<CardView>();
+        private readonly List<float> _flyingAt = new List<float>();
+
+        /// <summary>The chaos cards taken: a little pop, then straight up and away.</summary>
+        private void AnimateFlying()
+        {
+            var t = Time.unscaledTime;
+            var dt = Mathf.Min(Time.unscaledDeltaTime, 1f / 30f);
+            for (var k = _flying.Count - 1; k >= 0; k--)
+            {
+                var c = _flying[k];
+                var since = t - _flyingAt[k];
+                if (since > 1.2f)
+                {
+                    Destroy(c.Root.gameObject); Destroy(c.Shadow.gameObject);
+                    _flying.RemoveAt(k); _flyingAt.RemoveAt(k);
+                    continue;
+                }
+                var up = since < 0.18f ? c.Home + new Vector3(0f, -0.2f, -0.6f) : c.Home + new Vector3(0f, 9f, 0f);
+                c.Step(up, new Vector3(0f, 0f, c.Home.x > 0f ? -12f : 12f), c.Size * _dealScale * (since < 0.18f ? 1.15f : 1f), dt);
+                c.Apply(2000, _cam);
+            }
+        }
+
+        /// <summary>The chaos card in the corner (not in the hand's row), or -1.</summary>
+        private int CornerCard()
+        {
+            for (var k = 0; k < _cards.Count; k++) if (_cards[k].Corner) return k;
+            return -1;
+        }
+
+        /// <summary>The card in the hand that was focused before going up to the chaos card.</summary>
+        private int _beforeCorner = 1;
 
         private void SetFocus(int k)
         {
@@ -1338,6 +1468,9 @@ namespace UltraPuck.Game
             _editFollow = -1;
             EditHomes();
         }
+        /// <summary>Screenshots: what pressing up does (the chaos card in the corner).</summary>
+        public void ShotUp() { var c = CornerCard(); if (c >= 0 && c != _focus) { _beforeCorner = _focus; SetFocus(c); } }
+
         public void ShotBigMini() { _bigMini = _bigMini >= 0 || _minis.Count == 0 ? -1 : _minis[0].Player; }
 
         /// <summary>The other team's vote dealt out to watch (off: only their votes at the side).</summary>
@@ -1599,7 +1732,7 @@ namespace UltraPuck.Game
                 }
                 Ui.Swatch(new Rect(Ui.W / 2f - 150f, y + 6f, 26f, 26f), team);
                 Ui.Label(new Rect(Ui.W / 2f - 115f, y, 400f, 40f), who, Ui.Font(22, true), new Color(1f, 1f, 1f, a));
-                Ui.Label(new Rect(0f, y + 40f, Ui.W, 50f), _watching ? (_stage == Stage.Leaving && _chosen >= 0 ? name + " took a card" : name + (_deck ? " is choosing from the deck..." : " is choosing...")) : _deck ? "Pick a card, any card" : choose,
+                Ui.Label(new Rect(0f, y + 40f, Ui.W, 50f), _watching ? ((_stage == Stage.Leaving || _held) && _chosen >= 0 ? name + " took a card" : name + (_deck ? " is choosing from the deck..." : " is choosing...")) : _deck ? "Pick a card, any card" : choose,
                     Ui.Font(40, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
             }
 
@@ -1633,12 +1766,15 @@ namespace UltraPuck.Game
             var cyan = new Color(0.55f, 0.95f, 0.9f, 0.95f);
             RerollHint(device, reroll, cyan, a);
             reroll = null; // (under the cards, big, not with the other controls)
+            // a chaos card in the corner: up goes to it (purple, like the card)
+            var chaos = !_deck && CornerCard() >= 0 && _stage == Stage.Choosing && !_watching ? "{up}   Chaos card (free)" : null;
+            var purple = new Color(0.82f, 0.6f, 1f, 0.95f);
             if (kbm)
                 SideHints(device, a, (reroll, cyan), (_deck ? "{look} {nav}   Look" : "{look}   Look", HintColor), (_deck ? "{tabs}   Card size" : null, HintColor),
-                    ("Left click or {join}   Take it", HintColor), (MiniHint, HintColor));
+                    (chaos, purple), ("Left click or {join}   Take it", HintColor), (MiniHint, HintColor));
             else
                 SideHints(device, a, (reroll, cyan), (_deck ? "{side} {nav}   Look" : "{side}   Look", HintColor), (_deck ? "{tabs}   Card size" : "{aim}   Tilt", HintColor),
-                    ("{confirm}   Take it", HintColor), (MiniHint, HintColor));
+                    (chaos, purple), ("{confirm}   Take it", HintColor), (MiniHint, HintColor));
         }
 
         /// <summary>New Hand's re-roll, big and centred under the cards, so it's plain when you can re-roll.</summary>

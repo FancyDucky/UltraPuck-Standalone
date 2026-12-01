@@ -882,6 +882,28 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("watchhold"))
+            {
+                // the other team picking on its own: the one watched picks, their hand stays up (the pick lit) while
+                // their teammate's pick comes in at the side
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "FancyDuck" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 3;
+                yield return new WaitForSecondsRealtime(0.8f);
+                _sim.StartPicking(_state, new[] { 1, 2 });
+                _state.Players[2].Rerolls = 2; // (a bot waits longer after re-rolls: the teammate picks a few seconds later)
+                for (var k = 1; k <= 8; k++)
+                {
+                    yield return new WaitForSecondsRealtime(0.7f);
+                    yield return Shot("watchhold-" + k);
+                }
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("minis"))
             {
                 // others' picks at the side: you choosing while bots on both teams pick (theirs come in small, your
@@ -1121,6 +1143,38 @@ namespace UltraPuck.Game
                 if (more != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], more.Index); _cards.Recompute(_state); _sim.ResetPuck(_state); }
                 yield return new WaitForSecondsRealtime(1.2f);
                 yield return Shot("chaos-pucks");
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("chaosfree"))
+            {
+                // up goes to the chaos card in the corner; taking it, the rest of the hand is still yours to pick from
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 3;
+                yield return new WaitForSecondsRealtime(0.8f);
+                PickACard();
+                if (_cards != null && _state.Players.Length > 0)
+                {
+                    var offer = new List<int>();
+                    foreach (var id in new[] { "ultrapuck.rage", "ultrapuck.speedup", "ultrapuck.featherweight", "ultrapuck.widenets" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                    _state.Players[0].Offer = offer.ToArray();
+                }
+                yield return new WaitForSecondsRealtime(2.2f);
+                yield return Shot("chaosfree-hand");
+                _cardScreen.ShotUp();
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("chaosfree-up");
+                _cardScreen.ShotConfirm = true;
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("chaosfree-flying");
+                yield return new WaitForSecondsRealtime(0.2f);
+                // (the pick handed to the game directly: a screenshot run's window may not have the keyboard)
+                if (_state.Phase == Phase.Picking && _state.Players[0].Offer.Length == 4) { var inp = new PlayerInput[_state.Players.Length]; inp[0].Pick = 4; _sim.Step(_state, inp); }
+                yield return new WaitForSecondsRealtime(2.5f);
+                yield return Shot("chaosfree-after");
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -2308,6 +2362,7 @@ namespace UltraPuck.Game
                     _maker.Frame(_cam);
                     _hud.enabled = false;
                     Cursor.visible = true;
+                    KeepMouseIn(false);
                     Sound.Music(false, "");
                     _cardScreen.Frame(null);
                     return;
@@ -2400,6 +2455,15 @@ namespace UltraPuck.Game
             _hud.Reticle = reticle;
             if (menus || cards) Cursor.visible = true;
             else if (reticle) Cursor.visible = false;
+            KeepMouseIn(reticle);
+        }
+
+        /// <summary>Settings > Controls > Keep mouse in window: the pointer can't leave the window (while playing, or always).</summary>
+        private static void KeepMouseIn(bool playing)
+        {
+            var keep = Settings.KeepMouseIn;
+            var want = Application.isFocused && !InputMode.Pad && (keep == 2 || (keep == 1 && playing)) ? CursorLockMode.Confined : CursorLockMode.None;
+            if (Cursor.lockState != want) Cursor.lockState = want;
         }
 
 
@@ -4813,7 +4877,7 @@ namespace UltraPuck.Game
             offset = Vector2.zero; turnDeg = 0f;
             var p = b.Players[i];
             if (p.Stats.Rage <= 0 || p.RageTime > Fix.Zero || p.RageNeed <= 0) return;
-            var full = Mathf.Clamp01(p.RageFill.ToFloat() / p.RageNeed);
+            var full = Mathf.Clamp01(p.RageFill.ToFloat() / Mathf.Max(0.01f, _sim.RageFull(p).ToFloat()));
             if (full < 0.5f) return;
             var near = Mathf.Clamp01((full - 0.5f) / 0.4f);
             var interval = Mathf.Lerp(1.8f, 0.8f, near);

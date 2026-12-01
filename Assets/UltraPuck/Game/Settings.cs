@@ -204,6 +204,17 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("crosshair", Mathf.Clamp(value, 0, Crosshairs.Ids.Length - 1)); }
         }
 
+        /// <summary>
+        /// Keep the mouse inside the game's window (so a click can't land on another monitor): 0 never, 1 while playing
+        /// (not in the menus or the card pick), 2 always.
+        /// </summary>
+        public static readonly string[] KeepMouseNames = { "Off", "While playing", "Always" };
+        public static int KeepMouseIn
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt("keep_mouse_in", 1), 0, 2); }
+            set { PlayerPrefs.SetInt("keep_mouse_in", Mathf.Clamp(value, 0, 2)); }
+        }
+
         /// <summary>The mouse pointer's size in percent: 50 .. 400 (100 is the normal size).</summary>
         public const int CursorMin = 50, CursorMax = 400;
         public static int CursorSize

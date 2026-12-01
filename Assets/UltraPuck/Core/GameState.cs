@@ -348,6 +348,10 @@ namespace UltraPuck.Core
         public Fix RageFill;
         public int RageNeed;
         public Fix RageTime, RageCooldown;
+        /// <summary>RAGE: knocked flying by a raging check: seconds left (ends sooner once they've slowed down), and the
+        /// raging player's team, whose players they bounce off (those don't move). Meanwhile no touching the puck.</summary>
+        public Fix RageFlung;
+        public int RageFlungTeam = -1;
         /// <summary>
         /// Knocked out of the rink: seconds until they're back (0 = playing). Meanwhile they're parked far off the ice.
         /// <see cref="OutAt"/> is where they went through the boards and <see cref="OutDir"/> which way (for the blast).
@@ -672,7 +676,7 @@ namespace UltraPuck.Core
                 Mix(ref h, p.PortalNext); Mix(ref h, p.PortalCooldown); Mix(ref h, p.PortalVia); Mix(ref h, p.BotChase ? 1 : 0);
                 Mix(ref h, p.SlotSpin); Mix(ref h, p.SlotWin); Mix(ref h, p.SlotReels); Mix(ref h, p.SlotSpins); Mix(ref h, p.SlotPrize);
                 Mix(ref h, p.SlotPrizeTime); Mix(ref h, p.SlotWait);
-                Mix(ref h, p.RageFill); Mix(ref h, p.RageNeed); Mix(ref h, p.RageTime); Mix(ref h, p.RageCooldown);
+                Mix(ref h, p.RageFill); Mix(ref h, p.RageNeed); Mix(ref h, p.RageTime); Mix(ref h, p.RageCooldown); Mix(ref h, p.RageFlung); Mix(ref h, p.RageFlungTeam);
                 Mix(ref h, p.OutTime); Mix(ref h, p.RespawnTime); Mix(ref h, p.OutAt); Mix(ref h, p.OutDir); Mix(ref h, p.OutFrom); Mix(ref h, p.Launches); Mix(ref h, p.Respawns); Mix(ref h, p.Damage); Mix(ref h, p.SmashFlight); Mix(ref h, p.TechWindow); Mix(ref h, p.TechLock); Mix(ref h, p.SmashHits); Mix(ref h, p.Techs); Mix(ref h, p.SmashFrom); Mix(ref h, p.SmashFirst ? 1 : 0); Mix(ref h, p.Swallowed ? 1 : 0);
             }
             return h;

@@ -220,12 +220,13 @@
       "color": "#3FA34D",
       "flavor": "PUCK SMASH",
       "face": [
-        { "label": "Checks taken", "value": "[good]7 to rage[/]" },
-        { "label": "Size, weight", "value": "[good]x2.5[/]" },
-        { "label": "Speed", "value": "[good]+25%[/]" },
-        { "label": "Knockback", "value": "[good]x10 for 7 s[/]" }
+        { "label": "Checks taken", "value": "[good]3-4 to rage[/]" },
+        { "label": "Size, weight", "value": "[good]x2.5 for 7 s[/]" },
+        { "label": "Speed", "value": "[good]x2[/]" },
+        { "label": "Knockback given", "value": "[good]x15[/]" },
+        { "label": "Knockback taken", "value": "[good]almost none[/]" }
       ],
-      "text": "[note]Cannot pick up the puck while enraged.[/]",
+      "text": "[note]No puck while enraged.[/]",
       "stats": { "Rage": "+1" }
     },
     {

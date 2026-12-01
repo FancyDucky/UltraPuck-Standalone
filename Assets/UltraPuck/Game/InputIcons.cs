@@ -160,6 +160,7 @@ namespace UltraPuck.Game
                     case Glyphs.PadButton.DPad: return "playstation_dpad.png";
                     case Glyphs.PadButton.DPadLR: return "playstation_dpad_horizontal.png";
                     case Glyphs.PadButton.DPadUD: return "playstation_dpad_vertical.png";
+                    case Glyphs.PadButton.DPadUp: return "playstation_dpad_up.png";
                 }
             }
             if (f == InputMode.Family.Switch)
@@ -182,6 +183,7 @@ namespace UltraPuck.Game
                     case Glyphs.PadButton.DPad: return "switch_dpad.png";
                     case Glyphs.PadButton.DPadLR: return "switch_dpad_horizontal.png";
                     case Glyphs.PadButton.DPadUD: return "switch_dpad_vertical.png";
+                    case Glyphs.PadButton.DPadUp: return "switch_dpad_up.png";
                 }
             }
             // Xbox + Generic
@@ -202,6 +204,7 @@ namespace UltraPuck.Game
                 case Glyphs.PadButton.DPad: return "xbox_dpad.png";
                 case Glyphs.PadButton.DPadLR: return "xbox_dpad_horizontal.png";
                 case Glyphs.PadButton.DPadUD: return "xbox_dpad_vertical.png";
+                case Glyphs.PadButton.DPadUp: return "xbox_dpad_up.png";
                 default: return null;
             }
         }

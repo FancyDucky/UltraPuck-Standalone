@@ -89,6 +89,38 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 30 Nov 2026): **Keep mouse in window (Settings > Controls, under Crosshair colour).**
+  `Settings.KeepMouseIn` (PlayerPrefs `keep_mouse_in`: 0 Off, 1 While playing (default), 2 Always):
+  `GameRunner.KeepMouseIn` sets `Cursor.lockState = Confined` while the window has focus and no controller is in use
+  (While playing: only when the reticle is up, not in menus or the card pick), so a click can't land on another
+  monitor. No protocol change. Not tried by hand on two monitors. Screenshot runs: add `-monitor 1` (the owner's
+  Display 1).
+- unreleased (Claude, 30 Nov 2026): **Chaos cards are free, up picks the chaos card, RAGE reworked (protocol 128).**
+  `Simulation.TakePicked`: taking a chaos card from a hand gives it (New Map moves the rink; Purification clears as
+  before) and the pick goes on from the rest of the same hand (`PickRounds` counts only the real pick). Card screen:
+  up (d-pad / stick / arrow) focuses the corner chaos card, down goes back (`CornerCard`, `_beforeCorner`), with a
+  purple "{up} Chaos card (free)" hint (new `{up}` glyph, `PadButton.DPadUp`). Taking it (`TakeChaos`), or the watched
+  player taking it, it flies up off the screen (`FlyCorner` / `AnimateFlying`) and the hand stays as it is, focus back
+  where it was (no new deal: `_chaosSent` holds off the redeal check until the game has the pick, and `CornerTaken`
+  tells a lost corner card from a new hand). RAGE: no longer a long dash
+  (`RageDashLonger` / `RageDashDrag` gone); knockback taken x0.05 (`Tuning.RageTaken`, also 20x heavier in `Bumps`
+  against the other team); its checks are x1.5 harder (`RageHitHarder`) and the one hit flies
+  (`PlayerState.RageFlung`, up to `RageFlungTime` 1.5 s or until down to `TossEndSpeed`): no pick-up / steal / rock
+  pick-up, the loose puck goes through them, and they bounce off the raging team's players, who don't move
+  (`Simulation.Solid`). A raging player never knocks a teammate about (they bounce off each other, the teammate stays).
+  Meter full at 75% of the rolled 3-5 (`RageEase`, `Simulation.RageFull`; the HUD meter uses it). Then, at the
+  owner's request: 2x speed while raging (`RageSpeed` 2), and a raging check on anyone holding Featherweight always
+  knocks them out (`Launch`: no roll, no speed / weight threshold; `KnockOutChance` and `KnockOutSpeed` are gone). Rage card text updated ("3-4 to rage", "x15", "almost none"). Tests:
+  `AChaosCardIsFreeAndThePickGoesOn`, `RagingPlayersTakeNextToNoKnockback`,
+  `RagingChecksSendPeopleFlyingPastThePuckAndOffTeammates`, `SomeoneKnockedFlyingDoesntHitThePuck`,
+  `RagingPlayersDontKnockTeammatesAbout`; New Map / Rage tests updated. Screenshot scene `chaosfree`. Not tried by
+  hand: how Rage feels in a real match, bots with free chaos cards.
+- unreleased (Claude, 30 Nov 2026): **The watched player's hand stays up after their pick.** Watching the other team
+  pick, `CardScreen.Watch` now holds their hand like your own pick (`CanHoldWatched` / `HoldWatched`: the taken card
+  lit, the rest dimmed, "<name> took a card") until their team is done (`HeldFrame` / `HeldDone`), so their
+  teammates' picks come in at the side while it's still up. Not for Team Vote or Choose's deck (those leave as before).
+  Also `WatchedPick` takes the first card they got this pick (`_cardsAtStart`), not the last: a watched Double Card
+  pick was never shown (the last card was one of its gifts). New screenshot scene `watchhold`. No protocol change.
 - unreleased (Claude, 30 Nov 2026): **Players screens restyled "versus" (the owner's pick, design C2 in
   `Docs/player-screen-versus-designs.html`).** `PlayScreens.VersusBackdrop`: red left, blue right, split by a zig-zag
   (a cached texture, `SplitTexture`), huge faint team names behind. `TeamsView` now draws each team's players as

@@ -209,35 +209,35 @@ namespace UltraPuck.Core
         /// <summary>
         /// RAGE: checks taken (by opponents) fill a meter by the checker's weight over yours (at least
         /// <see cref="RageFillMin"/>, at most <see cref="RageFillMax"/> a check); when it reaches a random
-        /// <see cref="RageNeedMin"/>..<see cref="RageNeedMax"/> (3-5 even checks) you rage for <see cref="RageTime"/>:
-        /// <see cref="RageSize"/>× size, <see cref="RageWeight"/>× weight, <see cref="RageSpeed"/>× speed,
-        /// <see cref="RageKnock"/>× knockback given. Then <see cref="RageCooldown"/>
-        /// before checks count again.
+        /// <see cref="RageNeedMin"/>..<see cref="RageNeedMax"/> (3-5 even checks) times <see cref="RageEase"/> you rage for
+        /// <see cref="RageTime"/>: <see cref="RageSize"/>× size, <see cref="RageWeight"/>× weight, <see cref="RageSpeed"/>×
+        /// speed, <see cref="RageKnock"/>× knockback given, <see cref="RageTaken"/>× knockback taken (next to none). Then
+        /// <see cref="RageCooldown"/> before checks count again.
         /// </summary>
         public int RageNeedMin = 3, RageNeedMax = 5;
+        public Fix RageEase = Fix.Ratio(3, 4), RageTaken = Fix.Ratio(1, 20);
         public Fix RageFillMin = Fix.Ratio(1, 4), RageFillMax = Fix.FromInt(3);
         public Fix RageTime = Fix.FromInt(7), RageCooldown = Fix.FromInt(20), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
-            RageSpeed = Fix.Ratio(5, 4), RageKnock = Fix.FromInt(10);
+            RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(10);
         /// <summary>
         /// Not a limit: the fastest a player can move with the usual <see cref="Substeps"/> without going through the
         /// boards. Anyone faster (a hard check) and that tick is cut into more steps (up to 16 times as many).
         /// </summary>
         public Fix KnockMaxSpeed = Fix.FromInt(80);
         /// <summary>
-        /// RAGE's dash: its coast and hit window last <see cref="RageDashLonger"/> times as long, with the coast's drag
-        /// times <see cref="RageDashDrag"/>, so it goes about 3 times as far. Raging, you can't take the puck, and you
+        /// RAGE's checks: the usual dash, but the other team's players are knocked <see cref="RageHitHarder"/> times as
+        /// hard on top of the raging knockback, and fly for up to <see cref="RageFlungTime"/> (until they slow to
+        /// skating speed): no touching the puck, and they bounce off the raging player's team, who don't move. A raging
+        /// player never knocks a teammate about (they bounce off each other). Raging, you can't take the puck, and you
         /// smash through Stone Walls.
         /// </summary>
-        public Fix RageDashLonger = Fix.FromInt(3), RageDashDrag = Fix.Ratio(21, 100);
+        public Fix RageHitHarder = Fix.Ratio(3, 2), RageFlungTime = Fix.Ratio(3, 2);
         /// <summary>
-        /// Knock-outs: a raging check that knocks someone holding a Featherweight card at least <see cref="KnockOutSpeed"/>
-        /// (the check's push: knockback x how much heavier x how squarely it landed) sends them flying out of the rink,
-        /// 1 time in <see cref="KnockOutChance"/> (now every time; everyone else just goes bouncing round the rink); anyone ending up
-        /// outside the rink is out too. They come back at their spawn after
+        /// Knock-outs: a raging check on someone holding a Featherweight card always sends them flying out of the rink
+        /// (everyone else just goes bouncing round the rink); anyone ending up outside the rink is out too. They come back at their spawn after
         /// <see cref="RespawnTime"/>, in a pillar of light lasting <see cref="RespawnShow"/>.
         /// </summary>
-        public Fix KnockOutSpeed = Fix.FromInt(200), RespawnTime = Fix.FromInt(5), RespawnShow = Fix.Ratio(6, 5);
-        public int KnockOutChance = 1; // every time (1 in 1)
+        public Fix RespawnTime = Fix.FromInt(5), RespawnShow = Fix.Ratio(6, 5);
         /// <summary>
         /// Smash (chaos card): a check adds up to <see cref="SmashHit"/> % damage (by how squarely it landed and the
         /// checker's Knockback Given), and knocks 1 + damage/100 times as hard. For <see cref="SmashFlightTime"/> after a
