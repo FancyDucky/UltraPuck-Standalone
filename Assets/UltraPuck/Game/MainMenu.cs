@@ -14,7 +14,7 @@ namespace UltraPuck.Game
     internal sealed class MainMenu : MonoBehaviour
     {
         /// <summary><see cref="Title"/> is the "press any button" screen the game starts on (see <see cref="TitleScreen"/>).</summary>
-        public enum Page { None, Main, Online, JoinIp, Browse, OnlineLobby, Friends, Title, Profile, Character, Replays, Saved, History }
+        public enum Page { None, Main, Online, JoinIp, Browse, OnlineLobby, Friends, Title, Profile, Character, Replays, Saved, History, Loading }
 
         public Page Current { get; private set; }
         public GameRunner Runner;
@@ -61,6 +61,7 @@ namespace UltraPuck.Game
             if (Runner != null) Runner.PreviewLooks = page == Page.Character;
             if (Runner != null && (page == Page.Character) != (Current == Page.Character)) Runner.CharacterRink(page == Page.Character); // (the Hockey Rink behind it)
             if (page == Page.Title && Current != Page.Title) _titleAt = Time.unscaledTime;
+            if (page == Page.Title && Current == Page.Loading) _loadedAt = Time.unscaledTime;
             if (page != Page.Main) _leftTitleAt = -100f;
             Current = page;
             _typing = page == Page.JoinIp;
@@ -75,7 +76,42 @@ namespace UltraPuck.Game
         /// The title screen is up or still handing over to the menu (its animation playing): heavy loading waits for this
         /// (it made the animation stutter).
         /// </summary>
-        public bool TitleBusy { get { return Current == Page.Title || Time.unscaledTime - _leftTitleAt < TitleScreen.LeaveTime + 0.3f; } }
+        public bool TitleBusy { get { return Current == Page.Title || Current == Page.Loading || Time.unscaledTime - _leftTitleAt < TitleScreen.LeaveTime + 0.3f; } }
+
+        /// <summary>The loading screen at launch: how much is loaded (0..1).</summary>
+        public float LoadProgress;
+        private float _loadedAt = -100f, _barShown;
+        /// <summary>Seconds the loading screen takes to fade into the title screen.</summary>
+        private const float LoadFade = 0.4f;
+
+        /// <summary>
+        /// The loading screen at launch, before the title: the game's backdrop, "Loading" and a bar that fills as the card
+        /// pictures and rink pictures load (<see cref="GameRunner"/> does the loading and then shows the title).
+        /// </summary>
+        private void LoadingScreen(float alpha)
+        {
+            if (Event.current.type != EventType.Repaint || alpha <= 0f) return;
+            float w = Ui.W, h = Ui.H;
+            var bg = Palette.Background; bg.a = alpha;
+            Ui.Box(new Rect(0f, 0f, w, h), bg, 0f);
+            // the bar eases after the real progress, so it fills smoothly however the loading goes
+            if (Current == Page.Loading) _barShown = Mathf.MoveTowards(_barShown, LoadProgress, Time.unscaledDeltaTime * 2.5f);
+            const float bw = 360f, bh = 6f;
+            var bar = new Rect(w / 2f - bw / 2f, h * 0.55f, bw, bh);
+            Ui.Label(new Rect(bar.x, bar.y - 52f, bw, 36f), "Loading", Ui.Font(24, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.8f * alpha));
+            Ui.Box(bar, new Color(1f, 1f, 1f, 0.12f * alpha), bh / 2f);
+            var fill = Mathf.Clamp01(_barShown) * bw;
+            if (fill > 1f)
+            {
+                // red into blue, like the beams on the title screen
+                var red = Palette.Colours[0]; red.a = alpha;
+                var blue = Palette.Colours[1]; blue.a = alpha;
+                var half = Mathf.Min(fill, bw / 2f);
+                Ui.Box(new Rect(bar.x, bar.y, half, bh), red, bh / 2f);
+                if (fill > bw / 2f) Ui.Box(new Rect(bar.x + bw / 2f, bar.y, fill - bw / 2f, bh), blue, bh / 2f);
+            }
+            Ui.Label(new Rect(w - 220f, h - 36f, 200f, 24f), "v" + Updater.Current, Ui.Font(14, false, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.35f * alpha));
+        }
 
         /// <summary>Screenshots: buttons don't leave the title screen (someone using the PC mustn't spoil the picture).</summary>
         public bool TitleStays;
@@ -260,7 +296,7 @@ namespace UltraPuck.Game
 
         public void Tick()
         {
-            if (Current == Page.None) return;
+            if (Current == Page.None || Current == Page.Loading) return;
             if (Current == Page.Title)
             {
                 // anything at all: a key, a mouse button, any button on any controller
@@ -347,7 +383,13 @@ namespace UltraPuck.Game
             Ui.Begin();
             BuildRows();
             var t = Time.unscaledTime - _openedAt;
-            if (Current == Page.Title) { TitleScreen.Draw(Time.unscaledTime - _titleAt, 0f); return; }
+            if (Current == Page.Loading) { LoadingScreen(1f); return; }
+            if (Current == Page.Title)
+            {
+                TitleScreen.Draw(Time.unscaledTime - _titleAt, 0f);
+                LoadingScreen(1f - (Time.unscaledTime - _loadedAt) / LoadFade); // (fading out, just after the loading screen)
+                return;
+            }
 
             // the main page shows the live match behind; the other pages a plain backdrop (it's too busy there)
             if (Current != Page.Main && Current != Page.Character) Ui.Box(new Rect(0f, 0f, Ui.W, Ui.H), Palette.Background, 0f);

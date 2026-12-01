@@ -156,7 +156,7 @@ namespace UltraPuck.Game
             _menus.SetBots = SetBots;
             _menus.OnGetCard = EditCards;
             // the pause menu's match settings: the host online, anyone in a match here
-            _menus.CanEditMatch = () => _mode == Mode.Online ? _session != null && _session.IsHost : _mode == Mode.Match && !_free;
+            _menus.CanEditMatch = () => _mode == Mode.Online ? _session != null && _session.IsHost : _mode == Mode.Match;
             _menus.CanAddBot = () => _state != null && _state.Players.Length < LocalPlayers.MaxPlayers && _state.Phase != Phase.Picking
                 && (_mode != Mode.Online || (_session != null && _session.IsHost && _local.Slots.Count > 0));
             _menus.HostCommand = HostCommand;
@@ -262,7 +262,44 @@ namespace UltraPuck.Game
                 StartMatch(true);
                 PickACard();
             }
-            else _mainMenu.Show(MainMenu.Page.Title); // a normal start: "press any button" first
+            else StartCoroutine(Boot()); // a normal start: a moment of loading, then "press any button"
+        }
+
+        /// <summary>The loading screen at launch stays up at least this long (so it doesn't just flash).</summary>
+        private const float MinLoading = 0.6f;
+
+        /// <summary>
+        /// A normal start: the loading screen while every card picture and rink picture loads (a few each frame, so the
+        /// bar moves and the window stays responsive), then the title screen. Without this the pictures loaded after
+        /// the title animation, a couple of frames apart, over a few seconds.
+        /// </summary>
+        private System.Collections.IEnumerator Boot()
+        {
+            _mainMenu.Show(MainMenu.Page.Loading);
+            var started = Time.realtimeSinceStartup;
+            yield return null; // (the loading screen on screen first)
+            var jobs = new List<System.Action>();
+            if (_cards != null)
+                foreach (var c in _cards.Cards)
+                {
+                    var art = c.Art;
+                    if (art != null) jobs.Add(() => _cardScreen.Art(art));
+                }
+            for (var i = 0; i < _maps.Count; i++) { var k = i; jobs.Add(() => MapPreview(k)); }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (var j = 0; j < jobs.Count; j++)
+            {
+                try { jobs[j](); }
+                catch (System.Exception ex) { Debug.LogWarning("Ultra Puck: loading: " + ex.Message); }
+                _mainMenu.LoadProgress = (j + 1f) / jobs.Count;
+                if (clock.ElapsedMilliseconds > 30) { yield return null; clock.Reset(); clock.Start(); }
+            }
+            _mainMenu.LoadProgress = 1f;
+            Debug.Log("Ultra Puck: loaded " + jobs.Count + " pictures in " + (int)((Time.realtimeSinceStartup - started) * 1000f) + " ms");
+            // the bar fills before the title comes in
+            while (Time.realtimeSinceStartup - started < MinLoading) yield return null;
+            yield return new WaitForSecondsRealtime(0.15f);
+            if (_mainMenu.Current == MainMenu.Page.Loading) _mainMenu.Show(MainMenu.Page.Title);
         }
 
         /// <summary>ULTRAPUCK_ARENA_TEST=zip: the arena maker's "Test in game" (Tools/arena_maker.py starts the game with it).</summary>
@@ -344,6 +381,22 @@ namespace UltraPuck.Game
             System.Func<string, bool> want = n => string.IsNullOrEmpty(only) || only.Contains(n);
             yield return new WaitForSecondsRealtime(1f);
             var kb = UnityEngine.InputSystem.Keyboard.current;
+
+            if (want("loading"))
+            {
+                // the loading screen at launch, partway, then fading into the title screen
+                _mainMenu.LoadProgress = 0.62f;
+                _mainMenu.Show(MainMenu.Page.Loading);
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("loading-0");
+                _mainMenu.LoadProgress = 1f;
+                yield return new WaitForSecondsRealtime(0.5f);
+                _mainMenu.TitleStays = true;
+                _mainMenu.Show(MainMenu.Page.Title);
+                yield return new WaitForSecondsRealtime(0.15f);
+                yield return Shot("loading-1");
+                _mainMenu.Show(MainMenu.Page.Main);
+            }
 
             if (want("title"))
             {
@@ -1053,6 +1106,21 @@ namespace UltraPuck.Game
                 GoMainMenu();
             }
 
+            if (want("lag"))
+            {
+                // online lag: a player whose controls aren't arriving, dimmed with a black line through them
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(2.5f);
+                for (var k = 1; k < 30; k++) { _state.Players[1].Lagging = true; yield return null; }
+                yield return Shot("lag");
+                GoMainMenu();
+            }
+
             if (want("newmap"))
             {
                 // New Map on offer, then the match moved to another rink (the face-off on it)
@@ -1175,6 +1243,41 @@ namespace UltraPuck.Game
                 if (_state.Phase == Phase.Picking && _state.Players[0].Offer.Length == 4) { var inp = new PlayerInput[_state.Players.Length]; inp[0].Pick = 4; _sim.Step(_state, inp); }
                 yield return new WaitForSecondsRealtime(2.5f);
                 yield return Shot("chaosfree-after");
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("freematch"))
+            {
+                // free play's pause menu: Match settings, with just Cards and Misc (Uncapped hits, Knocked flying)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(1.5f);
+                _menus.OpenPause("Free play");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("freematch-pause");
+                _menus.ShowMatchSettings();
+                _menus.MatchTab = 1;
+                _menus.ShotFocus("Knocked flying");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("freematch-misc");
+                _menus.Close();
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("speed"))
+            {
+                // Show speed: km/h under the FPS in the top-left (shown here without changing the player's settings)
+                Hud.ShotOverlay = true;
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(4.5f);
+                for (var k = 0; k < 20; k++) { if (_state.Players.Length > 0) _state.Players[0].Vel = new FixVec2(Fix.FromInt(10), Fix.Zero); yield return null; }
+                yield return Shot("speed");
+                Hud.ShotOverlay = false;
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -2412,6 +2515,20 @@ namespace UltraPuck.Game
             Sound.Music(InMatch && !_free, _map != null && (InMatch || _mode == Mode.Menu) ? _map.Music : "");
             Sound.QuietMusic = _menus.IsOpen; // pause menu (and settings from it): music at half volume
             Sound.HearingMusic = _menus.HearingMusic; // unless you're on the Music slider
+            // free play: match settings changed from the pause menu take effect as it closes (no restart needed)
+            if (_free && _mode == Mode.Match && _sim != null && _state != null)
+            {
+                if (_menus.IsOpen) _freeRulesOpen = true;
+                else if (_freeRulesOpen)
+                {
+                    _freeRulesOpen = false;
+                    _sim.T.TakeRules(MatchTuning(true));
+                    if (_cards != null) _cards.Recompute(_state); // (Wavedash for everyone)
+                }
+            }
+            else _freeRulesOpen = false;
+            // Show speed: this PC's first player (in a replay, whoever the camera follows)
+            _hud.SpeedPlayer = _mode == Mode.Replay ? _viewer.Following : _mode == Mode.Online ? (_session != null ? _session.PlayerOf(0) : -1) : _mode == Mode.Match && _local.Slots.Count > 0 ? 0 : -1;
             _hud.Show(false, _free, _local, _state, _sim, _error, _menus.IsOpen || _cardScreen.Showing || (!playing && _mode != Mode.Replay));
             _hud.ReplaySave = _finished == null || _mode == Mode.Replay ? 0 : _finishedSaved ? 2 : 1;
             // hold View / Tab in a match: the scoreboard (cards and stats)
@@ -3099,6 +3216,9 @@ namespace UltraPuck.Game
         /// <summary>The rules from the Match settings (rounds, picking, cards offered, pick time, cards switched off).</summary>
         private Tuning MatchTuning(bool free) { return RulesTuning(PackRules(), free); }
 
+        /// <summary>Free play: the pause menu was open (its match settings are taken on when it closes).</summary>
+        private bool _freeRulesOpen;
+
         /// <summary>The match rules as a few bytes, to send to everyone online (the host's rules apply).</summary>
         /// <summary>Screenshots (hostlate): rounds mode on, each player picking, 3 s to pick, whatever the settings say (they aren't touched).</summary>
         private static bool _shotRules;
@@ -3121,8 +3241,10 @@ namespace UltraPuck.Game
             b.Add((byte)(Settings.CarryThrough ? Settings.CarryPercent : 0));
             // then Knock-away, in 5% steps (0..100 = 0..500%)
             b.Add((byte)(Settings.KnockAwayPercent / 5));
-            // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone, 4 = a new random rink every goal
-            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.RinkEveryGoal ? 4 : 0) | (Settings.WedgeOnly ? 8 : 0)));
+            // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone, 4 = a new random rink every goal,
+            // 8 = wedge-only pick-ups, 16 = uncapped hits, 32 = knocked flying
+            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.RinkEveryGoal ? 4 : 0) | (Settings.WedgeOnly ? 8 : 0)
+                | (Settings.NoSpeedCap ? 16 : 0) | (Settings.KnockedFlying ? 32 : 0)));
             // then the random rink seed, three bytes (0: the chosen rink)
             var seed = Settings.RinkSeed;
             b.Add((byte)(seed & 255)); b.Add((byte)((seed >> 8) & 255)); b.Add((byte)((seed >> 16) & 255));
@@ -3152,7 +3274,8 @@ namespace UltraPuck.Game
             for (var k = 0; k < n; k++) t.CardsOff[k] = rules[7 + k];
             if (rules.Length > 7 + n && rules[7 + n] > 0) { t.CarryThrough = true; t.CarryPercent = Mathf.Clamp(rules[7 + n], 1, 100); }
             if (rules.Length > 8 + n) t.KnockAwayPercent = Mathf.Clamp(rules[8 + n] * 5, 0, 500);
-            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; t.WedgeOnly = (rules[9 + n] & 8) != 0; }
+            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; t.WedgeOnly = (rules[9 + n] & 8) != 0;
+                t.NoSpeedCap = (rules[9 + n] & 16) != 0; t.KnockedFlying = (rules[9 + n] & 32) != 0; }
             return t;
         }
 
@@ -4938,6 +5061,8 @@ namespace UltraPuck.Game
                 // their own colours (Profile > Edit character > Colors): body on this team, and the symbol
                 var colours = ColoursOf(i);
                 _players[i].Paint(Cosmetics.Body(colours, pb.Team), Cosmetics.Accent(colours));
+                // online lag: dimmed with a black line through them while their controls aren't arriving (eased in and out)
+                _players[i].Lag = Mathf.MoveTowards(_players[i].Lag, pb.Lagging ? 1f : 0f, Clock.Dt * 6f);
                 _players[i].Disguise(DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
                 // RAGE: the meter, for the person holding the card only
                 if (pb.Stats.Rage > 0 && IsLocalPerson(i))

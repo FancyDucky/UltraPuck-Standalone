@@ -89,6 +89,39 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 1 Dec 2026): **Online lag no longer freezes everyone (protocol 131).** The host's
+  `NetSession.CheckLag`: a person whose controls are more than `LagStart` (36 ticks, 0.3 s) behind gets a lag span
+  (`Rollback.SetAway(p, known + 1, MaxValue, coast: true)`): nobody steers them (default input, they coast; not the
+  bot), `Confirmed` skips them so nobody waits, and `Advantage` ignores a PC whose seats all lag. Once their controls
+  are within `LagEnd` (18 ticks) for `LagSettle` (0.4 s), the span ends at their newest known tick. Lagging again
+  soon after reopens the last span (so no tick that was played as lag changes back). The Away message's flag byte:
+  1 left (bot), 2 lag (coast). `PlayerState.Lagging` (in Checksum) is set by `Rollback.Simulate`; drawn dimmed with a
+  black line (`PlayerView.Lag`). `Rollback.MaxPrediction` 48 -> 72 (0.6 s). If the host is the slow one everyone
+  still waits. Test `NetTests.ALaggingPcDoesNotFreezeTheOthers`; screenshot scene "lag".
+- unreleased (Claude, 1 Dec 2026): **Uncapped hits and Knocked flying are match settings (Misc), Match settings in
+  free play.** `Tuning.NoSpeedCap` / `KnockedFlying` (both on by default; `Settings.NoSpeedCap` / `KnockedFlying`,
+  PlayerPrefs `no_speed_cap` / `knocked_flying`), bits 16 / 32 of the rules byte after Knock-away (`PackRules`,
+  `RulesTuning`, `RulesView`). `Simulation.HowHard` caps at 1 when uncapped hits are off; the check's push is now x max(1, hard) (Counter's too),
+  so only checks past 1.5 dashes' speed push harder. Note: the push replaces the plain bounce (no bounce once the
+  pushed player is moving away), so a check already scaled with speed through the bounce; uncapped adds the gap
+  (66 vs 54 at 60 u/s in `FasterChecksKnockHarderWithNoCap`) plus Smash damage; `Fling` only flings with
+  Knocked flying on or for a raging check. Free play's pause menu has Match settings with just Cards and Misc
+  (`Menus.TabNames`), a "Restart free play" row, and the rules are taken on as the menu closes
+  (`Tuning.TakeRules` + Recompute in GameRunner's update; Carry-through / Knock-away go as commands as in a match).
+  Still protocol 130 (not released yet). Test `UncappedHitsAndKnockedFlyingCanBeSwitchedOff`; screenshot scene `freematch`.
+- unreleased (Claude, 1 Dec 2026): **Knockback for everyone, no speed cap, Smash damage kept, 10 s knock-outs, Show
+  speed (protocol 130).** `Simulation.Knock`: `hard` (closing speed / 15) has only its 0.4 floor now, no 1.0 cap (the
+  Counter branch too), so faster checks knock harder and add more Smash damage. RAGE's flung state is now everyone's:
+  `PlayerState.RageFlung/RageFlungTeam` renamed `Flung/FlungTeam`, `Tuning.RageFlungTime` -> `FlungTime`, set by
+  `Simulation.Fling` from any check by the other team, Puck Gun hits, shockwaves (not the goal blast) and Counter
+  turning a check or shockwave back: no puck, and the knocking team are walls (`Solid`). Smash: `SmashHit` 12 -> 18,
+  `FaceOff` no longer clears `Damage`; `KnockOut` does (any knock-out). `RespawnTime` 5 -> 10 (Smash knock-outs keep
+  `SmashRespawn` 3 s). Settings > Graphics "Show speed" (`Settings.ShowSpeed`, PlayerPrefs `show_speed`): km/h under the
+  FPS (`Hud.SpeedPlayer`: this PC's first player, the followed one in replays). Tests: `FasterChecksKnockHarderWithNoCap`,
+  `AnyCheckSendsPeopleFlying`, `SmashDamageStaysThroughFaceOffs`.
+- unreleased (Claude, 1 Dec 2026): **RAGE dash cooldown -90% (protocol 129).** `Simulation.DashRecharge` times
+  `Tuning.RageDashCooldown` (1/10) while `RageTime` is on (after the usual 0.1-5x card clamp, so it stacks with dash
+  cooldown cards). Rage card face: "Dash cooldown -90%". Test in `RageBuildsUpFromChecksAndWearsOff`.
 - unreleased (Claude, 30 Nov 2026): **Keep mouse in window (Settings > Controls, under Crosshair colour).**
   `Settings.KeepMouseIn` (PlayerPrefs `keep_mouse_in`: 0 Off, 1 While playing (default), 2 Always):
   `GameRunner.KeepMouseIn` sets `Cursor.lockState = Confined` while the window has focus and no controller is in use

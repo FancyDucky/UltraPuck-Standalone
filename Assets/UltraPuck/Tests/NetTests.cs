@@ -398,6 +398,83 @@ namespace UltraPuck.Tests
             foreach (var s in three) Assert.AreEqual(-1, s.DesyncTick, s.Problem);
         }
 
+        /// <summary>
+        /// A PC freezes for 1.5 s (a lag spike): the others don't wait for it, its players coast (Lagging) meanwhile,
+        /// and once it has caught up it steers them again, with every PC still identical.
+        /// </summary>
+        [Test, Timeout(300000)]
+        public void ALaggingPcDoesNotFreezeTheOthers()
+        {
+            var map = Rink();
+            System.Func<Simulation> make = () => new Simulation(map);
+            var net = new FakeNetwork(7) { Latency = 0.03, Jitter = 0.02, Loss = 0.03 };
+            var host = NetSession.Host(net.Add(), make, 1u);
+            var c1 = NetSession.Join(net.Add(), make, 1u);
+            var c2 = NetSession.Join(net.Add(), make, 1u);
+            host.SetLocalPlayers(new[] { new KeyValuePair<string, int>("H", 0) });
+            c1.SetLocalPlayers(new[] { new KeyValuePair<string, int>("A", 1) });
+            c2.SetLocalPlayers(new[] { new KeyValuePair<string, int>("B", 1) });
+            const double dt = 1.0 / 120.0;
+            var now = 0.0;
+            var all = new[] { host, c1, c2 };
+            var frozen = false;
+            System.Action tickNet = () => { now += dt; net.Advance(dt); foreach (var s in all) if (!(frozen && s == c2)) s.Update(now); };
+            for (var k = 0; k < 600 && host.Seats.Count < 3; k++) tickNet();
+            Assert.AreEqual(3, host.Seats.Count);
+            host.StartMatch(5u);
+            for (var k = 0; k < 600 && (c1.Current != NetSession.Stage.Playing || c2.Current != NetSession.Stage.Playing); k++) tickNet();
+            System.Action play = () =>
+            {
+                tickNet();
+                host.Step(new[] { Person(10, host.Match.LocalInputTick) });
+                c1.Step(new[] { Person(11, c1.Match.LocalInputTick) });
+                if (frozen) return;
+                // (a PC that fell behind runs a few ticks a frame until it's caught up, as the game does)
+                for (var n = 0; n < 4; n++)
+                {
+                    if (!c2.Step(new[] { Person(12, c2.Match.LocalInputTick) })) break;
+                    if (c2.Match.Tick >= host.Match.Tick) break;
+                }
+            };
+            for (var k = 0; k < 4 * 120; k++) play();
+            var me = c2.PlayerOf(0);
+            Assert.GreaterOrEqual(me, 0);
+            Assert.IsFalse(host.Seats[me].Lagging, "on time to start with");
+
+            // the spike: client 2 sends and hears nothing for 1.5 s
+            frozen = true;
+            var before = host.Match.Tick;
+            var c1Before = c1.Match.Tick;
+            for (var k = 0; k < 180; k++) play();
+            Assert.IsTrue(host.Seats[me].Lagging, "the host stopped waiting for them");
+            Assert.IsTrue(host.Match.State.Players[me].Lagging, "they coast, drawn dimmed");
+            Assert.IsFalse(host.Match.State.Players[me].Bot, "not handed to the bot");
+            Assert.Greater(host.Match.Tick - before, 140, "the host kept playing (it waited at most 0.3 s)");
+            Assert.Greater(c1.Match.Tick - c1Before, 130, "and so did the other client");
+
+            // back: it catches up and steers them again
+            frozen = false;
+            for (var k = 0; k < 8 * 120 && (host.Seats[me].Lagging || host.Match.State.Players[me].Lagging); k++) play();
+            Assert.IsFalse(host.Seats[me].Lagging, "caught up");
+            Assert.IsFalse(host.Match.State.Players[me].Lagging);
+            for (var k = 0; k < 3 * 120; k++) play();
+
+            var settle = host.Match.Tick;
+            for (var k = 0; k < 3000; k++)
+            {
+                var done = true;
+                foreach (var s in all) done &= s.Match.Confirmed >= settle;
+                if (done) break;
+                tickNet();
+                foreach (var s in all) s.Step(new[] { default(PlayerInput) });
+            }
+            for (var k = 0; k <= Rollback.RewindEvery; k++) { tickNet(); foreach (var s in all) s.Step(new[] { default(PlayerInput) }); }
+            var h = host.Match.SavedAt(settle).Checksum();
+            Assert.AreEqual(h, c1.Match.SavedAt(settle).Checksum(), "client 1 matches the host");
+            Assert.AreEqual(h, c2.Match.SavedAt(settle).Checksum(), "the one who lagged matches too");
+            foreach (var s in all) Assert.AreEqual(-1, s.DesyncTick, s.Problem);
+        }
+
         /// <summary>The host takes a bot out mid-match: every PC drops the same one and they stay identical.</summary>
         [Test, Timeout(300000)]
         public void TheHostTakesABotOutOnline()

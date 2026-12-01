@@ -234,6 +234,13 @@ namespace UltraPuck.Game
         /// <summary>Knocked out of the rink (the camera leaves them out).</summary>
         public bool Out;
 
+        /// <summary>Online lag: 0 as usual, 1 dimmed with a black line through them (their controls aren't arriving).</summary>
+        public float Lag;
+        private float _lagShown;
+        private Transform _lagLine;
+        private Mesh _lagLineMesh;
+        private static readonly Color LagDark = new Color(0.1f, 0.1f, 0.12f);
+
         public PlayerView(int team, float radius, Transform parent, int symbol)
         {
             _r = radius;
@@ -348,6 +355,15 @@ namespace UltraPuck.Game
             // the player's own symbol (doesn't turn with the player, so it always reads the same)
             _symbolMesh = Symbols.Mesh(symbol, radius * 0.95f, Color.white);
             Draw.Make("Symbol", _unsquash, _symbolMesh, 13);
+            // lagging: a thick black line through them, corner to corner, with a pale edge so it reads on dark colours
+            _lagLine = new GameObject("LagLine").transform;
+            _lagLine.SetParent(_unsquash, false);
+            _lagLine.localRotation = Quaternion.Euler(0f, 0f, -45f);
+            var lagLen = radius * 1.35f;
+            Draw.Make("Edge", _lagLine, Draw.Rect(new Vector2(-lagLen - 0.05f, -radius * 0.17f - 0.05f), new Vector2(lagLen + 0.05f, radius * 0.17f + 0.05f), new Color(1f, 1f, 1f, 0.35f)), 14);
+            _lagLineMesh = Draw.Rect(new Vector2(-lagLen, -radius * 0.17f), new Vector2(lagLen, radius * 0.17f), Color.black);
+            Draw.Make("Line", _lagLine, _lagLineMesh, 15);
+            _lagLine.gameObject.SetActive(false);
             _ownBody = Palette.Team(team);
             _ownFront = Palette.TeamTint(team);
             // the charge bar turns with the player: it starts behind them and wraps round both sides to the front
@@ -427,15 +443,19 @@ namespace UltraPuck.Game
             own = Mathf.Clamp01(own);
             rage = Mathf.Clamp01(rage);
             counter = Mathf.Clamp01(counter);
-            if (Mathf.Abs(own - _ownShown) < 0.002f && Mathf.Abs(rage - _rageShown) < 0.002f && Mathf.Abs(counter - _counterShown) < 0.002f) return;
+            var lag = Mathf.Clamp01(Lag);
+            if (_lagLine != null && _lagLine.gameObject.activeSelf != lag > 0.01f) _lagLine.gameObject.SetActive(lag > 0.01f);
+            if (Mathf.Abs(own - _ownShown) < 0.002f && Mathf.Abs(rage - _rageShown) < 0.002f && Mathf.Abs(counter - _counterShown) < 0.002f && Mathf.Abs(lag - _lagShown) < 0.002f) return;
             _ownShown = own;
             _rageShown = rage;
             _counterShown = counter;
+            if (Mathf.Abs(lag - _lagShown) >= 0.002f && _symbolMesh != null) Draw.Recolor(_symbolMesh, Color.Lerp(_accent, LagDark, lag * 0.6f));
+            _lagShown = lag;
             var other = 1 - _ownTeam;
             var fill = Color.Lerp(HueShift(Palette.Team(other), _ownBody, own), RageGreen, rage);
             var front = Color.Lerp(HueShift(Palette.TeamTint(other), _ownFront, own), RageTint, rage);
-            Draw.Recolor(_fillMesh, Color.Lerp(fill, CounterPurple, counter));
-            Draw.Recolor(_frontMesh, Color.Lerp(front, CounterTint, counter));
+            Draw.Recolor(_fillMesh, Color.Lerp(Color.Lerp(fill, CounterPurple, counter), LagDark, lag * 0.65f));
+            Draw.Recolor(_frontMesh, Color.Lerp(Color.Lerp(front, CounterTint, counter), LagDark, lag * 0.65f));
         }
         private float _counterShown;
         private static readonly Color CounterPurple = new Color(0.62f, 0.32f, 1f), CounterTint = new Color(0.85f, 0.72f, 1f);

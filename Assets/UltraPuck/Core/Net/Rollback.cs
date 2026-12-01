@@ -16,8 +16,8 @@ namespace UltraPuck.Core.Net
     {
         /// <summary>Ticks of history kept (about 2 s at 120 a second); more than the furthest we ever rewind.</summary>
         public const int Ring = 256;
-        /// <summary>How far ahead of the slowest player's confirmed controls we may run before waiting (0.4 s).</summary>
-        public const int MaxPrediction = 48;
+        /// <summary>How far ahead of the slowest player's confirmed controls we may run before waiting (0.6 s).</summary>
+        public const int MaxPrediction = 72;
         /// <summary>
         /// Rewind at most this often (ticks). With several players, late controls arrive nearly every tick; replaying
         /// for each one costs the game many times over (too much for a Steam Deck), so corrections are gathered and
@@ -41,6 +41,8 @@ namespace UltraPuck.Core.Net
         private int _tick;                                       // the next tick to simulate
         // a person who left mid-match: the bot plays them from _awayFrom until _awayUntil (when they're back), per player
         private readonly int[] _awayFrom, _awayUntil;
+        // ...or a person lagging: from _awayFrom until _awayUntil nobody steers them (they coast), and nobody waits for them
+        private readonly bool[] _coast;
         private readonly int _startTick;
         private int _rewindTo = int.MaxValue;
 
@@ -65,6 +67,7 @@ namespace UltraPuck.Core.Net
             _last = new PlayerInput[Players];
             _awayFrom = new int[Players];
             _awayUntil = new int[Players];
+            _coast = new bool[Players];
             for (var p = 0; p < Players; p++) { _awayFrom[p] = int.MaxValue; _awayUntil[p] = int.MaxValue; }
             _tick = startTick;
             _startTick = startTick;
@@ -110,11 +113,14 @@ namespace UltraPuck.Core.Net
         /// (int.MaxValue: not back yet): the bot plays them meanwhile. Every PC must be told the same ticks; if this
         /// changes ticks already played, they're played again.
         /// </summary>
-        public void SetAway(int p, int from, int until)
+        /// <param name="coast">Lagging, not gone: nobody steers them meanwhile (they coast), instead of the bot.</param>
+        public void SetAway(int p, int from, int until, bool coast = false)
         {
             if (p < 0 || p >= Players || _bot[p]) return;
-            if (from == _awayFrom[p] && until == _awayUntil[p]) return;
+            if (from == _awayFrom[p] && until == _awayUntil[p] && coast == _coast[p]) return;
             var changed = Math.Min(from == _awayFrom[p] ? int.MaxValue : Math.Min(from, _awayFrom[p]), until == _awayUntil[p] ? int.MaxValue : Math.Min(until, _awayUntil[p]));
+            if (coast != _coast[p]) changed = Math.Min(changed, Math.Min(from, _awayFrom[p]));
+            _coast[p] = coast;
             _awayFrom[p] = from;
             _awayUntil[p] = until;
             // back at `until`: their controls before then aren't needed
@@ -128,6 +134,8 @@ namespace UltraPuck.Core.Net
 
         public int AwayFrom(int p) { return p >= 0 && p < Players ? _awayFrom[p] : int.MaxValue; }
         public int AwayUntil(int p) { return p >= 0 && p < Players ? _awayUntil[p] : int.MaxValue; }
+        /// <summary>Player <paramref name="p"/>'s away time is lag (they coast), not having left (the bot plays them).</summary>
+        public bool CoastOf(int p) { return p >= 0 && p < Players && _coast[p]; }
 
         /// <summary>The bot is playing person <paramref name="p"/> at tick <paramref name="t"/> (they left).</summary>
         public bool AwayAt(int p, int t) { return p >= 0 && p < Players && t >= _awayFrom[p] && t < _awayUntil[p]; }
@@ -211,8 +219,14 @@ namespace UltraPuck.Core.Net
             for (var p = 0; p < Players; p++)
             {
                 PlayerInput i;
-                // away: the bot plays them (part of the game, so the same on every PC that knows the same ticks)
-                if (!_bot[p] && p < _state.Players.Length) _state.Players[p].Bot = AwayAt(p, t);
+                // away: the bot plays them (part of the game, so the same on every PC that knows the same ticks);
+                // lagging: nobody steers them, they coast (and are drawn dimmed)
+                if (!_bot[p] && p < _state.Players.Length)
+                {
+                    var away = AwayAt(p, t);
+                    _state.Players[p].Bot = away && !_coast[p];
+                    _state.Players[p].Lagging = away && _coast[p];
+                }
                 if (_bot[p] || AwayAt(p, t)) i = default(PlayerInput); // the bots (and anyone a person isn't steering) are thought for in Route
                 else if (_inputTick[k, p] == t) i = _input[k, p];
                 else i = Guess(p, t);

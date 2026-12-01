@@ -79,6 +79,12 @@ namespace UltraPuck.Game
 
         private float _fpsTimer;
         private int _fpsFrames, _fpsShown;
+        /// <summary>The player whose speed Show speed shows (this PC's first player; -1: none), and the number shown.</summary>
+        public int SpeedPlayer = -1;
+        /// <summary>Screenshot runs: FPS and speed shown without touching the player's settings.</summary>
+        public static bool ShotOverlay;
+        private int _speedShown = -1;
+        private float _speedTimer;
         private GUIStyle _fpsStyle;
 
         /// <param name="covered">A menu or the card screen is up: keep the score and messages out of the way.</param>
@@ -89,7 +95,7 @@ namespace UltraPuck.Game
             if (kb != null && !Menus.Typing && !LocalPlayers.Blocked && (kb.leftBracketKey.wasPressedThisFrame || kb.rightBracketKey.wasPressedThisFrame))
                 Settings.UiScale += kb.rightBracketKey.wasPressedThisFrame ? 0.1f : -0.1f;
             // count once per Update (OnGUI runs more than once a frame)
-            if (Settings.ShowFps)
+            if (Settings.ShowFps || ShotOverlay)
             {
                 _fpsFrames++;
                 _fpsTimer += Clock.Dt;
@@ -99,6 +105,14 @@ namespace UltraPuck.Game
                     _fpsFrames = 0;
                     _fpsTimer = 0f;
                 }
+            }
+            // Show speed: a few times a second, so the number can be read (a unit is a metre: km/h is 3.6 times units a second)
+            _speedTimer += Clock.Dt;
+            if (!(Settings.ShowSpeed || ShotOverlay) || state == null || SpeedPlayer < 0 || SpeedPlayer >= state.Players.Length || state.Players[SpeedPlayer].OutTime.Raw > 0) _speedShown = -1;
+            else if (_speedTimer >= 0.1f || _speedShown < 0)
+            {
+                _speedTimer = 0f;
+                _speedShown = Mathf.RoundToInt((float)state.Players[SpeedPlayer].Vel.Length.ToDouble() * 3.6f);
             }
         }
 
@@ -668,10 +682,12 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(p.x - d, p.y - d, d * 2f, d * 2f), c, d);
         }
 
-        /// <summary>Tiny FPS in the top-left, like Steam's overlay (doesn't follow UI size).</summary>
+        /// <summary>Tiny FPS in the top-left, like Steam's overlay (doesn't follow UI size), and Show speed under it.</summary>
         private void DrawFps()
         {
-            if (!Settings.ShowFps || Event.current.type != EventType.Repaint) return;
+            var fps = Settings.ShowFps || ShotOverlay;
+            var speed = (Settings.ShowSpeed || ShotOverlay) && _speedShown >= 0;
+            if ((!fps && !speed) || Event.current.type != EventType.Repaint) return;
             if (_fpsStyle == null)
             {
                 _fpsStyle = new GUIStyle(GUI.skin.label)
@@ -685,7 +701,9 @@ namespace UltraPuck.Game
             }
             var prev = GUI.matrix;
             GUI.matrix = Matrix4x4.identity;
-            GUI.Label(new Rect(6f, 4f, 64f, 18f), _fpsShown.ToString(), _fpsStyle);
+            var y = 4f;
+            if (fps) { GUI.Label(new Rect(6f, y, 64f, 18f), _fpsShown.ToString(), _fpsStyle); y += 15f; }
+            if (speed) GUI.Label(new Rect(6f, y, 120f, 18f), _speedShown + " km/h", _fpsStyle);
             GUI.matrix = prev;
         }
 

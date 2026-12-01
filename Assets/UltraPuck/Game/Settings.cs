@@ -78,6 +78,13 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("card_fx", value ? 1 : 0); }
         }
 
+        /// <summary>Your player's speed (km/h) in the top-left corner, under the FPS number if that's on.</summary>
+        public static bool ShowSpeed
+        {
+            get { return PlayerPrefs.GetInt("show_speed", 0) != 0; }
+            set { PlayerPrefs.SetInt("show_speed", value ? 1 : 0); }
+        }
+
         /// <summary>Small FPS number in the top-left corner (like Steam's overlay).</summary>
         public static bool ShowFps
         {
@@ -431,6 +438,20 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("wavedash_all", value ? 1 : 0); }
         }
 
+        /// <summary>Uncapped hits: the faster a check, the harder it lands, with no top limit. On by default.</summary>
+        public static bool NoSpeedCap
+        {
+            get { return PlayerPrefs.GetInt("no_speed_cap", 1) != 0; }
+            set { PlayerPrefs.SetInt("no_speed_cap", value ? 1 : 0); }
+        }
+
+        /// <summary>Knocked flying: any knockback from the other team sends you flying (no puck, you bounce off them). On by default.</summary>
+        public static bool KnockedFlying
+        {
+            get { return PlayerPrefs.GetInt("knocked_flying", 1) != 0; }
+            set { PlayerPrefs.SetInt("knocked_flying", value ? 1 : 0); }
+        }
+
         /// <summary>Wedge-only pick-ups: the puck can only be picked up with your wedge, not by touching your body. Off by default.</summary>
         public static bool WedgeOnly
         {
@@ -570,7 +591,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class RulesView
     {
-        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal, WedgeOnly;
+        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal, WedgeOnly, NoSpeedCap = true, KnockedFlying = true;
         /// <summary>The host's random rink seed (0: none).</summary>
         public int RinkSeed;
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;
@@ -589,7 +610,7 @@ namespace UltraPuck.Game
             v.CardsOff = n;
             if (r.Length > 7 + n && r[7 + n] > 0) { v.Carry = true; v.CarryPercent = r[7 + n]; }
             if (r.Length > 8 + n) v.KnockPercent = r[8 + n] * 5;
-            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; v.WedgeOnly = (r[9 + n] & 8) != 0; }
+            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; v.WedgeOnly = (r[9 + n] & 8) != 0; v.NoSpeedCap = (r[9 + n] & 16) != 0; v.KnockedFlying = (r[9 + n] & 32) != 0; }
             v.RinkSeed = SeedOf(r);
             return v;
         }

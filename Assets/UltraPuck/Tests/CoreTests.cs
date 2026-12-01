@@ -1017,7 +1017,8 @@ namespace UltraPuck.Tests
                 goals[0] += score[0]; goals[1] += score[1];
             }
             TestContext.WriteLine(file + ": goals red " + goals[0] + ", blue " + goals[1]);
-            Assert.Greater(goals[0] + goals[1], 6, "goals: red " + goals[0] + " blue " + goals[1]);
+            // (more than 4: since every check sends people flying, away from the puck, the U rink's bunched-up bends see fewer)
+            Assert.Greater(goals[0] + goals[1], 4, "goals: red " + goals[0] + " blue " + goals[1]);
             Assert.Greater(goals[0], 0); Assert.Greater(goals[1], 0);
         }
 

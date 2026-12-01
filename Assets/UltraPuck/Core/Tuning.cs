@@ -225,26 +225,29 @@ namespace UltraPuck.Core
         /// </summary>
         public Fix KnockMaxSpeed = Fix.FromInt(80);
         /// <summary>
-        /// RAGE's checks: the usual dash, but the other team's players are knocked <see cref="RageHitHarder"/> times as
-        /// hard on top of the raging knockback, and fly for up to <see cref="RageFlungTime"/> (until they slow to
-        /// skating speed): no touching the puck, and they bounce off the raging player's team, who don't move. A raging
+        /// Knocked flying: anyone knocked back by the other team (a check, Puck Gun, Shockwave, Counter) flies for up to
+        /// <see cref="FlungTime"/> (until they slow to skating speed): no touching the puck, and they bounce off that
+        /// team's players, who don't move. RAGE's checks: the usual dash, but <see cref="RageHitHarder"/> times as hard
+        /// on top of the raging knockback. A raging
         /// player never knocks a teammate about (they bounce off each other). Raging, you can't take the puck, and you
         /// smash through Stone Walls.
         /// </summary>
-        public Fix RageHitHarder = Fix.Ratio(3, 2), RageFlungTime = Fix.Ratio(3, 2);
+        public Fix RageHitHarder = Fix.Ratio(3, 2), FlungTime = Fix.Ratio(3, 2);
+        /// <summary>RAGE: the dash cooldown while raging, times this (90% shorter).</summary>
+        public Fix RageDashCooldown = Fix.Ratio(1, 10);
         /// <summary>
         /// Knock-outs: a raging check on someone holding a Featherweight card always sends them flying out of the rink
         /// (everyone else just goes bouncing round the rink); anyone ending up outside the rink is out too. They come back at their spawn after
         /// <see cref="RespawnTime"/>, in a pillar of light lasting <see cref="RespawnShow"/>.
         /// </summary>
-        public Fix RespawnTime = Fix.FromInt(5), RespawnShow = Fix.Ratio(6, 5);
+        public Fix RespawnTime = Fix.FromInt(10), RespawnShow = Fix.Ratio(6, 5);
         /// <summary>
         /// Smash (chaos card): a check adds up to <see cref="SmashHit"/> % damage (by how squarely it landed and the
         /// checker's Knockback Given), and knocks 1 + damage/100 times as hard. For <see cref="SmashFlightTime"/> after a
         /// check, hitting the boards at <see cref="SmashOutSpeed"/> or more with at least <see cref="SmashMinDamage"/> %
         /// knocks them out of the rink, back after <see cref="SmashRespawn"/> at 0 %. Brake pressed up to
         /// <see cref="TechWindow"/> before hitting the boards is a tech (stopped dead, no knock-out); after a press, no
-        /// other counts for <see cref="TechLockout"/>. Damage goes back to 0 at every face-off; it tops out at <see cref="SmashMaxDamage"/>.
+        /// other counts for <see cref="TechLockout"/>. Damage stays through goals (only a knock-out puts it back to 0); it tops out at <see cref="SmashMaxDamage"/>.
         /// </summary>
         /// <summary>
         /// Smash's flight: checks knock 1 + damage / <see cref="SmashKnockPer"/> times as hard; the flight lasts
@@ -262,7 +265,7 @@ namespace UltraPuck.Core
         /// 100 %, like a pinball. Steering stays as usual.
         /// </summary>
         public Fix SmashFlightEnd = Fix.FromInt(10), SmashBounceMax = Fix.Ratio(9, 10);
-        public Fix SmashHit = Fix.FromInt(12), SmashFlightTime = Fix.Ratio(3, 2), SmashOutSpeed = Fix.FromInt(20), SmashMinDamage = Fix.FromInt(130),
+        public Fix SmashHit = Fix.FromInt(18), SmashFlightTime = Fix.Ratio(3, 2), SmashOutSpeed = Fix.FromInt(20), SmashMinDamage = Fix.FromInt(130),
             SmashRespawn = Fix.FromInt(3), TechWindow = Fix.Ratio(1, 5), TechLockout = Fix.Ratio(3, 5), SmashMaxDamage = Fix.FromInt(999);
         /// <summary>
         /// Portal Gun (utility): a portal is as long as a net's back wall. The shot flies at <see cref="PortalShotSpeed"/>
@@ -321,6 +324,16 @@ namespace UltraPuck.Core
         public bool RinkEveryGoal;
         /// <summary>Wedge-only pick-ups: the puck (and More Pucks' extra pucks) can only be taken with the wedge in front, not by touching your body. Bit 8 of the rules byte after Knock-away.</summary>
         public bool WedgeOnly;
+        /// <summary>
+        /// Uncapped hits: how hard a check lands keeps growing with the checker's speed into the other player (twice as fast,
+        /// twice as hard). Off: no harder past 1.5 dashes' speed (as before 0.1.98). Bit 16 of the rules byte after Knock-away.
+        /// </summary>
+        public bool NoSpeedCap = true;
+        /// <summary>
+        /// Knocked flying: any knockback from the other team (check, Puck Gun, Shockwave, Counter) sends you flying: no puck,
+        /// and you bounce off that team, who don't move. Off: only RAGE's checks do. Bit 32 of the rules byte after Knock-away.
+        /// </summary>
+        public bool KnockedFlying = true;
         /// <summary>The count before a face-off: 3, 2, 1, go.</summary>
         public Fix CountdownTime = Fix.FromInt(3);
         /// <summary>After a card pick: this long before the countdown starts, so the cards finish flying off first.</summary>
@@ -346,6 +359,17 @@ namespace UltraPuck.Core
         public Fix Dt { get { return Fix.Ratio(1, TicksPerSecond); } }
 
         /// <summary>The settings for free play: no goal limit, no countdown, a short celebration.</summary>
+        /// <summary>
+        /// Free play: the match settings changed from the pause menu, taken on straight away (the rules that need no restart;
+        /// Carry-through and Knock-away go as commands).
+        /// </summary>
+        public void TakeRules(Tuning from)
+        {
+            TeamVote = from.TeamVote; SameDraw = from.SameDraw; MultiUtility = from.MultiUtility; CardsOff = from.CardsOff;
+            CardsOffered = from.CardsOffered; PickTime = from.PickTime; MultiChaos = from.MultiChaos; WavedashForAll = from.WavedashForAll;
+            WedgeOnly = from.WedgeOnly; NoSpeedCap = from.NoSpeedCap; KnockedFlying = from.KnockedFlying;
+        }
+
         public static Tuning ForFreePlay()
         {
             return new Tuning { FreePlay = true, GoalsToWin = 0, CountdownTime = Fix.Zero, CelebrateTime = Fix.One, CardsAfterGoals = false };

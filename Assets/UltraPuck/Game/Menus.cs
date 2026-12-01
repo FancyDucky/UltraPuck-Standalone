@@ -121,7 +121,10 @@ namespace UltraPuck.Game
 
         private static readonly string[] MatchTabNames = { "General", "Cards", "Misc", "Players" };
         /// <summary>Match settings tabs: Players only in a match (and only for whoever can change things).</summary>
-        private int MatchTabCount { get { return MatchFromLobby || ReadOnly ? 3 : 4; } }
+        private int MatchTabCount { get { return FreePlay ? 2 : MatchFromLobby || ReadOnly ? 3 : 4; } }
+        /// <summary>Free play: just Cards and Misc (no score, time or players to manage).</summary>
+        private static readonly string[] FreePlayTabNames = { "Cards", "Misc" };
+        private string[] TabNames { get { return FreePlay ? FreePlayTabNames : MatchTabNames; } }
 
         private bool _settingsFromLobby;
         private int _focus, _tab;
@@ -226,7 +229,7 @@ namespace UltraPuck.Game
                         });
                     _rows.Add(Button("Cards", () => { Close(); if (OnGetCard != null) OnGetCard(); }));
                 }
-                if (!FreePlay && ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch()))) _rows.Add(Button("Match settings", OpenMatch));
+                if ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch())) _rows.Add(Button("Match settings", OpenMatch));
                 if (!FreePlay && TeamPlayers != null && TeamPlayers().Count > 0) _rows.Add(Button("Change team", OpenTeam));
                 _rows.Add(Button("Settings", () => OpenSettings(false)));
                 if (!FreePlay && OnBackToLobby != null && CanBackToLobby != null && CanBackToLobby())
@@ -249,14 +252,17 @@ namespace UltraPuck.Game
             if (Current == Page.Match)
             {
                 _matchTab = Mathf.Clamp(_matchTab, 0, MatchTabCount - 1);
-                switch (_matchTab)
+                switch (FreePlay ? _matchTab + 1 : _matchTab)
                 {
                     case 0: GeneralRows(); break;
                     case 1: CardRows(); break;
                     case 2: MiscRows(); break;
                     default: PlayerRows(); break;
                 }
-                if (!MatchFromLobby && !ReadOnly)
+                if (!MatchFromLobby && !ReadOnly && FreePlay)
+                    _rows.Add(new Row { Label = "Restart free play", Press = () => { var map = _pendingMap; Close(); if (OnRestart != null) OnRestart(map); },
+                        Hint = "Free play again from the start with these settings, everyone's cards gone. (Most settings change as soon as you close the menu.)" });
+                else if (!MatchFromLobby && !ReadOnly)
                 {
                     _rows.Add(new Row { Label = "Restart match with these settings", Press = () => { var map = _pendingMap; Close(); if (OnRestart != null) OnRestart(map); },
                         Hint = "Starts the match again from 0 : 0 with these settings, everyone's cards gone. Online, for everyone." });
@@ -315,6 +321,7 @@ namespace UltraPuck.Game
                     cap.Enabled = () => !Settings.VSync;
                     _rows.Add(cap);
                     _rows.Add(Switch("Show FPS", () => Settings.ShowFps, v => Settings.ShowFps = v, "A small frame-rate number in the top-left corner."));
+                    _rows.Add(Switch("Show speed", () => Settings.ShowSpeed, v => Settings.ShowSpeed = v, "Your player's speed in km/h, in the top-left corner under the FPS."));
                     _rows.Add(Slider("UI size", () => (Settings.UiScale - 0.6f) / 1.4f, v => Settings.UiScale = 0.6f + v * 1.4f, v => Mathf.RoundToInt((0.6f + v * 1.4f) * 100f) + "%"));
                     _rows.Add(Switch("Puck trail", () => Settings.PuckTrail, v => Settings.PuckTrail = v));
                     _rows.Add(Switch("Card effects", () => Settings.CardEffects, v => Settings.CardEffects = v, "Holo, foil and polychrome finishes, glare and sparkle on cards."));
@@ -602,18 +609,22 @@ namespace UltraPuck.Game
                 _rows.Add(new Row { Label = "Goal replays", Value = () => OnOff(r.Replays), Hint = hint });
                 _rows.Add(new Row { Label = "Wedge-only pick-ups", Value = () => OnOff(r.WedgeOnly), Hint = hint });
                 _rows.Add(new Row { Label = "Wavedash for everyone", Value = () => OnOff(r.WavedashForAll), Hint = hint });
+                _rows.Add(new Row { Label = "Uncapped hits", Value = () => OnOff(r.NoSpeedCap), Hint = hint });
+                _rows.Add(new Row { Label = "Knocked flying", Value = () => OnOff(r.KnockedFlying), Hint = hint });
                 // Carry-through can change mid-match: the match's own when there is one
                 _rows.Add(new Row { Label = "Carry-through", Value = () => { var s = Live(); return OnOff(s != null ? s.CarryOn : r.Carry); }, Hint = hint });
                 _rows.Add(new Row { Label = "Carry-through strength", Value = () => { var s = Live(); return (s != null ? s.CarryPercent : r.Carry ? r.CarryPercent : Settings.CarryPercent) + "%"; }, Hint = hint });
                 _rows.Add(new Row { Label = "Knock-away", Value = () => { var s = Live(); return (s != null ? s.KnockPercent : r.KnockPercent) + "%"; }, Hint = hint });
                 return;
             }
-            var restart = MatchFromLobby ? "" : " Changes when the match restarts.";
+            var restart = MatchFromLobby ? "" : FreePlay ? " Changes when you close the menu." : " Changes when the match restarts.";
             _rows.Add(Switch("Goal replays", () => Settings.Replays, v => Settings.Replays = v, "Every goal is shown again, up to 10 seconds back, in slow motion on the big moments. Everyone pressing A skips it (bots always agree)."));
             _rows.Add(Switch("Wedge-only pick-ups", () => Settings.WedgeOnly, v => Settings.WedgeOnly = v,
                 "On: you can only pick up the puck with your wedge (the arrow in front). Touching it with the rest of your body just bumps it." + restart + " Online, the host's applies."));
             _rows.Add(Switch("Wavedash for everyone", () => Settings.WavedashForAll, v => Settings.WavedashForAll = v,
                 "On: everyone has the Wavedash card all match (picking up the puck refills your dashes), and it's never offered." + restart));
+            _rows.Add(Switch("Uncapped hits", () => Settings.NoSpeedCap, v => Settings.NoSpeedCap = v, "On: the faster you check someone, the harder they're knocked (and the more Smash damage), with no top limit. Off: hits stop getting harder past about 1.5 dashes' speed." + restart + " Online, the host's applies."));
+            _rows.Add(Switch("Knocked flying", () => Settings.KnockedFlying, v => Settings.KnockedFlying = v, "On: any knockback from the other team (checks, Puck Gun, Shockwave, Counter) sends you flying for a moment: you can't touch the puck, and you bounce off that team's players, who don't move. Off: only RAGE's checks do." + restart + " Online, the host's applies."));
             CarryKnockRows();
         }
 
@@ -714,6 +725,8 @@ namespace UltraPuck.Game
             _rows.Add(new Row { Label = "Random rink", Value = () => Settings.RinkSeedText(r.RinkSeed), Hint = hint });
             _rows.Add(new Row { Label = "New rink every goal", Value = () => OnOff(r.RinkEveryGoal), Hint = hint });
             _rows.Add(new Row { Label = "Wedge-only pick-ups", Value = () => OnOff(r.WedgeOnly), Hint = hint });
+            _rows.Add(new Row { Label = "Uncapped hits", Value = () => OnOff(r.NoSpeedCap), Hint = hint });
+            _rows.Add(new Row { Label = "Knocked flying", Value = () => OnOff(r.KnockedFlying), Hint = hint });
             if (Cards != null) _rows.Add(new Row { Label = "Cards", Value = () => Mathf.Max(0, Cards.Cards.Count - r.CardsOff) + " of " + Cards.Cards.Count + " on", Hint = hint });
             // Carry-through can change mid-match: the match's own when there is one
             _rows.Add(new Row { Label = "Carry-through", Value = () => { var s = Live(); return OnOff(s != null ? s.CarryOn : r.Carry); }, Hint = hint });
@@ -951,7 +964,7 @@ namespace UltraPuck.Game
             {
                 if (Current == Page.Match) return true;
                 if (Current != Page.Settings || _settingsFromLobby) return false;
-                return _settingsFromMatch || (!FreePlay && ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch())));
+                return _settingsFromMatch || (CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch());
             }
         }
 
@@ -1505,7 +1518,7 @@ namespace UltraPuck.Game
                 var r = new Rect(x0 + i * (tabW + gap), y, tabW, tabH);
                 if (r.Contains(Ui.Mouse) && Ui.TakeClick()) { if (_matchTab != i) Sound.Move(); _matchTab = i; _focus = 0; _first = 0; _focusY = -1f; }
                 var on = i == _matchTab;
-                Ui.Label(r, MatchTabNames[i], Ui.Font(18, on, TextAnchor.MiddleCenter), on ? new Color(0.08f, 0.08f, 0.09f) : Ui.TextDim, !on);
+                Ui.Label(r, TabNames[i], Ui.Font(18, on, TextAnchor.MiddleCenter), on ? new Color(0.08f, 0.08f, 0.09f) : Ui.TextDim, !on);
             }
         }
 
