@@ -29,53 +29,6 @@ namespace UltraPuck.Game
         private string _address;
         private bool _typing;
 
-        /// <summary>
-        /// The host's "Remove a player" row (lobby options, and the pause menu's match settings): left / right go through
-        /// the other PCs in the game, a press asks "press again", the second press removes them.
-        /// </summary>
-        internal static class KickRow
-        {
-            private static int _pick;
-            private static int _armedPeer = -1;
-            private static float _armedAt = -10f;
-
-            private static bool Pick(NetSession s, out KeyValuePair<int, string> who)
-            {
-                who = default(KeyValuePair<int, string>);
-                var list = s != null ? s.Kickable() : new List<KeyValuePair<int, string>>();
-                if (list.Count == 0) return false;
-                _pick = ((_pick % list.Count) + list.Count) % list.Count;
-                who = list[_pick];
-                return true;
-            }
-
-            public static string Value(NetSession s)
-            {
-                KeyValuePair<int, string> who;
-                if (!Pick(s, out who)) return "Nobody else here";
-                var armed = _armedPeer == who.Key && Time.unscaledTime - _armedAt < 3f;
-                return armed ? "Press again to remove " + who.Value : who.Value;
-            }
-
-            public static void Step(int d) { _pick += d; _armedPeer = -1; }
-
-            public static void Press(NetSession s)
-            {
-                KeyValuePair<int, string> who;
-                if (!Pick(s, out who)) { Sound.Deny(); return; }
-                if (_armedPeer == who.Key && Time.unscaledTime - _armedAt < 3f)
-                {
-                    Sound.Select();
-                    s.Kick(who.Key);
-                    _armedPeer = -1;
-                    return;
-                }
-                _armedPeer = who.Key;
-                _armedAt = Time.unscaledTime;
-                Sound.Move();
-            }
-        }
-
         private sealed class Row
         {
             public string Label, Detail;
@@ -107,7 +60,6 @@ namespace UltraPuck.Game
             if (page == Page.Character && Current != Page.Character) { _nextBoom = Time.unscaledTime + 0.8f; _swatches = -1; _charTab = 0; _charTabX = -1f; }
             if (Runner != null) Runner.PreviewLooks = page == Page.Character;
             if (Runner != null && (page == Page.Character) != (Current == Page.Character)) Runner.CharacterRink(page == Page.Character); // (the Hockey Rink behind it)
-            if (page != Page.OnlineLobby && page != Page.Friends) OptionsOpen = false;
             if (page == Page.Title && Current != Page.Title) _titleAt = Time.unscaledTime;
             if (page != Page.Main) _leftTitleAt = -100f;
             Current = page;
@@ -151,26 +103,17 @@ namespace UltraPuck.Game
             return _titleMouseHeld || Time.unscaledTime - _leftTitleAt < TitleScreen.LeaveTime;
         }
 
-        /// <summary>The online lobby's options panel is open (the host's settings, inviting, leaving).</summary>
-        public bool OptionsOpen { get; private set; }
-        private float _optionsAt;
+        /// <summary>The lobby's own controls (joining, switching team) are on hold: the invite page is on top.</summary>
+        public bool LobbyBusy { get { return Current == Page.Friends; } }
 
-        /// <summary>The lobby's own controls (joining, switching team) are on hold: a panel or page is on top.</summary>
-        public bool LobbyBusy { get { return OptionsOpen || Current == Page.Friends; } }
+        /// <summary>Open or close the lobby's match settings (for the screenshots).</summary>
+        public void ShowOptions(bool open) { if (open) Runner.OpenMatchSettings(); else Runner.CloseMenus(); }
 
-        private void OpenOptions(bool open)
+        /// <summary>The online lobby's invite page: your Steam friends who are online (Triangle / Y, or I).</summary>
+        public void InviteFriends()
         {
-            if (open == OptionsOpen) return;
-            OptionsOpen = open;
-            _focus = 0; _focusY = -1f; _optionsAt = Time.unscaledTime;
-        }
-
-        /// <summary>Open or close the online lobby's options (for the screenshots).</summary>
-        public void ShowOptions(bool open) { OpenOptions(open); }
-
-        private void InviteFriends()
-        {
-            if (SteamNet.OverlayWorks) { SteamNet.Invite(); return; }
+            if (!SteamNet.InLobby) { Sound.Deny(); Toasts.Show("Inviting friends needs a game hosted on Steam.", 3f); return; }
+            Sound.Select();
             _friends = SteamNet.OnlineFriends();
             _friendsAt = Time.unscaledTime;
             Show(Page.Friends);
@@ -275,88 +218,6 @@ namespace UltraPuck.Game
                     _rows.Add(new Row { Label = SteamNet.Searching ? "Searching..." : "Refresh", Press = SteamNet.Search, Enabled = () => !SteamNet.Searching });
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Online) });
                     break;
-                case Page.OnlineLobby:
-                    var s = Session;
-                    if (s == null || !OptionsOpen) break;
-                    if (s.IsHost)
-                    {
-                        if (SteamNet.InLobby) _rows.Add(new Row { Label = "Invite Steam friends", Press = InviteFriends });
-                        _rows.Add(new Row { Label = "Remove a player", Value = () => KickRow.Value(s), Step = KickRow.Step, Press = () => KickRow.Press(s) });
-                        _rows.Add(Cycle("Match mode", new[] { "Score", "Time" }, () => Settings.MatchMode, v => Settings.MatchMode = v));
-                        _rows.Add(new Row
-                        {
-                            LabelNow = () => Settings.MatchMode == 1 ? "Time" : "Score to win",
-                            Value = () => Settings.MatchMode == 1 ? Mathf.Min(Settings.MatchMinutes, 10) + ":00" : Mathf.Min(Settings.GoalsToWin, 10).ToString(),
-                            Step = StepLength,
-                            Press = () => StepLength(1),
-                        });
-                        if (Runner.MapCount > 1) _rows.Add(new Row { Label = "Rink", Value = () => Settings.RinkSeed > 0 ? Settings.RinkSeedText(Settings.RinkSeed) : Runner.MapName(Runner.MapIndex), Step = d => { Settings.RinkSeed = 0; Runner.StepMap(d); }, Press = () => { Settings.RinkSeed = 0; Runner.StepMap(1); } });
-                        // a random rink: right for a new seed, left for off (to type one: Settings > Match)
-                        _rows.Add(new Row
-                        {
-                            Label = "Random rink",
-                            Value = () => Settings.RinkSeed > 0 ? Settings.RinkSeed.ToString() : "Off",
-                            Step = d => Settings.RinkSeed = d < 0 ? 0 : UnityEngine.Random.Range(1, UltraPuck.Core.RinkGen.MaxSeed + 1),
-                            Press = () => Settings.RinkSeed = UnityEngine.Random.Range(1, UltraPuck.Core.RinkGen.MaxSeed + 1),
-                        });
-                        if (Runner.HasArenas) _rows.Add(new Row { Label = "Arena", Value = Runner.ArenaLabel, Step = Runner.StepArena, Press = () => Runner.StepArena(1) });
-                        _rows.Add(Cycle("Goal replays", new[] { "Off", "On" }, () => Settings.Replays ? 1 : 0, v => Settings.Replays = v == 1));
-                        var picking = Cycle("Picking", Settings.PickModes, () => Settings.PickMode, v => Settings.PickMode = v);
-                        _rows.Add(picking);
-                        var offered = new string[Settings.OfferCounts.Length];
-                        for (var k = 0; k < offered.Length; k++) offered[k] = Settings.OfferCounts[k].ToString();
-                        _rows.Add(Cycle("Cards offered", offered, () => Mathf.Max(0, Array.IndexOf(Settings.OfferCounts, Settings.CardsOffered)), v => Settings.CardsOffered = Settings.OfferCounts[v]));
-                        var times = new string[Settings.PickTimes.Length];
-                        for (var k = 0; k < times.Length; k++) times[k] = Settings.PickTimes[k] == 0 ? "No limit" : Settings.PickTimes[k] + " s";
-                        _rows.Add(Cycle("Pick time", times, () => Mathf.Max(0, Array.IndexOf(Settings.PickTimes, Settings.PickTime)), v => Settings.PickTime = Settings.PickTimes[v]));
-                        _rows.Add(Cycle("Multiple utilities", new[] { "Off", "On" }, () => Settings.MultiUtility ? 1 : 0, v => Settings.MultiUtility = v == 1));
-                        _rows.Add(Cycle("Multiple chaos cards", new[] { "Off", "On" }, () => Settings.MultiChaos ? 1 : 0, v => Settings.MultiChaos = v == 1));
-                        _rows.Add(Cycle("Wavedash for everyone", new[] { "Off", "On" }, () => Settings.WavedashForAll ? 1 : 0, v => Settings.WavedashForAll = v == 1));
-                        _rows.Add(Cycle("New rink every goal", new[] { "Off", "On" }, () => Settings.RinkEveryGoal ? 1 : 0, v => Settings.RinkEveryGoal = v == 1));
-                        _rows.Add(Cycle("Carry-through", new[] { "Off", "On" }, () => Settings.CarryThrough ? 1 : 0, v => Settings.CarryThrough = v == 1));
-                        var carry = new Row
-                        {
-                            Label = "Carry-through strength", Value = () => Settings.CarryPercent + "%",
-                            Step = d => Settings.CarryPercent = Mathf.Clamp(Settings.CarryPercent + d * 5, 5, 100),
-                            Press = () => Settings.CarryPercent = Settings.CarryPercent >= 100 ? 5 : Settings.CarryPercent + 5,
-                        };
-                        carry.Enabled = () => Settings.CarryThrough;
-                        _rows.Add(carry);
-                        _rows.Add(new Row
-                        {
-                            Label = "Knock-away", Value = () => Settings.KnockAwayPercent + "%",
-                            Step = d => Settings.KnockAwayPercent = Mathf.Clamp(Settings.KnockAwayPercent + d * 25, 0, 500),
-                            Press = () => Settings.KnockAwayPercent = Settings.KnockAwayPercent >= 500 ? 0 : Settings.KnockAwayPercent + 25,
-                        });
-                        _rows.Add(new Row { Label = "Bots", Value = () => s.Bots.ToString(), Step = d => s.Bots = Mathf.Clamp(s.Bots + d, 0, NetSession.MaxPlayers), Press = () => s.Bots = s.Bots >= NetSession.MaxPlayers - 1 ? 0 : s.Bots + 1 });
-                    }
-                    else
-                    {
-                        if (SteamNet.InLobby) _rows.Add(new Row { Label = "Invite Steam friends", Press = InviteFriends });
-                        // everyone sees the host's match settings (only the host changes them)
-                        var r = RulesView.Read(s.LobbyRules);
-                        if (r != null)
-                        {
-                            _rows.Add(Shown("Match", () => r.MatchText));
-                            if (Runner.MapCount > 1) _rows.Add(Shown("Rink", () => Runner.MapName(s.Map)));
-                            _rows.Add(Shown("Arena", Runner.HostArenaText));
-                            _rows.Add(Shown("Goal replays", () => r.Replays ? "On" : "Off"));
-                            _rows.Add(Shown("Picking", () => Settings.PickModes[Mathf.Clamp(r.PickMode, 0, Settings.PickModes.Length - 1)]));
-                            _rows.Add(Shown("Cards offered", () => r.CardsOffered.ToString()));
-                            _rows.Add(Shown("Pick time", () => r.PickTime == 0 ? "No limit" : r.PickTime + " s"));
-                            _rows.Add(Shown("Multiple utilities", () => r.MultiUtility ? "On" : "Off"));
-                            _rows.Add(Shown("Multiple chaos cards", () => r.MultiChaos ? "On" : "Off"));
-                            _rows.Add(Shown("Wavedash for everyone", () => r.WavedashForAll ? "On" : "Off"));
-                            _rows.Add(Shown("New rink every goal", () => r.RinkEveryGoal ? "On" : "Off"));
-                            if (r.RinkSeed > 0) _rows.Add(Shown("Rink", () => Settings.RinkSeedText(r.RinkSeed)));
-                            if (r.CardsOff > 0) _rows.Add(Shown("Cards switched off", () => r.CardsOff.ToString()));
-                            _rows.Add(Shown("Carry-through", () => r.Carry ? "On, " + r.CarryPercent + "%" : "Off"));
-                            _rows.Add(Shown("Knock-away", () => r.KnockPercent + "%"));
-                        }
-                    }
-                    _rows.Add(new Row { Label = "Leave the game", Press = () => Runner.LeaveOnline(null) });
-                    _rows.Add(new Row { Label = "Back", Press = () => OpenOptions(false) });
-                    break;
                 case Page.Friends:
                     if (Time.unscaledTime - _friendsAt > 3f) { _friends = SteamNet.OnlineFriends(); _friendsAt = Time.unscaledTime; }
                     foreach (var f in _friends)
@@ -386,13 +247,6 @@ namespace UltraPuck.Game
             return new Row { Label = label, Value = () => names[Mathf.Clamp(get(), 0, names.Length - 1)], Step = step, Press = () => step(1) };
         }
 
-        /// <summary>The match's length: 1 to 10 goals, or 1:00 to 10:00 (wrapping round).</summary>
-        private static void StepLength(int d)
-        {
-            if (Settings.MatchMode == 1) Settings.MatchMinutes = (Mathf.Clamp(Settings.MatchMinutes, 1, 10) - 1 + d + 10) % 10 + 1;
-            else Settings.GoalsToWin = (Mathf.Clamp(Settings.GoalsToWin, 1, 10) - 1 + d + 10) % 10 + 1;
-        }
-
         private UnityEngine.InputSystem.InputDevice _lastDevice;
         private List<SteamNet.Friend> _friends = new List<SteamNet.Friend>();
         private float _friendsAt;
@@ -420,13 +274,12 @@ namespace UltraPuck.Game
                 }
                 return;
             }
-            if (Current == Page.OnlineLobby && !OptionsOpen)
+            if (Current == Page.OnlineLobby)
             {
-                // the lobby itself: joining and teams are the players' own controls; Select / Tab opens the options
-                if (Local.SettingsPressed()) { Sound.Select(); OpenOptions(true); }
+                // the lobby itself: joining and teams are the players' own controls; Select / Tab opens the match settings
+                if (Local.SettingsPressed()) { Sound.Select(); Runner.OpenMatchSettings(); }
                 return;
             }
-            if (Current == Page.OnlineLobby && Local.SettingsPressed()) { Sound.Back(); OpenOptions(false); return; }
             BuildRows();
             var m = Local.Menu();
             if (m.Device != null) _lastDevice = m.Device;
@@ -456,7 +309,6 @@ namespace UltraPuck.Game
                 else if (Current == Page.Saved || Current == Page.History) Show(Page.Replays);
                 else if (Current == Page.JoinIp || Current == Page.Browse) Show(Page.Online);
                 else if (Current == Page.Friends) Show(Page.OnlineLobby);
-                else if (Current == Page.OnlineLobby) OpenOptions(false);
                 return;
             }
             if (_rows.Count == 0) return;
@@ -484,7 +336,7 @@ namespace UltraPuck.Game
         }
 
         /// <summary>The sound for pressing a row: going back or leaving sounds different from choosing.</summary>
-        private static void PressSound(Row row) { if (row.Label == "Back" || row.Label == "Leave the game") Sound.Back(); else Sound.Select(); }
+        private static void PressSound(Row row) { if (row.Label == "Back") Sound.Back(); else Sound.Select(); }
 
         // ------------------------------------------------------------------ drawing
 
@@ -499,7 +351,7 @@ namespace UltraPuck.Game
 
             // the main page shows the live match behind; the other pages a plain backdrop (it's too busy there)
             if (Current != Page.Main && Current != Page.Character) Ui.Box(new Rect(0f, 0f, Ui.W, Ui.H), Palette.Background, 0f);
-            if (Current == Page.OnlineLobby) { Ui.Flat = true; try { Lobby(t); } finally { Ui.Flat = false; } return; }
+            if (Current == Page.OnlineLobby) { Ui.Flat = true; Glyphs.Backed = true; try { Lobby(t); } finally { Ui.Flat = false; Glyphs.Backed = false; } return; }
             // straight from the title screen: the panel slides in from the left while the name flies up to its place
             var leave = (Time.unscaledTime - _leftTitleAt) / TitleScreen.LeaveTime;
             var arriving = Current == Page.Main && leave < 1f;
@@ -535,20 +387,22 @@ namespace UltraPuck.Game
         }
 
         /// <summary>
-        /// The online lobby: the same players screen as on this PC (the two teams side by side). Players join, pick a
-        /// team and ready up with their own controls; readied, the host's people work on the bots. The host's settings,
-        /// inviting and leaving are in an options panel (Select / Tab), so the stick only ever does one thing at a time.
+        /// The online lobby: the same players screen as on this PC (the two teams either side of the rink). Players
+        /// join, pick a team and ready up with their own controls; readied, the host's people work on the bots. The
+        /// match settings are a window over it (Select / Tab), and Triangle / Y invites friends.
         /// </summary>
         private void Lobby(float t)
         {
             float w = Ui.W, h = Ui.H;
             var s = Session;
             var appear = Ui.EaseOut(t / 0.3f);
-            PlayScreens.Title(w, "PLAYERS", Subtitle(), appear);
-            var info = Status();
-            if (!string.IsNullOrEmpty(info)) Ui.Label(new Rect(40f, 110f, w - 80f, 24f), info, Ui.Font(15, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.45f * appear));
+            PlayScreens.VersusBackdrop(w, h, appear);
+            PlayScreens.Title(w, "ONLINE MATCH", Subtitle(), appear);
+            PlayScreens.BackHint(Local.NobodyLeaving, appear);
+            if (SteamNet.InLobby) Glyphs.Hint(new Rect(w - 448f, 22f, 420f, 30f), "{invite} Invite friends", 17, new Color(1f, 1f, 1f, 0.7f * appear), TextAnchor.MiddleRight);
 
             var tiles = new List<PlayScreens.Tile>();
+            var host = s != null && s.IsHost;
             if (s != null)
             {
                 var bot = 0;
@@ -556,58 +410,37 @@ namespace UltraPuck.Game
                 {
                     var mine = !seat.Bot && seat.Peer == s.MyPeer;
                     var device = mine && seat.Local >= 0 && seat.Local < Local.Slots.Count ? Local.Slots[seat.Local].Device : null;
+                    var index = seat.Bot ? bot++ : -1;
                     tiles.Add(new PlayScreens.Tile
                     {
                         Team = (seat.Colour & 7) == 1 ? 1 : 0, Symbol = seat.Symbol, Name = string.IsNullOrEmpty(seat.Name) ? (seat.Bot ? "Bot" : "Player") : seat.Name,
                         Tag = seat.Bot ? "Bot" : mine ? (seat.Peer == 0 ? "You  ·  host" : "You") : seat.Peer == 0 ? "Host" : "Online",
-                        Mine = mine, Ready = seat.Ready, Bot = seat.Bot, Device = device, BotIndex = seat.Bot ? bot++ : -1,
+                        Mine = mine, Ready = seat.Bot || seat.Ready, Bot = seat.Bot, Device = device, BotIndex = index,
                     });
                 }
-                if (s.IsHost) PlayScreens.MarkCursors(tiles, Local);
             }
             var canJoin = s != null && s.Current != NetSession.Stage.Connecting && Local.Slots.Count < LocalPlayers.MaxPlayers;
-            PlayScreens.TeamsView(w, 142f + (1f - appear) * 30f, h - 150f, tiles, canJoin, appear);
+            var live = !Runner.MenusOpen;
+            var click = PlayScreens.TeamsView(w, 150f, h - 128f, tiles, canJoin, appear,
+                host && Local.FirstReady && Local.Bots != null, live && host && Local.Bots != null, c => PlayScreens.LobbyCentre(c, Runner, tiles, appear));
+            if (host) PlayScreens.BotClicks(Local, click);
 
-            // what happens next: start (host), or waiting; and the options
-            var fy = h - 128f;
-            if (s != null && s.IsHost)
+            // what happens next: start (host), or waiting; and the match settings
+            var fy = h - 100f;
+            if (host)
             {
                 var ready = s.Seats.Count >= 2 && !s.TooManyTeams && s.AllReady;
                 var text = ready ? "{start} Start match" : s.Seats.Count < 2 ? "Need 2 players to start" : !s.AllReady ? "Waiting for everyone to ready up" : "Only two teams";
-                if (PlayScreens.Chip(new Rect(w / 2f - 290f, fy, 280f, 46f), text, ready, true, !OptionsOpen) && ready) { Sound.Select(); Runner.StartOnlineMatch(); }
-                if (PlayScreens.Chip(new Rect(w / 2f + 10f, fy, 240f, 46f), "{settings} Options", true, false, !OptionsOpen)) { Sound.Select(); OpenOptions(true); }
+                if (PlayScreens.Chip(new Rect(w / 2f + 10f, fy, 280f, 46f), text, ready, true, live) && ready) { Sound.Select(); Runner.StartOnlineMatch(); }
             }
-            else
-            {
-                Ui.Label(new Rect(w / 2f - 300f, fy, 290f, 46f), "Waiting for the host to start", Ui.Font(17, false, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.55f));
-                if (PlayScreens.Chip(new Rect(w / 2f + 10f, fy, 240f, 46f), "{settings} Options", true, false, !OptionsOpen)) { Sound.Select(); OpenOptions(true); }
-            }
+            else Ui.Label(new Rect(w / 2f + 20f, fy, 290f, 46f), "Waiting for the host to start", Ui.Font(17, false, TextAnchor.MiddleLeft), new Color(1f, 1f, 1f, 0.55f));
+            if (PlayScreens.Chip(new Rect(w / 2f - 290f, fy, 280f, 46f), "{settings} Settings", true, false, live)) { Sound.Select(); Runner.OpenMatchSettings(); }
 
             if (!string.IsNullOrEmpty(Message))
             {
                 Ui.Box(new Rect(w / 2f - 300f, fy - 84f, 600f, 70f), new Color(0.55f, 0.15f, 0.15f, 0.92f), 12f);
                 Ui.Label(new Rect(w / 2f - 286f, fy - 82f, 572f, 66f), Message, WrapStyle(), Color.white);
             }
-
-            Hud.LeavingBar(new Rect(w / 2 - 150f, h - 100f, 300f, 22f), Local.NobodyLeaving, "Leaving the game");
-            PlayScreens.HintLines(w, h, PlayScreens.LobbyHint(Local, s != null && s.IsHost));
-
-            if (OptionsOpen) OptionsPanel(w, h);
-        }
-
-        /// <summary>The lobby's options: a panel over the players with the host's settings, inviting and leaving.</summary>
-        private void OptionsPanel(float w, float h)
-        {
-            var a = Ui.EaseOut((Time.unscaledTime - _optionsAt) / 0.2f);
-            Ui.Box(new Rect(0f, 0f, w, h), new Color(0f, 0f, 0f, 0.6f * a), 0f);
-            const float rowH = 46f, gap = 6f, pw = 520f;
-            var ph = Mathf.Min(96f + _rows.Count * (rowH + gap) + 40f, h - 60f);
-            var p = new Rect(w / 2f - pw / 2f, h / 2f - ph / 2f + (1f - a) * 24f, pw, ph);
-            Ui.Box(p, new Color(0.09f, 0.11f, 0.15f, 0.97f), 20f);
-            Ui.Label(new Rect(p.x + 30f, p.y + 18f, pw - 60f, 44f), "Options", Ui.Font(28, true), Color.white);
-            Rows(p.x + 20f, p.y + 76f, pw - 64f, rowH, gap, 19, Time.unscaledTime - _optionsAt, p.yMax - 44f);
-            Glyphs.Hint(new Rect(p.x, p.yMax - 40f, pw, 28f), "{confirm} Choose      {side} Change      {back} Close", 14, new Color(1f, 1f, 1f, 0.55f));
-            if (!p.Contains(Ui.Mouse) && Ui.TakeClick()) { Sound.Back(); OpenOptions(false); }
         }
 
         /// <summary>The page's buttons, in a column at (<paramref name="x"/>, <paramref name="top"/>).</summary>
@@ -970,9 +803,25 @@ namespace UltraPuck.Game
                 case Page.Replays: return "Replays";
                 case Page.Saved: return "Saved replays";
                 case Page.History: return "Match history";
-                case Page.OnlineLobby: return Session == null ? "" : Session.Current == NetSession.Stage.Connecting ? "Connecting..." : Session.IsHost ? "Your online game" : "Online game";
+                case Page.OnlineLobby: return Session == null ? "" : Session.Current == NetSession.Stage.Connecting ? "Connecting..." : LobbyLine();
                 default: return "";
             }
+        }
+
+        /// <summary>The online lobby's line under the title: "Hosting on Steam.  Ping 40 ms" and anything to know.</summary>
+        private string LobbyLine()
+        {
+            var s = Session.Describe();
+            if (s.Length > 0) s = char.ToUpperInvariant(s[0]) + s.Substring(1);
+            if (Session.IsHost && !SteamNet.InLobby)
+            {
+                var ips = UdpTransport.LocalAddresses();
+                if (ips.Count > 0) s += ". Others join " + string.Join(" or ", ips.ToArray());
+            }
+            if (Session.Connected > 0) s += ".   Ping " + Mathf.RoundToInt(Session.Ping * 1000f) + " ms";
+            if (Session.TooManyTeams) s += ".   Only two teams: red and blue";
+            if (!Session.IsHost && Session.HostPlaying) s += ".   A match is on: ready up to join it";
+            return s;
         }
 
         private string Status()
@@ -993,25 +842,6 @@ namespace UltraPuck.Game
                     return _replays.Count == 0 ? "No matches yet. Every match you finish shows up here (the last " + GameRunner.HistoryKept + ")." : "";
                 case Page.Character:
                     return _swatches >= 0 ? "" : _charTab == 2 ? "Your colours, for everyone to see online." : "Your look, for everyone to see online. The bots behind are wearing it.";
-                case Page.OnlineLobby:
-                    if (Session == null) return "";
-                    var s = Session.Describe();
-                    if (Session.IsHost && !SteamNet.InLobby)
-                    {
-                        var ips = UdpTransport.LocalAddresses();
-                        if (ips.Count > 0) s += ". Others join " + string.Join(" or ", ips.ToArray());
-                    }
-                    if (Session.Connected > 0) s += ".   Ping " + Mathf.RoundToInt(Session.Ping * 1000f) + " ms";
-                    if (Runner.MapCount > 1) s += ".   Rink: " + Runner.MapName(Session.Map);
-                    if (Session.TooManyTeams) s += ".   Only two teams: red and blue";
-                    if (Session.IsHost) s += ".   " + Settings.MatchText;
-                    else
-                    {
-                        var rules = RulesView.Read(Session.LobbyRules);
-                        if (rules != null) s += ".   " + rules.MatchText;
-                        if (Session.HostPlaying) s += ".   A match is on: ready up to join it";
-                    }
-                    return s;
                 default: return "";
             }
         }
@@ -1020,7 +850,6 @@ namespace UltraPuck.Game
         {
             switch (Current)
             {
-                case Page.OnlineLobby: return "{join} Join      {side} Switch team      {shape} Symbol      {leave} Leave seat      {settings} Options";
                 case Page.JoinIp: return _typing ? "Type the address, then Enter      Esc: back" : "{confirm} Choose      {back} Back";
                 case Page.Main: return "";
                 case Page.Title: return "";

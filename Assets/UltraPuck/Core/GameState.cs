@@ -259,6 +259,9 @@ namespace UltraPuck.Core
         /// <summary>Double Card: the cards it gave in the last pick (shown before the countdown), and how many times it has (so a new one is seen).</summary>
         public int[] Gifts = new int[0];
         public int Gifted;
+        /// <summary>Chaos cards they took in the last pick (shown to everyone before the countdown), and how many times they have (so a new one is seen).</summary>
+        public int[] ChaosTook = new int[0];
+        public int ChaosTakes;
         /// <summary>Card rounds this player has picked in (Choose's deck pick not counted again).</summary>
         public int PickRounds;
         /// <summary>
@@ -377,6 +380,7 @@ namespace UltraPuck.Core
             p.Cards = (int[])Cards.Clone();
             p.Offer = (int[])Offer.Clone();
             p.Gifts = (int[])Gifts.Clone();
+            p.ChaosTook = (int[])ChaosTook.Clone();
             return p;
         }
     }
@@ -657,6 +661,7 @@ namespace UltraPuck.Core
                 Mix(ref h, p.Offer.Length); foreach (var c in p.Offer) Mix(ref h, c);
                 Mix(ref h, p.Picked); Mix(ref h, p.PickKind); Mix(ref h, p.Rerolls); Mix(ref h, p.PickHeld ? 1 : 0);
                 Mix(ref h, p.Gifted); Mix(ref h, p.Gifts.Length); foreach (var c in p.Gifts) Mix(ref h, c);
+                Mix(ref h, p.ChaosTakes); Mix(ref h, p.ChaosTook.Length); foreach (var c in p.ChaosTook) Mix(ref h, c);
                 Mix(ref h, p.PickRounds); Mix(ref h, p.CatchingUp ? 1 : 0); Mix(ref h, p.BotCatchUp ? 1 : 0);
                 Mix(ref h, p.Disguised ? 1 : 0); Mix(ref h, p.DisguiseAs); Mix(ref h, p.DisguiseTime);
                 Mix(ref h, p.GunCooldown); Mix(ref h, p.InvisCooldown); Mix(ref h, p.InvisibleTime); Mix(ref h, p.ShockCooldown);

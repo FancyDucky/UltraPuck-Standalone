@@ -14,7 +14,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class Menus : MonoBehaviour
     {
-        public enum Page { None, Pause, Settings, Cards, Match, Team, Crosshair }
+        public enum Page { None, Pause, Settings, Cards, Match, Team, Crosshair, Players }
 
         /// <summary>The card list for the Toggle Cards page (set by GameRunner).</summary>
         public UltraPuck.Core.CardLibrary Cards;
@@ -48,6 +48,9 @@ namespace UltraPuck.Game
 
         // filled in by GameRunner
         public Action OnResume, OnMainMenu, OnGetCard;
+        /// <summary>The pause menu's Back to lobby (everyone back to the players screen), and whether it's offered.</summary>
+        public Action OnBackToLobby;
+        public Func<bool> CanBackToLobby;
         public Func<int> BotCount, MaxBots;
         public Action<int> SetBots;
         public bool FreePlay;
@@ -91,8 +94,34 @@ namespace UltraPuck.Game
         public Action<int, int> SetTeamOf;
         /// <summary>Watching instead of playing is offered (online).</summary>
         public Func<bool> CanWatch;
+        /// <summary>Match settings, in a match: restart from the kick-off with the settings as they are now (on this rink), keeping the score and cards.</summary>
+        public Action<int> OnKickOffRestart;
+        /// <summary>Match settings from a lobby: the rink (changed straight away), its looks, and the custom arena (online host).</summary>
+        public Func<string> LobbyRinkText, LobbyLookText, LobbyArenaText;
+        public Action<int> LobbyStepRink, LobbyStepLook, LobbyStepArena;
+        public Func<bool> LobbyHasLooks, LobbyHasArena;
+        /// <summary>Manage players (match settings, in a match): everyone in it, their team (-1 watching), moving and removing them.</summary>
+        public Func<int> ManagedCount;
+        public Func<int, string> ManagedName, ManagedTag;
+        public Func<int, int> ManagedTeam;
+        public Action<int, int> SetManagedTeam;
+        /// <summary>Can player i be set to watch (online, a person).</summary>
+        public Func<int, bool> ManagedCanWatch;
+        /// <summary>What removing player i does ("Remove the bot", "Remove Sam from the game"), or null when they can't be.</summary>
+        public Func<int, string> ManagedKickText;
+        public Action<int> KickManaged;
         private int _sentCarry = -1, _sentKnock = -1;
         private int _pendingMap;
+        private int _matchTab;
+        private int _kickArmed = -1;
+        private float _kickArmedAt;
+
+        /// <summary>The match settings were opened from a lobby (before a match): no restarting, the rink changes straight away.</summary>
+        public bool MatchFromLobby { get; private set; }
+
+        private static readonly string[] MatchTabNames = { "General", "Cards", "Misc", "Players" };
+        /// <summary>Match settings tabs: Players only in a match (and only for whoever can change things).</summary>
+        private int MatchTabCount { get { return MatchFromLobby || ReadOnly ? 3 : 4; } }
 
         private bool _settingsFromLobby;
         private int _focus, _tab;
@@ -200,6 +229,8 @@ namespace UltraPuck.Game
                 if (!FreePlay && ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch()))) _rows.Add(Button("Match settings", OpenMatch));
                 if (!FreePlay && TeamPlayers != null && TeamPlayers().Count > 0) _rows.Add(Button("Change team", OpenTeam));
                 _rows.Add(Button("Settings", () => OpenSettings(false)));
+                if (!FreePlay && OnBackToLobby != null && CanBackToLobby != null && CanBackToLobby())
+                    _rows.Add(Button("Back to lobby", () => { Close(); OnBackToLobby(); }));
                 _rows.Add(Button("Main menu", () => { Close(); if (OnMainMenu != null) OnMainMenu(); }));
                 return;
             }
@@ -209,80 +240,30 @@ namespace UltraPuck.Game
                 _rows.Add(Button("Back", ToPause));
                 return;
             }
-            if (Current == Page.Match && ReadOnly)
+            if (Current == Page.Players)
             {
-                // someone else's (the host's): to look at
-                if (MapCount != null && MapCount() > 0 && CurrentMap != null)
-                    _rows.Add(new Row { Label = "Rink", Value = () => MapName(CurrentMap()), Hint = "Only the host can change the match settings." });
-                MatchRows();
-                _rows.Add(Button("Back", ToPause));
+                ManagedRows();
+                _rows.Add(Button("Back", () => { Current = Page.Match; _focus = 0; _first = 0; _focusY = -1f; _kickArmed = -1; }));
                 return;
             }
             if (Current == Page.Match)
             {
-                _rows.Add(new Row { Label = "Restart match with these settings", Press = () => { var map = _pendingMap; Close(); if (OnRestart != null) OnRestart(map); },
-                    Hint = "Starts the match again from 0 : 0 with the settings below. Online, for everyone." });
-                if (HostCommand != null)
+                _matchTab = Mathf.Clamp(_matchTab, 0, MatchTabCount - 1);
+                switch (_matchTab)
                 {
-                    _rows.Add(new Row { Label = "Restart from the kick-off", Press = () => { Sound.Select(); HostCommand(PlayerInput.KickOff); Close(); },
-                        Hint = "Everyone back to their spots and the puck to the middle, then the countdown. The score and cards stay." });
-                    for (var t = 0; t < 2; t++)
-                    {
-                        var team = t;
-                        _rows.Add(new Row
-                        {
-                            Label = (TeamName != null ? TeamName(team) : team == 0 ? "Red" : "Blue") + " score",
-                            Value = () => Score != null ? Score(team).ToString() : "",
-                            Step = d =>
-                            {
-                                if (d < 0 && Score != null && Score(team) <= 0) return;
-                                HostCommand(team == 0 ? (d > 0 ? PlayerInput.RedUp : PlayerInput.RedDown) : (d > 0 ? PlayerInput.BlueUp : PlayerInput.BlueDown));
-                            },
-                            Press = () => HostCommand(team == 0 ? PlayerInput.RedUp : PlayerInput.BlueUp),
-                            Hint = "Fix the score if something went wrong (left / right). Changes straight away.",
-                        });
-                    }
+                    case 0: GeneralRows(); break;
+                    case 1: CardRows(); break;
+                    case 2: MiscRows(); break;
+                    default: PlayerRows(); break;
                 }
-                if (MapCount != null && MapCount() > 0)
-                    _rows.Add(new Row
-                    {
-                        Label = "Rink", Value = () => MapName(_pendingMap),
-                        Step = d => _pendingMap = (_pendingMap + d + MapCount()) % MapCount(),
-                        Press = () => _pendingMap = (_pendingMap + 1) % MapCount(),
-                        Hint = "Changes when the match restarts.",
-                    });
-                _rows.Add(SeedRow("Changes when the match restarts (instead of the Rink above)."));
-                _rows.Add(new Row { Label = "New rink every goal", Value = () => OnOff(Settings.RinkEveryGoal), Step = d => Settings.RinkEveryGoal = d > 0, Press = () => Settings.RinkEveryGoal = !Settings.RinkEveryGoal,
-                    Hint = "On: after every goal the match moves to a newly generated random rink. Changes when the match restarts." });
-                _rows.Add(new Row { Label = "Match", Value = () => Settings.MatchText, Step = Settings.StepMatch, Press = () => Settings.StepMatch(1), Hint = "First to so many goals, or a time limit." });
-                if (AddBotNow != null && CanAddBot != null)
-                    for (var t = 0; t < 2; t++)
-                    {
-                        var team = t;
-                        System.Action<int> step = d =>
-                        {
-                            if (d > 0) { if (CanAddBot()) { Sound.Select(); AddBotNow(team); } else Sound.Deny(); }
-                            else if (d < 0) { if (RemoveBotNow != null && CanRemoveBot != null && CanRemoveBot(team)) { Sound.Select(); RemoveBotNow(team); } else Sound.Deny(); }
-                        };
-                        _rows.Add(new Row
-                        {
-                            Label = (TeamName != null ? TeamName(team) : team == 0 ? "Red" : "Blue") + " bots",
-                            Value = () => { var n = TeamBots != null ? TeamBots(team) : 0; return (n == 1 ? "1 bot" : n + " bots") + (CanAddBot() ? "" : "  (match full)"); },
-                            Step = step,
-                            Press = () => step(1),
-                            Hint = "Right adds a bot to this team, left takes one off. Straight away.",
-                        });
-                    }
-                var hosting = HostSession != null ? HostSession() : null;
-                if (hosting != null)
-                    _rows.Add(new Row
-                    {
-                        Label = "Remove a player", Value = () => MainMenu.KickRow.Value(hosting), Step = MainMenu.KickRow.Step,
-                        Press = () => MainMenu.KickRow.Press(hosting),
-                        Hint = "Left / right picks someone on another PC; press twice to remove them from the game. A bot plays for them for a moment, then their player goes.",
-                    });
-                MatchRows();
-                _rows.Add(Button("Back", ToPause));
+                if (!MatchFromLobby && !ReadOnly)
+                {
+                    _rows.Add(new Row { Label = "Restart match with these settings", Press = () => { var map = _pendingMap; Close(); if (OnRestart != null) OnRestart(map); },
+                        Hint = "Starts the match again from 0 : 0 with these settings, everyone's cards gone. Online, for everyone." });
+                    _rows.Add(new Row { Label = "Restart from the kick-off", Press = () => { var map = _pendingMap; Sound.Select(); Close(); if (OnKickOffRestart != null) OnKickOffRestart(map); },
+                        Hint = "Everyone back to their spots for a kick-off with these settings. The score stays, and so do everyone's cards (except any switched off now)." });
+                }
+                _rows.Add(Button("Back", MatchBack));
                 return;
             }
             if (Current == Page.Cards)
@@ -491,6 +472,229 @@ namespace UltraPuck.Game
 
         private static string OnOff(bool v) { return v ? "On" : "Off"; }
 
+        private void MatchBack()
+        {
+            Sound.Back();
+            _kickArmed = -1;
+            if (MatchFromLobby) Close(); else ToPause();
+        }
+
+        /// <summary>The match's length: 1 to 10 goals, or 1:00 to 10:00 (wrapping round).</summary>
+        private static void StepLength(int d)
+        {
+            if (Settings.MatchMode == 1) Settings.MatchMinutes = (Mathf.Clamp(Settings.MatchMinutes, 1, 10) - 1 + d + 10) % 10 + 1;
+            else Settings.GoalsToWin = (Mathf.Clamp(Settings.GoalsToWin, 1, 10) - 1 + d + 10) % 10 + 1;
+        }
+
+        private string TeamLabel(int team) { return TeamName != null ? TeamName(team) : team == 0 ? "Red" : "Blue"; }
+
+        /// <summary>Match settings, General: how it's won, the rink, and (in a match) the score.</summary>
+        private void GeneralRows()
+        {
+            if (ReadOnly)
+            {
+                var r = RulesView.Read(ShownRules());
+                const string hint = "Only the host can change the match settings.";
+                if (r == null) { _rows.Add(new Row { Label = "Waiting for the host's settings...", Hint = hint }); return; }
+                _rows.Add(new Row { Label = "Match mode", Value = () => r.MatchMode == 1 ? "Time" : "Score", Hint = hint });
+                _rows.Add(new Row { Label = r.MatchMode == 1 ? "Time" : "Score to win", Value = () => r.MatchMode == 1 ? r.MatchMinutes + ":00" : r.GoalsToWin.ToString(), Hint = hint });
+                if (MatchFromLobby && LobbyRinkText != null) _rows.Add(new Row { Label = "Rink", Value = LobbyRinkText, Hint = hint });
+                else if (MapCount != null && MapCount() > 0 && CurrentMap != null) _rows.Add(new Row { Label = "Rink", Value = () => MapName(CurrentMap()), Hint = hint });
+                if (MatchFromLobby && LobbyHasArena != null && LobbyArenaText != null) _rows.Add(new Row { Label = "Arena", Value = LobbyArenaText, Hint = hint });
+                _rows.Add(new Row { Label = "Random rink seed", Value = () => Settings.RinkSeedText(r.RinkSeed), Hint = hint });
+                _rows.Add(new Row { Label = "New rink every goal", Value = () => OnOff(r.RinkEveryGoal), Hint = hint });
+                return;
+            }
+            const string restart = "Changes when the match restarts.";
+            _rows.Add(Choice("Match mode", new[] { "Score", "Time" }, () => Settings.MatchMode, v => Settings.MatchMode = v,
+                "Score: the first team to so many goals wins. Time: most goals when time runs out (level: next goal wins)." + (MatchFromLobby ? "" : " " + restart)));
+            var length = new Row
+            {
+                Label = Settings.MatchMode == 1 ? "Time" : "Score to win",
+                Value = () => Settings.MatchMode == 1 ? Mathf.Clamp(Settings.MatchMinutes, 1, 10) + ":00" : Mathf.Clamp(Settings.GoalsToWin, 1, 10).ToString(),
+                Step = StepLength, Press = () => StepLength(1),
+                Hint = (Settings.MatchMode == 1 ? "How long the match lasts." : "How many goals win the match.") + (MatchFromLobby ? "" : " " + restart),
+            };
+            _rows.Add(length);
+            if (MatchFromLobby)
+            {
+                if (LobbyRinkText != null && LobbyStepRink != null)
+                    _rows.Add(new Row { Label = "Rink", Value = LobbyRinkText, Step = LobbyStepRink, Press = () => LobbyStepRink(1), Hint = "The rink to play on (turns the random rink seed off)." });
+                if (LobbyHasLooks != null && LobbyHasLooks() && LobbyStepLook != null)
+                    _rows.Add(new Row { Label = "Rink look", Value = LobbyLookText, Step = LobbyStepLook, Press = () => LobbyStepLook(1), Hint = "How the rink looks (Classic, Underwater...)." });
+                if (LobbyHasArena != null && LobbyHasArena() && LobbyStepArena != null)
+                    _rows.Add(new Row { Label = "Arena", Value = LobbyArenaText, Step = LobbyStepArena, Press = () => LobbyStepArena(1), Hint = "Your custom arena for this rink (everyone downloads it)." });
+            }
+            else if (MapCount != null && MapCount() > 0)
+                _rows.Add(new Row
+                {
+                    Label = "Rink", Value = () => MapName(_pendingMap),
+                    Step = d => _pendingMap = (_pendingMap + d + MapCount()) % MapCount(),
+                    Press = () => _pendingMap = (_pendingMap + 1) % MapCount(),
+                    Hint = restart,
+                });
+            _rows.Add(SeedRow(MatchFromLobby ? "Online, the host's applies." : restart));
+            _rows.Add(Switch("New rink every goal", () => Settings.RinkEveryGoal, v => Settings.RinkEveryGoal = v,
+                "On: after every goal the match moves to a newly generated random rink." + (MatchFromLobby ? " Online, the host's applies." : " " + restart)));
+            if (MatchFromLobby || HostCommand == null) return;
+            for (var t = 0; t < 2; t++)
+            {
+                var team = t;
+                _rows.Add(new Row
+                {
+                    Label = TeamLabel(team) + " score",
+                    Value = () => Score != null ? Score(team).ToString() : "",
+                    Step = d =>
+                    {
+                        if (d < 0 && Score != null && Score(team) <= 0) return;
+                        HostCommand(team == 0 ? (d > 0 ? PlayerInput.RedUp : PlayerInput.RedDown) : (d > 0 ? PlayerInput.BlueUp : PlayerInput.BlueDown));
+                    },
+                    Press = () => HostCommand(team == 0 ? PlayerInput.RedUp : PlayerInput.BlueUp),
+                    Hint = "Fix the score if something went wrong (left / right). Changes straight away.",
+                });
+            }
+        }
+
+        /// <summary>Match settings, Cards: which cards, and how they're picked.</summary>
+        private void CardRows()
+        {
+            if (ReadOnly)
+            {
+                var r = RulesView.Read(ShownRules());
+                const string hint = "Only the host can change the match settings.";
+                if (r == null) { _rows.Add(new Row { Label = "Waiting for the host's settings...", Hint = hint }); return; }
+                if (Cards != null) _rows.Add(new Row { Label = "Toggle cards", Value = () => Mathf.Max(0, Cards.Cards.Count - r.CardsOff) + " of " + Cards.Cards.Count + " on", Hint = hint });
+                _rows.Add(new Row { Label = "Cards offered", Value = () => r.CardsOffered.ToString(), Hint = hint });
+                _rows.Add(new Row { Label = "Pick time", Value = () => r.PickTime == 0 ? "No limit" : r.PickTime + " s", Hint = hint });
+                _rows.Add(new Row { Label = "Pick mode", Value = () => Settings.PickModes[Mathf.Clamp(r.PickMode, 0, Settings.PickModes.Length - 1)], Hint = hint });
+                _rows.Add(new Row { Label = "Multiple utilities", Value = () => OnOff(r.MultiUtility), Hint = hint });
+                _rows.Add(new Row { Label = "Multiple chaos cards", Value = () => OnOff(r.MultiChaos), Hint = hint });
+                return;
+            }
+            _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; },
+                Hint = "Choose which cards can be offered. Online, the host's choices apply." });
+            var offered = new string[Settings.OfferCounts.Length];
+            for (var k = 0; k < offered.Length; k++) offered[k] = Settings.OfferCounts[k].ToString();
+            _rows.Add(Choice("Cards offered", offered, () => Mathf.Max(0, Array.IndexOf(Settings.OfferCounts, Settings.CardsOffered)), v => Settings.CardsOffered = Settings.OfferCounts[v],
+                "How many cards each pick shows."));
+            var times = new string[Settings.PickTimes.Length];
+            for (var k = 0; k < times.Length; k++) times[k] = Settings.PickTimes[k] == 0 ? "No limit" : Settings.PickTimes[k] + " s";
+            _rows.Add(Choice("Pick time", times, () => Mathf.Max(0, Array.IndexOf(Settings.PickTimes, Settings.PickTime)), v => Settings.PickTime = Settings.PickTimes[v],
+                "How long players have to pick. Anyone who hasn't picked in time gets a random card."));
+            _rows.Add(Choice("Pick mode", Settings.PickModes, () => Settings.PickMode, v => Settings.PickMode = v,
+                "Each player: everyone takes their own card. Same draw: your team is offered the same cards, each takes their own. Team vote: your team votes on one card for everyone."));
+            _rows.Add(Switch("Multiple utilities", () => Settings.MultiUtility, v => Settings.MultiUtility = v,
+                "Off: you can only hold one utility card (Puck Gun, Invisibility, Shockwave, Swap). Taking another replaces the one you have. On: you can hold several."));
+            _rows.Add(Switch("Multiple chaos cards", () => Settings.MultiChaos, v => Settings.MultiChaos = v,
+                "Off: one kind of chaos card at a time. On: different kinds can be in play together. Giant Nets and More Pucks can come again and add up."));
+        }
+
+        /// <summary>Match settings, Misc: replays, pick-ups, Wavedash, Carry-through and Knock-away.</summary>
+        private void MiscRows()
+        {
+            if (ReadOnly)
+            {
+                var r = RulesView.Read(ShownRules());
+                const string hint = "Only the host can change the match settings.";
+                if (r == null) { _rows.Add(new Row { Label = "Waiting for the host's settings...", Hint = hint }); return; }
+                _rows.Add(new Row { Label = "Goal replays", Value = () => OnOff(r.Replays), Hint = hint });
+                _rows.Add(new Row { Label = "Wedge-only pick-ups", Value = () => OnOff(r.WedgeOnly), Hint = hint });
+                _rows.Add(new Row { Label = "Wavedash for everyone", Value = () => OnOff(r.WavedashForAll), Hint = hint });
+                // Carry-through can change mid-match: the match's own when there is one
+                _rows.Add(new Row { Label = "Carry-through", Value = () => { var s = Live(); return OnOff(s != null ? s.CarryOn : r.Carry); }, Hint = hint });
+                _rows.Add(new Row { Label = "Carry-through strength", Value = () => { var s = Live(); return (s != null ? s.CarryPercent : r.Carry ? r.CarryPercent : Settings.CarryPercent) + "%"; }, Hint = hint });
+                _rows.Add(new Row { Label = "Knock-away", Value = () => { var s = Live(); return (s != null ? s.KnockPercent : r.KnockPercent) + "%"; }, Hint = hint });
+                return;
+            }
+            var restart = MatchFromLobby ? "" : " Changes when the match restarts.";
+            _rows.Add(Switch("Goal replays", () => Settings.Replays, v => Settings.Replays = v, "Every goal is shown again, up to 10 seconds back, in slow motion on the big moments. Everyone pressing A skips it (bots always agree)."));
+            _rows.Add(Switch("Wedge-only pick-ups", () => Settings.WedgeOnly, v => Settings.WedgeOnly = v,
+                "On: you can only pick up the puck with your wedge (the arrow in front). Touching it with the rest of your body just bumps it." + restart + " Online, the host's applies."));
+            _rows.Add(Switch("Wavedash for everyone", () => Settings.WavedashForAll, v => Settings.WavedashForAll = v,
+                "On: everyone has the Wavedash card all match (picking up the puck refills your dashes), and it's never offered." + restart));
+            CarryKnockRows();
+        }
+
+        /// <summary>Carry-through, its strength, and Knock-away (mid-match they change straight away, for everyone).</summary>
+        private void CarryKnockRows()
+        {
+            _rows.Add(Switch("Carry-through", () => Settings.CarryThrough, v => { Settings.CarryThrough = v; SendCarry(false); },
+                "A pass or shot that reaches another player (on either team) takes them along with some of the puck's speed, like Cannon Ball. Mid-match it changes straight away."));
+            var carry = Slider("Carry-through strength", () => (Settings.CarryPercent - 5) / 95f,
+                v => { Settings.CarryPercent = Mathf.RoundToInt((5f + v * 95f) / 5f) * 5; SendCarry(true); },
+                v => Settings.CarryPercent + "%",
+                "How much of the puck's speed goes into the player who gets it (for trying out values).");
+            carry.Step = d => { Settings.CarryPercent = Mathf.Clamp(Settings.CarryPercent + d * 5, 5, 100); SendCarry(true); };
+            carry.Enabled = () => Settings.CarryThrough;
+            _rows.Add(carry);
+            var knock = Slider("Knock-away", () => Settings.KnockAwayPercent / 500f,
+                v => { Settings.KnockAwayPercent = Mathf.RoundToInt(v * 20f) * 25; SendKnock(); },
+                v => Settings.KnockAwayPercent + "%",
+                "How far the puck flies away from its carrier when they get checked (100% is a plain check, 350% the default; for trying out values). Mid-match it changes straight away.");
+            knock.Step = d => { Settings.KnockAwayPercent = Mathf.Clamp(Settings.KnockAwayPercent + d * 25, 0, 500); SendKnock(); };
+            _rows.Add(knock);
+        }
+
+        /// <summary>Match settings, Players (in a match): bots for each team, and Manage players.</summary>
+        private void PlayerRows()
+        {
+            if (AddBotNow != null && CanAddBot != null)
+                for (var t = 0; t < 2; t++)
+                {
+                    var team = t;
+                    System.Action<int> step = d =>
+                    {
+                        if (d > 0) { if (CanAddBot()) { Sound.Select(); AddBotNow(team); } else Sound.Deny(); }
+                        else if (d < 0) { if (RemoveBotNow != null && CanRemoveBot != null && CanRemoveBot(team)) { Sound.Select(); RemoveBotNow(team); } else Sound.Deny(); }
+                    };
+                    _rows.Add(new Row
+                    {
+                        Label = TeamLabel(team) + " bots",
+                        Value = () => { var n = TeamBots != null ? TeamBots(team) : 0; return (n == 1 ? "1 bot" : n + " bots") + (CanAddBot() ? "" : "  (match full)"); },
+                        Step = step,
+                        Press = () => step(1),
+                        Hint = "Right adds a bot to this team, left takes one off. Straight away.",
+                    });
+                }
+            if (ManagedCount != null)
+                _rows.Add(new Row
+                {
+                    Label = "Manage players", Value = () => ManagedCount() == 1 ? "1 player" : ManagedCount() + " players",
+                    Press = () => { Current = Page.Players; _focus = 0; _first = 0; _focusY = -1f; _kickArmed = -1; _openedAt = Time.unscaledTime; },
+                    Hint = "Move anyone to the other team, set them to watch, or remove them from the game.",
+                });
+        }
+
+        /// <summary>Manage players: a row each (left / right: team or watching; press twice: remove).</summary>
+        private void ManagedRows()
+        {
+            var n = ManagedCount != null ? ManagedCount() : 0;
+            if (n == 0) { _rows.Add(new Row { Label = "Nobody's playing" }); return; }
+            for (var i = 0; i < n; i++)
+            {
+                var k = i;
+                Func<bool> watch = () => ManagedCanWatch != null && ManagedCanWatch(k);
+                Func<int> count = () => watch() ? 3 : 2;
+                Func<int> at = () => { var t = ManagedTeam(k); return t < 0 ? 2 : t & 1; };
+                Action<int> pick = c => { var team = c == 2 ? -1 : c; if (team != ManagedTeam(k)) SetManagedTeam(k, team); };
+                var kick = ManagedKickText != null ? ManagedKickText(k) : null;
+                _rows.Add(new Row
+                {
+                    Label = (_kickArmed == k && Time.unscaledTime - _kickArmedAt < 3f ? "Press again: " + (kick ?? "") : ManagedName(k) + (ManagedTag != null && !string.IsNullOrEmpty(ManagedTag(k)) && ManagedTag(k) != ManagedName(k) ? "   ·   " + ManagedTag(k) : "")),
+                    Value = () => { var t = ManagedTeam(k); return t < 0 ? "Watching" : TeamLabel(t); },
+                    Step = d => pick(((at() + d) % count() + count()) % count()),
+                    Press = () =>
+                    {
+                        var what = ManagedKickText != null ? ManagedKickText(k) : null;
+                        if (what == null || KickManaged == null) { Sound.Deny(); return; }
+                        if (_kickArmed == k && Time.unscaledTime - _kickArmedAt < 3f) { _kickArmed = -1; KickManaged(k); return; }
+                        _kickArmed = k; _kickArmedAt = Time.unscaledTime;
+                    },
+                    Hint = "Left / right: " + (watch() ? "the other team, or watching. " : "the other team. ") + (kick != null ? "Press twice: " + kick + "." : "They can't be removed from here."),
+                });
+            }
+        }
+
         /// <summary>The host's settings, to look at: plain rows (nothing to change).</summary>
         private void ShownMatchRows()
         {
@@ -507,6 +711,7 @@ namespace UltraPuck.Game
             _rows.Add(new Row { Label = "Wavedash for everyone", Value = () => OnOff(r.WavedashForAll), Hint = hint });
             _rows.Add(new Row { Label = "Random rink", Value = () => Settings.RinkSeedText(r.RinkSeed), Hint = hint });
             _rows.Add(new Row { Label = "New rink every goal", Value = () => OnOff(r.RinkEveryGoal), Hint = hint });
+            _rows.Add(new Row { Label = "Wedge-only pick-ups", Value = () => OnOff(r.WedgeOnly), Hint = hint });
             if (Cards != null) _rows.Add(new Row { Label = "Cards", Value = () => Mathf.Max(0, Cards.Cards.Count - r.CardsOff) + " of " + Cards.Cards.Count + " on", Hint = hint });
             // Carry-through can change mid-match: the match's own when there is one
             _rows.Add(new Row { Label = "Carry-through", Value = () => { var s = Live(); return OnOff(s != null ? s.CarryOn : r.Carry); }, Hint = hint });
@@ -561,23 +766,11 @@ namespace UltraPuck.Game
                 "On: after every goal the match moves to a newly generated random rink. Changes when the match restarts. Online, the host's applies."));
             _rows.Add(Switch("Wavedash for everyone", () => Settings.WavedashForAll, v => Settings.WavedashForAll = v,
                 "On: everyone has the Wavedash card all match (picking up the puck refills your dashes), and it's never offered. Changes when the match restarts."));
+            _rows.Add(Switch("Wedge-only pick-ups", () => Settings.WedgeOnly, v => Settings.WedgeOnly = v,
+                "On: you can only pick up the puck with your wedge (the arrow in front). Touching it with the rest of your body just bumps it. Changes when the match restarts. Online, the host's applies."));
             _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; },
                 Hint = "Choose which cards can be offered. Online, the host's choices apply." });
-            _rows.Add(Switch("Carry-through", () => Settings.CarryThrough, v => { Settings.CarryThrough = v; SendCarry(false); },
-                "A pass or shot that reaches another player (on either team) takes them along with some of the puck's speed, like Cannon Ball. Mid-match it changes straight away."));
-            var carry = Slider("Carry-through strength", () => (Settings.CarryPercent - 5) / 95f,
-                v => { Settings.CarryPercent = Mathf.RoundToInt((5f + v * 95f) / 5f) * 5; SendCarry(true); },
-                v => Settings.CarryPercent + "%",
-                "How much of the puck's speed goes into the player who gets it (for trying out values).");
-            carry.Step = d => { Settings.CarryPercent = Mathf.Clamp(Settings.CarryPercent + d * 5, 5, 100); SendCarry(true); };
-            carry.Enabled = () => Settings.CarryThrough;
-            _rows.Add(carry);
-            var knock = Slider("Knock-away", () => Settings.KnockAwayPercent / 500f,
-                v => { Settings.KnockAwayPercent = Mathf.RoundToInt(v * 20f) * 25; SendKnock(); },
-                v => Settings.KnockAwayPercent + "%",
-                "How far the puck flies away from its carrier when they get checked (100% is a plain check, 350% the default; for trying out values). Mid-match it changes straight away.");
-            knock.Step = d => { Settings.KnockAwayPercent = Mathf.Clamp(Settings.KnockAwayPercent + d * 25, 0, 500); SendKnock(); };
-            _rows.Add(knock);
+            CarryKnockRows();
         }
 
         private Page _cardsFrom = Page.Settings;
@@ -601,10 +794,18 @@ namespace UltraPuck.Game
         /// <summary>Open the card list from the match settings (for the screenshots).</summary>
         public void ShowCardList() { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; }
 
-        public void OpenMatch()
+        public void OpenMatch() { OpenMatch(false); }
+
+        /// <summary>The match settings; <paramref name="fromLobby"/>: from a lobby, before a match (closing goes back to it).</summary>
+        public void OpenMatch(bool fromLobby)
         {
             _sentCarry = -1; _sentKnock = -1;
+            if (!IsOpen || Current == Page.Pause) _matchTab = 0;
+            MatchFromLobby = fromLobby;
+            _settingsFromLobby = false;
+            _kickArmed = -1;
             Current = Page.Match;
+            _openedFrame = Time.frameCount;
             _pendingMap = CurrentMap != null ? CurrentMap() : 0;
             _focus = 0; _first = 0; _focusY = -1f;
             _openedAt = Time.unscaledTime;
@@ -705,7 +906,7 @@ namespace UltraPuck.Game
         private static string Percent(float v) { return v < 0.005f ? "Off" : Mathf.RoundToInt(v * 100f) + "%"; }
 
         /// <summary>The sound for pressing a row: going back sounds different from choosing.</summary>
-        private static void PressSound(Row row) { if (row.Label == "Back") Sound.Back(); else Sound.Select(); }
+        private void PressSound(Row row) { if (row.Label == "Back") { if (Current != Page.Match) Sound.Back(); } else Sound.Select(); }
 
         // ------------------------------------------------------------------ opening and closing
 
@@ -732,11 +933,63 @@ namespace UltraPuck.Game
         /// <summary>Which settings tab is showing (0 Graphics … 4 Controls, 5 Match).</summary>
         public int Tab { get { return _tab; } set { _tab = Mathf.Clamp(value, 0, Tabs.Length - 1); _focus = 0; StopListening(); } }
 
+        // the settings were opened from the match settings: Back goes back there
+        private bool _settingsFromMatch;
+
+        // the frame a window opened on (the press that opened it mustn't also swap it)
+        private int _openedFrame = -10;
+
+        /// <summary>
+        /// Y / Triangle (Tab on the keyboard) swaps between the match settings and your own settings: from the match
+        /// settings always, and from the settings when they came from there (or the pause menu offers the match settings).
+        /// </summary>
+        private bool CanSwap
+        {
+            get
+            {
+                if (Current == Page.Match) return true;
+                if (Current != Page.Settings || _settingsFromLobby) return false;
+                return _settingsFromMatch || (!FreePlay && ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch())));
+            }
+        }
+
+        private static bool SwapPressed()
+        {
+            if (LocalPlayers.Blocked || Typing) return false;
+            foreach (var g in Gamepad.all) if (g.buttonNorth.wasPressedThisFrame) return true;
+            var kb = Keyboard.current;
+            return kb != null && kb.tabKey.wasPressedThisFrame;
+        }
+
+        private void SwapWindows()
+        {
+            Sound.Move();
+            if (Current == Page.Match) { _kickArmed = -1; OpenUserSettings(); return; }
+            if (_settingsFromMatch)
+            {
+                _settingsFromMatch = false;
+                Current = Page.Match; _focus = 0; _first = 0; _openedAt = Time.unscaledTime; _focusY = -1f;
+                _openedFrame = Time.frameCount;
+                return;
+            }
+            OpenMatch(false);
+        }
+
+        private void OpenUserSettings()
+        {
+            var lobby = MatchFromLobby;
+            OpenSettings(false);
+            _settingsFromMatch = true;
+            MatchFromLobby = lobby;
+        }
+
         public void OpenSettings(bool fromLobby)
         {
+            _settingsFromMatch = false;
             _settingsFromLobby = fromLobby;
             _tab = Mathf.Min(_tab, TabCount - 1);
             Current = Page.Settings;
+            _openedFrame = Time.frameCount;
             _focus = 0;
             _listen = null;
             _openedAt = Time.unscaledTime;
@@ -745,6 +998,8 @@ namespace UltraPuck.Game
 
         public void Close()
         {
+            MatchFromLobby = false;
+            _settingsFromMatch = false;
             StopTyping(false);
             _listen = null;
             Current = Page.None;
@@ -757,6 +1012,12 @@ namespace UltraPuck.Game
             StopTyping(false);
             _listen = null;
             PlayerPrefs.Save();
+            if (Current == Page.Settings && _settingsFromMatch)
+            {
+                _settingsFromMatch = false;
+                Current = Page.Match; _focus = 0; _first = 0; _openedAt = Time.unscaledTime; _focusY = -1f;
+                return;
+            }
             if (Current == Page.Settings && !_settingsFromLobby) { Current = Page.Pause; _focus = 0; _openedAt = Time.unscaledTime; _focusY = -1f; }
             else Close();
         }
@@ -773,15 +1034,20 @@ namespace UltraPuck.Game
             BuildRows();
             if (_rows.Count == 0) return;
             if (SeedHere && CopySeedPressed()) { CopySeed(); return; }
+            // (not while listening for a binding, nor the frame after one ends: a bound Y must not swap)
+            if (CanSwap && !ListenBlocksClicks && Time.frameCount != _openedFrame && SwapPressed()) { SwapWindows(); return; }
             if (m.Back)
             {
                 Sound.Back();
                 if (Current == Page.Cards) { Current = _cardsFrom; _focus = 0; _first = 0; _focusY = -1f; }
-                else if (Current == Page.Match || Current == Page.Team) ToPause();
+                else if (Current == Page.Players) { Current = Page.Match; _focus = 0; _first = 0; _focusY = -1f; _kickArmed = -1; }
+                else if (Current == Page.Match) { _kickArmed = -1; if (MatchFromLobby) Close(); else ToPause(); }
+                else if (Current == Page.Team) ToPause();
                 else Back();
                 return;
             }
             if (Current == Page.Settings && m.Tab != 0) { _tab = (_tab + m.Tab + TabCount) % TabCount; _focus = 0; _first = 0; Sound.Move(); return; }
+            if (Current == Page.Match && m.Tab != 0) { _matchTab = (_matchTab + m.Tab + MatchTabCount) % MatchTabCount; _focus = 0; _first = 0; _focusY = -1f; Sound.Move(); return; }
             if (m.Y != 0)
             {
                 var was = _focus;
@@ -796,8 +1062,8 @@ namespace UltraPuck.Game
             _focus = Mathf.Clamp(_focus, 0, _rows.Count - 1);
             var row = _rows[_focus];
             if (!row.Enabled()) return;
-            if (row.Clear != null && NorthPressed()) { row.Clear(); Sound.Back(); return; }
-            if (row.Paste != null && (NorthPressed() || CtrlVPressed())) { row.Paste(); return; }
+            if (row.Clear != null && SelectPressed()) { row.Clear(); Sound.Back(); return; }
+            if (row.Paste != null && (SelectPressed() || CtrlVPressed())) { row.Paste(); return; }
             if (row.ClearKeys != null && DeletePressed()) { row.ClearKeys(); Sound.Back(); return; }
             if (row.AltPress != null && WestPressed()) { Sound.Select(); row.AltPress(); return; }
             if (m.X != 0 && row.Step != null) { row.Step(m.X); Sound.Step(m.X); } // after the change: a volume slider ticks at its new volume
@@ -907,9 +1173,14 @@ namespace UltraPuck.Game
             if (hot && Ui.TakeClick()) CopySeed();
         }
 
+        // when the dim behind the windows started
+        private bool _dimShown;
+        private float _dimAt;
+
         private void OnGUI()
         {
-            if (!IsOpen) return;
+            if (!IsOpen) { _dimShown = false; return; }
+            if (!_dimShown) { _dimShown = true; _dimAt = Time.unscaledTime; }
             GUI.depth = 0;
             Ui.Begin();
             BuildRows();
@@ -923,8 +1194,8 @@ namespace UltraPuck.Game
             if (Current == Page.Crosshair) { CrosshairPage(t); return; }
             var appear = Ui.EaseOutBack(t / 0.28f);
             // over a match: a dim, so you can still see it; from the menus: a plain backdrop
-            if (_settingsFromLobby && Current != Page.Pause) Ui.Fill(Palette.Background);
-            else Ui.Fill(new Color(0f, 0f, 0f, 0.55f * Ui.EaseOut(t / 0.2f)));
+            if (_settingsFromLobby && Current != Page.Pause && !MatchFromLobby) Ui.Fill(Palette.Background);
+            else Ui.Fill(new Color(0f, 0f, 0f, 0.55f * Ui.EaseOut((Time.unscaledTime - _dimAt) / 0.2f)));
 
             SeedButton();
             var pause = Current == Page.Pause;
@@ -932,9 +1203,11 @@ namespace UltraPuck.Game
             var panelW = pause ? 440f : 780f;
             var top = pause ? 110f : 150f;
             // the settings panel is as tall as its longest tab, so it doesn't jump about between tabs
-            var matchPage = Current == Page.Match || Current == Page.Team;
+            var matchPage = Current == Page.Match || Current == Page.Team || Current == Page.Players;
             var teamPage = Current == Page.Team;
-            var panelH = top + (pause ? _rows.Count : matchPage ? Mathf.Min(MaxVisible, _rows.Count) : Mathf.Min(MaxVisible, SettingsRows())) * (rowH + 8f) + (pause ? 30f : 92f);
+            var playersPage = Current == Page.Players;
+            var tabbedMatch = Current == Page.Match;
+            var panelH = top + (pause ? _rows.Count : tabbedMatch ? Mathf.Min(MaxVisible, MatchRowsMax()) : matchPage ? Mathf.Min(MaxVisible, _rows.Count) : Mathf.Min(MaxVisible, SettingsRows())) * (rowH + 8f) + (pause ? 30f : 92f);
             // long pages (the card list) scroll: keep the focused row in view
             var visible = pause ? _rows.Count : Mathf.Min(MaxVisible, _rows.Count);
             if (_focus != _firstFocus)
@@ -958,14 +1231,25 @@ namespace UltraPuck.Game
             var s = 0.94f + 0.06f * appear;
             GUIUtility.ScaleAroundPivot(new Vector2(s, s), pivot * (GUI.matrix.m00));
             Ui.Box(new Rect(x - 1f, y - 1f, panelW + 2f, panelH + 2f), new Color(1f, 1f, 1f, 0.06f), 22f);
-            Ui.Box(new Rect(x, y, panelW, panelH), Ui.Panel, 21f);
+            var panel = Ui.Panel;
+            if (!pause) panel.a = 1f; // (settings windows are solid: nothing behind shows through)
+            Ui.Box(new Rect(x, y, panelW, panelH), panel, 21f);
 
             var cardsPage = Current == Page.Cards;
-            Ui.Label(new Rect(x, y + 22f, panelW, 50f), pause ? "Paused" : cardsPage ? "Toggle cards" : teamPage ? "Change team" : matchPage ? "Match settings" : "Settings", Ui.Font(38, true, TextAnchor.MiddleCenter), Ui.Text);
+            var title = pause ? "Paused" : cardsPage ? "Toggle cards" : teamPage ? "Change team" : playersPage ? "Manage players" : matchPage ? "Match settings" : "Settings";
+            var titleStyle = Ui.Font(38, true, TextAnchor.MiddleCenter);
+            Ui.Label(new Rect(x, y + 22f, panelW, 50f), title, titleStyle, Ui.Text);
+            if (!pause && CanSwap)
+            {
+                // the button that swaps to the other window, just right of the title
+                var tw = titleStyle.CalcSize(new GUIContent(title)).x;
+                Glyphs.Hint(new Rect(x + panelW / 2f + tw / 2f + 16f, y + 22f, 120f, 50f), "{swapmenu}", 26, Ui.Text, TextAnchor.MiddleLeft);
+            }
             if (pause && _subtitle.Length > 0) Ui.Label(new Rect(x, y + 66f, panelW, 26f), _subtitle, Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
             if (cardsPage) Ui.Label(new Rect(x, y + 82f, panelW, 40f), "Which cards can be offered   (" + CardsOnCount() + ")", Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
+            else if (tabbedMatch) MatchTabs(x, y + 82f, panelW);
             else if (matchPage) Ui.Label(new Rect(x, y + 82f, panelW, 40f),
-                teamPage ? "Pick a side for each of you" : ReadOnly ? "The host's settings (only the host can change them)" : "Restart the match to use new settings",
+                teamPage ? "Pick a side for each of you" : "Left / right moves someone; press twice to remove them",
                 Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
             else if (!pause) Tabs_(x, y + 82f, panelW);
 
@@ -1015,9 +1299,9 @@ namespace UltraPuck.Game
                 hintStyle.wordWrap = false;
                 Glyphs.Hint(new Rect(x, y + panelH - 40f, panelW, 24f),
                     !_typing && _focus < _rows.Count && _rows[_focus].Paste != null
-                        ? (InputMode.Pad ? "{confirm} Type      {delete} Paste      {side} Off / new      {back} Back" : "{confirm} Type      Ctrl+V  Paste      {side} Off / new      {back} Back")
+                        ? (InputMode.Pad ? "{confirm} Type      {select} Paste      {side} Off / new      {back} Back" : "{confirm} Type      Ctrl+V  Paste      {side} Off / new      {back} Back")
                     : _typing ? (InputMode.Pad ? "Type on the keyboard    {confirm} Done    {back} Cancel" : (_digits ? "Type the seed" : "Type your name") + "    {confirm} Done    {back} Cancel")
-                            : cardsPage ? "{nav} Scroll      {confirm} On / off      {back} Back" : matchPage && ReadOnly && !teamPage ? "{nav} Scroll      {back} Back" : matchPage ? "{nav} Choose      {side} Change      {back} Back" : _tab == 4 && _focus < _rows.Count && _rows[_focus].AltPress != null ? (_listen.HasValue ? "Esc  Cancel" : InputMode.Pad ? "{confirm} Bind      {clip} Alt bind      {freeplay} Clear      {back} Back" : "Left click  Bind      Right click  Alt bind      {delete} Clear      {back} Back") : "{tabs} Tabs      {back} Back",
+                            : cardsPage ? "{nav} Scroll      {confirm} On / off      {back} Back" : tabbedMatch && ReadOnly ? "{tabs} Tabs      {nav} Scroll      {back} Back" : tabbedMatch ? "{tabs} Tabs      {nav} Choose      {side} Change      {back} Back" : playersPage ? "{nav} Choose      {side} Team      {confirm} Remove      {back} Back" : matchPage ? "{nav} Choose      {side} Change      {back} Back" : _tab == 4 && _focus < _rows.Count && _rows[_focus].AltPress != null ? (_listen.HasValue ? "Esc  Cancel" : InputMode.Pad ? "{confirm} Bind      {clip} Alt bind      {select} Clear      {back} Back" : "Left click  Bind      Right click  Alt bind      {delete} Clear      {back} Back") : "{tabs} Tabs      {back} Back",
                     14, new Color(1f, 1f, 1f, 0.45f));
             }
             GUI.matrix = oldMatrix;
@@ -1132,7 +1416,7 @@ namespace UltraPuck.Game
             Glyphs.Hint(new Rect(x, y + panelH - 40f, panelW, 24f), "{nav} Choose      {confirm} Pick      {back} Cancel", 14, new Color(1f, 1f, 1f, 0.45f));
         }
 
-        /// <summary>Y / Triangle pressed on any controller this frame.</summary>
+        /// <summary>X / Square pressed on any controller this frame.</summary>
         private static bool WestPressed()
         {
             if (LocalPlayers.Blocked) return false;
@@ -1185,12 +1469,49 @@ namespace UltraPuck.Game
             Toasts.Show("Random rink seed " + seed + " pasted.", 3f);
         }
 
-        private static bool NorthPressed()
+        /// <summary>Select / View / Share on any controller this frame (clears a binding, pastes a seed; Y swaps windows).</summary>
+        private static bool SelectPressed()
         {
             if (LocalPlayers.Blocked) return false;
-            foreach (var g in Gamepad.all) if (g.buttonNorth.wasPressedThisFrame) return true;
+            foreach (var g in Gamepad.all) if (g.selectButton.wasPressedThisFrame) return true;
             return false;
         }
+
+        /// <summary>The most rows any match settings tab has (so the panel doesn't jump about between tabs).</summary>
+        private int MatchRowsMax()
+        {
+            var keep = _matchTab;
+            var most = _rows.Count;
+            for (_matchTab = 0; _matchTab < MatchTabCount; _matchTab++) { BuildRows(); most = Mathf.Max(most, _rows.Count); }
+            _matchTab = keep;
+            BuildRows();
+            return most;
+        }
+
+        private void MatchTabs(float x, float y, float panelW)
+        {
+            const float tabH = 40f, gap = 10f, tabW = 150f;
+            var n = MatchTabCount;
+            var total = n * tabW + (n - 1) * gap;
+            var x0 = x + panelW / 2f - total / 2f;
+            var target = x0 + _matchTab * (tabW + gap);
+            _tabX = _tabX < 0f ? target : Mathf.Lerp(_tabX, target, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 20f));
+            Ui.Box(new Rect(x0 - 6f, y - 6f, total + 12f, tabH + 12f), new Color(1f, 1f, 1f, 0.05f), 14f);
+            Ui.Box(new Rect(_tabX, y, tabW, tabH), new Color(1f, 1f, 1f, 0.92f), 10f);
+            for (var i = 0; i < n; i++)
+            {
+                var r = new Rect(x0 + i * (tabW + gap), y, tabW, tabH);
+                if (r.Contains(Ui.Mouse) && Ui.TakeClick()) { if (_matchTab != i) Sound.Move(); _matchTab = i; _focus = 0; _first = 0; _focusY = -1f; }
+                var on = i == _matchTab;
+                Ui.Label(r, MatchTabNames[i], Ui.Font(18, on, TextAnchor.MiddleCenter), on ? new Color(0.08f, 0.08f, 0.09f) : Ui.TextDim, !on);
+            }
+        }
+
+        /// <summary>Screenshots: the match settings on tab <paramref name="tab"/> (0 General, 1 Cards, 2 Misc, 3 Players).</summary>
+        public int MatchTab { get { return _matchTab; } set { _matchTab = Mathf.Max(0, value); _focus = 0; _first = 0; _focusY = -1f; } }
+
+        /// <summary>Screenshots: Manage players, from the Players tab.</summary>
+        public void ShowManagePlayers() { Current = Page.Players; _focus = 0; _first = 0; _focusY = -1f; }
 
         private void Tabs_(float x, float y, float panelW)
         {

@@ -319,12 +319,16 @@ namespace UltraPuck.Core
         public bool WavedashForAll;
         /// <summary>A new random rink every goal (RinkGen): after each goal the match moves to a fresh one. Bit 4 of the rules byte after Knock-away.</summary>
         public bool RinkEveryGoal;
+        /// <summary>Wedge-only pick-ups: the puck (and More Pucks' extra pucks) can only be taken with the wedge in front, not by touching your body. Bit 8 of the rules byte after Knock-away.</summary>
+        public bool WedgeOnly;
         /// <summary>The count before a face-off: 3, 2, 1, go.</summary>
         public Fix CountdownTime = Fix.FromInt(3);
         /// <summary>After a card pick: this long before the countdown starts, so the cards finish flying off first.</summary>
         public Fix PickOutroTime = Fix.Ratio(5, 2); // (a second's look at everyone's picks, then the cards leave)
         /// <summary>After a pick where someone took Double Card: this much longer, so everyone sees the two cards it gave.</summary>
         public Fix GiftRevealTime = Fix.Ratio(5, 2);
+        /// <summary>How much longer the countdown waits while the chaos cards just picked are shown to everyone.</summary>
+        public Fix ChaosRevealTime = Fix.Ratio(5, 2);
         public Fix CelebrateTime = Fix.FromInt(2);
         /// <summary>A timed match: seconds on the clock (0 = play to <see cref="GoalsToWin"/> instead). Level at the end: next goal wins.</summary>
         public Fix TimeLimit = Fix.Zero;

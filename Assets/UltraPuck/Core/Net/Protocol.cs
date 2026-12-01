@@ -26,6 +26,7 @@ namespace UltraPuck.Core.Net
         StyleTable = 17,// host to everyone: every PC's players' looks
         ArenaAsk = 18,  // client to host: please send these pieces of your custom arena (its hash, then the piece numbers)
         ArenaPart = 19, // host to client: one piece of the custom arena (its hash, the piece number, the bytes)
+        Move = 20,      // host to client: please put your player (local number) on this team (-1: watching)
     }
 
     /// <summary>Writes a message into bytes (little-endian, compact).</summary>

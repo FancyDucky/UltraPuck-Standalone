@@ -67,8 +67,6 @@ namespace UltraPuck.Game
             public bool Ready;
             /// <summary>Online, mid-match: chose to watch from the pause menu (gives up their seat until they pick a team).</summary>
             public bool Watching;
-            /// <summary>Which bot a readied player is working on (index among the bots).</summary>
-            public int Cursor;
             /// <summary>The frame they joined on (the press that joined them mustn't also ready them).</summary>
             public int JoinedFrame;
             public string Label { get { return Demo ? "Bot" : Extra != null ? Name1(Device) + " + " + Name1(Extra) : Device != null ? Name1(Device) : "Disconnected"; } }
@@ -223,6 +221,8 @@ namespace UltraPuck.Game
             void SwitchTeam(int i);
             void NextSymbol(int i);
             bool Add();
+            /// <summary>A bot on <paramref name="team"/> (0 red, 1 blue): clicking an empty place on that side.</summary>
+            bool AddTo(int team);
             void Remove(int i);
         }
 
@@ -238,7 +238,43 @@ namespace UltraPuck.Game
             public void SwitchTeam(int i) { var k = Index(i); if (k < 0) return; var s = _l.Slots[k]; s.Colour = s.Colour == 1 ? 0 : 1; _l.AssignTeams(); }
             public void NextSymbol(int i) { var k = Index(i); if (k < 0) return; _l.Slots[k].Symbol = (_l.Slots[k].Symbol + 1) % Symbols.Count; }
             public bool Add() { return _l.AddBot(); }
+            public bool AddTo(int team)
+            {
+                if (!_l.AddBot()) return false;
+                var bot = _l.Slots[_l.Slots.Count - 1];
+                bot.Colour = _l.SideColours()[team & 1];
+                _l.AssignTeams();
+                return true;
+            }
             public void Remove(int i) { var k = Index(i); if (k < 0) return; _l.Slots.RemoveAt(k); _l.AssignTeams(); }
+        }
+
+        /// <summary>The first person here has readied up (empty places then say how to add a bot).</summary>
+        public bool FirstReady { get { var s = Slots.Find(o => !o.Demo); return s != null && s.Ready; } }
+
+        /// <summary>The players screen: D-pad down / up (or the arrow keys) on anything: the next / previous rink (0: neither).</summary>
+        public int RinkPressed()
+        {
+            if (Blocked) return 0;
+            var d = 0;
+            foreach (var g in Gamepad.all)
+            {
+                if (g.dpad.down.wasPressedThisFrame) d = 1;
+                else if (g.dpad.up.wasPressedThisFrame) d = -1;
+            }
+            var kb = Keyboard.current;
+            if (kb != null && kb.downArrowKey.wasPressedThisFrame) d = 1;
+            else if (kb != null && kb.upArrowKey.wasPressedThisFrame) d = -1;
+            return d;
+        }
+
+        /// <summary>Online lobby: Triangle / Y (or I) on any controller or the keyboard: invite friends.</summary>
+        public bool InvitePressed()
+        {
+            if (Blocked) return false;
+            foreach (var g in Gamepad.all) if (g.buttonNorth.wasPressedThisFrame) return true;
+            var kb = Keyboard.current;
+            return kb != null && kb.iKey.wasPressedThisFrame;
         }
 
         public LocalPlayers() { Bots = new SlotBots(this); }
@@ -264,6 +300,9 @@ namespace UltraPuck.Game
             foreach (var g in Gamepad.all)
             {
                 var s = Find(g);
+                // without joining (the host just setting up): RB / LB add or take away a bot
+                if (s == null && g.rightShoulder.wasPressedThisFrame) UnjoinedBot(1);
+                if (s == null && g.leftShoulder.wasPressedThisFrame) UnjoinedBot(-1);
                 if (s == null && g.buttonSouth.wasPressedThisFrame) Join(g);
                 else if (s != null) { if (!s.Typing && s.Device == g) Hold(s, g.buttonEast.isPressed, dt); }
                 else if (g.buttonEast.isPressed) nobody = Mathf.Max(nobody, Held(g, dt));
@@ -273,6 +312,8 @@ namespace UltraPuck.Game
             if (kb != null)
             {
                 var s = Find(kb);
+                if (s == null && kb.equalsKey.wasPressedThisFrame) UnjoinedBot(1);
+                if (s == null && kb.minusKey.wasPressedThisFrame) UnjoinedBot(-1);
                 if (s == null && kb.spaceKey.wasPressedThisFrame) Join(kb);
                 else if (s != null) { if (!s.Typing && s.Device == kb) Hold(s, kb.escapeKey.isPressed, dt); }
                 else if (kb.escapeKey.isPressed) nobody = Mathf.Max(nobody, Held(kb, dt));
@@ -301,20 +342,29 @@ namespace UltraPuck.Game
                     if (nav.x != 0) { var sides = SideColours(); s.Colour = s.Colour == sides[0] ? sides[1] : sides[0]; AssignTeams(); Sound.Step(nav.x); }
                     if (TeamColourButtons && (colourUp || colourDown)) RecolourSide(s, colourUp ? 1 : -1);
                     if (symbol) { s.Symbol = (s.Symbol + 1) % Symbols.Count; Sound.Move(); }
-                    if (confirm) { s.Ready = true; s.Cursor = 0; Sound.Select(); }
+                    if (confirm) { s.Ready = true; Sound.Select(); }
                     continue;
                 }
-                // readied: working on the bots
+                // readied: working on the bots. There's no picking one: the controls work the newest bot (add it, give
+                // it a symbol, add the next); to change an earlier one, take the later ones away
                 var bots = Bots;
                 if (bots == null) continue;
-                if (more) { if (bots.Add()) { s.Cursor = bots.Count - 1; Sound.Select(); } else Sound.Deny(); }
-                if (bots.Count == 0) { s.Cursor = 0; continue; }
-                s.Cursor = Mathf.Clamp(s.Cursor, 0, bots.Count - 1);
-                if (nav.y != 0) { s.Cursor = (s.Cursor - nav.y + bots.Count) % bots.Count; if (bots.Count > 1) Sound.Move(); }
-                if (nav.x != 0) { bots.SwitchTeam(s.Cursor); Sound.Step(nav.x); }
-                if (symbol) { bots.NextSymbol(s.Cursor); Sound.Move(); }
-                if (less) { bots.Remove(s.Cursor); s.Cursor = Mathf.Clamp(s.Cursor, 0, Mathf.Max(0, bots.Count - 1)); Sound.Back(); }
+                if (more) { if (bots.Add()) Sound.Select(); else Sound.Deny(); }
+                if (bots.Count == 0) continue;
+                var last = bots.Count - 1;
+                if (nav.x != 0) { bots.SwitchTeam(last); Sound.Step(nav.x); }
+                if (symbol) { bots.NextSymbol(last); Sound.Move(); }
+                if (less) { bots.Remove(last); Sound.Back(); }
             }
+        }
+
+        /// <summary>Someone who hasn't joined adds a bot (+1) or takes the last one away (-1).</summary>
+        private void UnjoinedBot(int d)
+        {
+            if (Bots == null) return;
+            if (d > 0) { if (Bots.Add()) Sound.Select(); else Sound.Deny(); }
+            else if (Bots.Count > 0) { Bots.Remove(Bots.Count - 1); Sound.Back(); }
+            else Sound.Deny();
         }
 
         private readonly Dictionary<InputDevice, float> _nobodyHeld = new Dictionary<InputDevice, float>();

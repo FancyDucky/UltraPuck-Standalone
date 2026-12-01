@@ -420,6 +420,13 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("wavedash_all", value ? 1 : 0); }
         }
 
+        /// <summary>Wedge-only pick-ups: the puck can only be picked up with your wedge, not by touching your body. Off by default.</summary>
+        public static bool WedgeOnly
+        {
+            get { return PlayerPrefs.GetInt("wedge_only", 0) != 0; }
+            set { PlayerPrefs.SetInt("wedge_only", value ? 1 : 0); }
+        }
+
         public static bool CarryThrough
         {
             get { return PlayerPrefs.GetInt("carry_through_v2", 1) != 0; }
@@ -552,7 +559,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class RulesView
     {
-        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal;
+        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal, WedgeOnly;
         /// <summary>The host's random rink seed (0: none).</summary>
         public int RinkSeed;
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;
@@ -571,7 +578,7 @@ namespace UltraPuck.Game
             v.CardsOff = n;
             if (r.Length > 7 + n && r[7 + n] > 0) { v.Carry = true; v.CarryPercent = r[7 + n]; }
             if (r.Length > 8 + n) v.KnockPercent = r[8 + n] * 5;
-            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; }
+            if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; v.WedgeOnly = (r[9 + n] & 8) != 0; }
             v.RinkSeed = SeedOf(r);
             return v;
         }
@@ -587,5 +594,34 @@ namespace UltraPuck.Game
         }
 
         public string MatchText { get { return MatchMode == 0 ? "First to " + GoalsToWin : MatchMinutes + (MatchMinutes == 1 ? " minute" : " minutes"); } }
+
+        /// <summary>Marks a restart from the kick-off's carried score and cards, after the seed (GameRunner.WithCarry).</summary>
+        public const byte CarryMark = 0xC4;
+
+        /// <summary>
+        /// A restart from the kick-off: the score and each player's cards carried into the new match (after the rink
+        /// seed: the mark, the two scores, then for each player a count and the cards). False when there are none.
+        /// </summary>
+        public static bool CarryOf(byte[] r, out int red, out int blue, out int[][] cards)
+        {
+            red = blue = 0; cards = null;
+            if (r == null || r.Length < 7) return false;
+            var at = 13 + Mathf.Min(r[6], r.Length - 7);
+            if (r.Length < at + 6 || r[at] != CarryMark) return false;
+            red = r[at + 1] | (r[at + 2] << 8);
+            blue = r[at + 3] | (r[at + 4] << 8);
+            var n = r[at + 5];
+            at += 6;
+            cards = new int[n][];
+            for (var i = 0; i < n; i++)
+            {
+                if (at >= r.Length) return false;
+                var c = r[at++];
+                if (at + c * 2 > r.Length) return false;
+                cards[i] = new int[c];
+                for (var k = 0; k < c; k++, at += 2) cards[i][k] = r[at] | (r[at + 1] << 8);
+            }
+            return true;
+        }
     }
 }

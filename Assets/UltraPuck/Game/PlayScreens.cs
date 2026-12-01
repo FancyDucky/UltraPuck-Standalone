@@ -56,7 +56,8 @@ namespace UltraPuck.Game
 
         private void JoinTick()
         {
-            if (Local.SettingsPressed()) { Sound.Select(); Runner.OpenSettings(); return; }
+            if (Local.SettingsPressed()) { Sound.Select(); Runner.OpenMatchSettings(); return; }
+            Runner.StepLobbyRink(Local.RinkPressed());
             Local.LobbyUpdate();
             if (Local.LeaveLobbyHeld()) { Sound.Back(); Runner.GoMainMenu(); return; }
             if (Local.HumanCount > 0 && Local.StartPressed()) Continue();
@@ -70,7 +71,14 @@ namespace UltraPuck.Game
                 if (colours > 2) Problem("Only two teams: red and blue.");
                 else if (colours < 2 && Local.Slots.Count > 1) Problem("Everyone's on the same team: pick another colour, or add a bot with " + (InputMode.Pad ? "RB" : "="));
                 else if (Local.Slots.Count < 2) Problem("Add a bot (" + (InputMode.Pad ? "RB" : "=") + ") or another player to play against.");
-                else { Sound.Select(); Open(Page.Map); }
+                else
+                {
+                    // the rink and how to win are in the match settings now: straight into the match
+                    Sound.Select();
+                    PlayerPrefs.Save();
+                    Open(Page.None);
+                    Runner.StartLocalMatch();
+                }
             }
         }
 
@@ -228,7 +236,7 @@ namespace UltraPuck.Game
             var appear = Ui.EaseOut((Time.unscaledTime - _openedAt) / 0.3f);
             switch (Current)
             {
-                case Page.Join: Ui.Flat = true; try { DrawJoin(w, h, appear); } finally { Ui.Flat = false; } break;
+                case Page.Join: Ui.Flat = true; Glyphs.Backed = true; try { DrawJoin(w, h, appear); } finally { Ui.Flat = false; Glyphs.Backed = false; } break;
                 case Page.Map: DrawMap(w, h, appear); break;
                 case Page.Rules: DrawRules(w, h, appear); break;
                 // Page.Custom: drawn by the rink maker
@@ -248,11 +256,13 @@ namespace UltraPuck.Game
             if (sub != null) Ui.Label(new Rect(0, 82, w, 30), sub, Ui.Font(17, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.6f * appear));
         }
 
-        // the join screen on this PC: the two teams side by side, like the online lobby
+        // the join screen on this PC: the two teams either side of the rink, like the online lobby
         private void DrawJoin(float w, float h, float appear)
         {
             Ui.Box(new Rect(0, 0, w, h), Palette.Background, 0f); // a plain backdrop: the rink moving behind is too busy here
-            Title(w, "PLAYERS", "Up to " + LocalPlayers.MaxPlayers + " players, red against blue", appear);
+            VersusBackdrop(w, h, appear);
+            Title(w, "LOCAL MATCH", "Up to " + LocalPlayers.MaxPlayers + " players, red against blue", appear);
+            BackHint(Local.NobodyLeaving, appear);
 
             var tiles = new List<Tile>();
             var person = 0;
@@ -267,16 +277,55 @@ namespace UltraPuck.Game
                     Tag = tag, Mine = !s.Demo, Ready = s.Demo || s.Ready, Bot = s.Demo, Device = s.Device, BotIndex = s.Demo ? bot++ : -1,
                 });
             }
-            MarkCursors(tiles, Local);
-            TeamsView(w, 120f + (1f - appear) * 30f, h - 150f, tiles, Local.Slots.Count < LocalPlayers.MaxPlayers, appear);
+            var live = !Runner.MenusOpen;
+            var click = TeamsView(w, 150f, h - 128f, tiles, Local.Slots.Count < LocalPlayers.MaxPlayers, appear,
+                Local.FirstReady && Local.Bots != null, live && Local.Bots != null, c => LobbyCentre(c, Runner, tiles, appear));
+            BotClicks(Local, click);
 
-            var fy = h - 128f;
+            var fy = h - 100f;
             var ready = Local.AllReady;
-            if (Chip(new Rect(w / 2f - 250f, fy, 240f, 46f), ready ? "{start} Continue" : Local.HumanCount == 0 ? "Press {join} to join" : "Press {join} when ready", ready, true, true) && ready) Continue();
-            if (Chip(new Rect(w / 2f + 10f, fy, 240f, 46f), "{settings} Settings", true, false, true)) { Sound.Select(); Runner.OpenSettings(); }
+            if (Chip(new Rect(w / 2f - 290f, fy, 280f, 46f), "{settings} Settings", true, false, live)) { Sound.Select(); Runner.OpenMatchSettings(); }
+            if (Chip(new Rect(w / 2f + 10f, fy, 280f, 46f), ready ? "{start} Start match" : Local.HumanCount == 0 ? "Press {join} to join" : "Press {join} when ready", ready, true, live) && ready) Continue();
+        }
 
-            Hud.LeavingBar(new Rect(w / 2 - 150, h - 100, 300, 22), Local.NobodyLeaving, "Back to the main menu");
-            HintLines(w, h, LobbyHint(Local, true));
+        /// <summary>Top left of the players screens: "Hold B to go back", with how far the hold has got.</summary>
+        public static void BackHint(float leaving, float appear)
+        {
+            Glyphs.Hint(new Rect(28f, 22f, 420f, 30f), "Hold {back} to go back", 17, new Color(1f, 1f, 1f, 0.7f * appear), TextAnchor.MiddleLeft);
+            leaving = Mathf.Max(leaving, Hud.ShotLeaving);
+            if (leaving <= 0.02f) return;
+            var bar = new Rect(28f, 56f, 220f, 6f);
+            Ui.Box(bar, new Color(1f, 1f, 1f, 0.15f), 3f);
+            Ui.Box(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(leaving), bar.height), new Color(0.9f, 0.3f, 0.3f, 0.9f), 3f);
+        }
+
+        /// <summary>What the mouse did on the players screen: a left click on an empty place adds a bot there, a right click on a bot removes it.</summary>
+        public static void BotClicks(LocalPlayers local, LobbyClick click)
+        {
+            var bots = local.Bots;
+            if (bots == null) return;
+            if (click.AddTo >= 0) { if (bots.AddTo(click.AddTo)) Sound.Select(); else Sound.Deny(); }
+            if (click.RemoveBot >= 0 && click.RemoveBot < bots.Count) { bots.Remove(click.RemoveBot); Sound.Back(); }
+        }
+
+        /// <summary>
+        /// The middle of the players screen: a picture of the rink with everyone's starting spot, then the rink's
+        /// name and how the match is won.
+        /// </summary>
+        public static void LobbyCentre(Rect c, GameRunner runner, List<Tile> tiles, float appear)
+        {
+            var pic = new Rect(c.x, c.y + 4f, c.width, c.width * 9f / 16f);
+            // left click: the next rink, right click: the one before (whoever picks the rink)
+            var pick = runner.CanPickLobbyRink && !runner.MenusOpen && pic.Contains(Ui.Mouse);
+            if (pick && Ui.TakeClick()) runner.StepLobbyRink(1);
+            else if (pick && TakeRightClick()) runner.StepLobbyRink(-1);
+            Ui.Box(new Rect(pic.x - 4f, pic.y - 4f, pic.width + 8f, pic.height + 8f), new Color(1f, 1f, 1f, (pick ? 1f : 0.85f) * appear), 16f);
+            Ui.Box(pic, new Color(0.08f, 0.08f, 0.09f, 1f), 13f);
+            var teams = new int[tiles.Count];
+            var symbols = new int[tiles.Count];
+            for (var i = 0; i < tiles.Count; i++) { teams[i] = tiles[i].Team; symbols[i] = tiles[i].Symbol; }
+            runner.DrawLobbyRink(new Rect(pic.x + 8f, pic.y + 8f, pic.width - 16f, pic.height - 16f), teams, symbols, appear);
+            Ui.Label(new Rect(c.x - 60f, pic.yMax + 14f, c.width + 120f, 38f), runner.LobbyRinkText() + "   ·   " + runner.LobbyMatchText(), Ui.Font(24, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, appear));
         }
 
         // ------------------------------------------------------------------ the teams (this PC's join screen and the online lobby)
@@ -290,131 +339,226 @@ namespace UltraPuck.Game
             public bool Mine;
             public bool Ready, Bot;
             public InputDevice Device;
-            /// <summary>Bots: which bot this is (for the readied players' cursors), else -1.</summary>
+            /// <summary>Bots: which bot this is (a right click removes it), else -1.</summary>
             public int BotIndex;
-            /// <summary>A readied player here is working on this bot (their number is shown on it).</summary>
-            public string CursorBy;
         }
 
-        /// <summary>Put each readied player's bot cursor on the bot it's on.</summary>
-        public static void MarkCursors(List<Tile> tiles, LocalPlayers local)
+        /// <summary>What the mouse did to the teams this frame (-1: nothing).</summary>
+        public struct LobbyClick { public int AddTo, RemoveBot; }
+
+        /// <summary>
+        /// The players screen's backdrop: red on the left, blue on the right, split by a jagged line down the middle,
+        /// with the team names huge and faint behind (drawn first, under the title).
+        /// </summary>
+        public static void VersusBackdrop(float w, float h, float appear)
         {
-            if (local.Bots == null) return;
-            var person = 0;
-            foreach (var s in local.Slots)
+            if (Event.current.type == EventType.Repaint)
             {
-                if (s.Demo) continue;
-                person++;
-                if (!s.Ready) continue;
-                for (var k = 0; k < tiles.Count; k++)
+                Color red = Palette.Darker(Palette.Colours[0], 0.3f), blue = Palette.Darker(Palette.Colours[1], 0.3f);
+                red.a = blue.a = 1f;
+                Ui.Box(new Rect(0f, 0f, w, h), red, 0f);
+                DrawSplit(w, h, blue);
+            }
+            var faint = new Color(1f, 1f, 1f, 0.07f * appear);
+            Ui.Label(new Rect(w * 0.02f, h * 0.06f, w * 0.6f, 230f), Palette.ColourNames[0].ToUpperInvariant(), Ui.Font(210, true, TextAnchor.UpperLeft), faint, false);
+            Ui.Label(new Rect(w * 0.38f, h * 0.94f - 230f, w * 0.6f, 230f), Palette.ColourNames[1].ToUpperInvariant(), Ui.Font(210, true, TextAnchor.LowerRight), faint, false);
+        }
+
+        // the blue side's outline (fractions of the screen; y down): across the top from 56%, down the right, back along
+        // the bottom to 44%, then up the zig-zag
+        private static readonly Vector2[] Split =
+        {
+            new Vector2(0.56f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0.44f, 1f), new Vector2(0.52f, 0.55f), new Vector2(0.47f, 0.5f), // (the kink sits behind the rink picture)
+        };
+
+        private static Material _flat;
+
+        /// <summary>
+        /// The blue side and the light line along the split, drawn as shapes at the screen's own resolution (sharp at
+        /// any size). The line is solid in the middle and fades out at its edges, which also smooths the fill's edge.
+        /// </summary>
+        private static void DrawSplit(float w, float h, Color blue)
+        {
+            if (_flat == null)
+            {
+                var shader = Shader.Find("Sprites/Default");
+                if (shader == null) return;
+                _flat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            }
+            var m = GUI.matrix;
+            var pts = new Vector3[Split.Length];
+            for (var i = 0; i < Split.Length; i++) pts[i] = m.MultiplyPoint3x4(new Vector3(Split[i].x * w, Split[i].y * h, 0f));
+            GL.PushMatrix();
+            _flat.SetPass(0);
+            GL.LoadPixelMatrix(0f, Screen.width, Screen.height, 0f);
+            // the blue side: a fan from the top right corner, which sees every other corner
+            GL.Begin(GL.TRIANGLES);
+            GL.Color(blue);
+            for (var i = 2; i < pts.Length; i++) { GL.Vertex(pts[1]); GL.Vertex(pts[i]); GL.Vertex(pts[(i + 1) % pts.Length]); }
+            GL.End();
+            // the line along the zig-zag (bottom, the two kinks, the top)
+            var scale = m.m00;
+            float core = 1.4f * scale, fade = 2.2f * scale;
+            int[] chain = { 3, 4, 5, 0 };
+            GL.Begin(GL.QUADS);
+            for (var k = 0; k + 1 < chain.Length; k++)
+            {
+                Vector3 p = pts[chain[k]], q = pts[chain[k + 1]];
+                var dir = (q - p).normalized;
+                var n = new Vector3(-dir.y, dir.x, 0f);
+                // (a little past each end, so the joins at the kinks have no gaps)
+                p -= dir * core; q += dir * core;
+                for (var side = -1; side <= 1; side += 2)
                 {
-                    if (tiles[k].BotIndex != s.Cursor) continue;
-                    var t = tiles[k];
-                    t.CursorBy = t.CursorBy == null ? "P" + person : t.CursorBy + " P" + person;
-                    tiles[k] = t;
+                    var solid = new Color(1f, 1f, 1f, 0.55f);
+                    var clear = new Color(1f, 1f, 1f, 0f);
+                    Vector3 a0 = p + n * (side * core), a1 = q + n * (side * core);
+                    Vector3 b0 = p + n * (side * (core + fade)), b1 = q + n * (side * (core + fade));
+                    GL.Color(solid); GL.Vertex(p); GL.Vertex(q); GL.Vertex(a1); GL.Vertex(a0);
+                    GL.Color(solid); GL.Vertex(a0); GL.Vertex(a1); GL.Color(clear); GL.Vertex(b1); GL.Vertex(b0);
                 }
             }
+            GL.End();
+            GL.PopMatrix();
         }
 
-        /// <summary>The button hints along the bottom: what the people here can do right now.</summary>
-        public static string LobbyHint(LocalPlayers local, bool canEditBots)
+        /// <summary>
+        /// The two teams, versus style: each side's players as plates sliding in from its own edge (red left, blue
+        /// right), a big VS in the middle and <paramref name="centre"/> (the rink) under it. Under the plates, a plate
+        /// saying how to join or (<paramref name="botHint"/>) how to add a bot. <paramref name="mouseBots"/>: a left
+        /// click on that plate adds a bot to that team, a right click on a bot removes it (what happened is returned).
+        /// </summary>
+        public static LobbyClick TeamsView(float w, float top, float bottom, List<Tile> tiles, bool canJoin, float appear, bool botHint, bool mouseBots, System.Action<Rect> centre)
         {
-            var anyReady = false;
-            var anyNot = false;
-            foreach (var s in local.Slots) { if (s.Demo) continue; if (s.Ready) anyReady = true; else anyNot = true; }
-            if (local.HumanCount == 0) return "{join} Join      Hold {leave} Leave      {settings} " + "Options";
-            var notReady = "{join} Ready      {side} Switch team" + (LocalPlayers.TeamColourButtons ? "      {updown} Team colour" : "") + "      {shape} Symbol      {leave} Leave seat";
-            var ready = canEditBots && local.Bots != null
-                ? "{nav} Pick a bot      {side} Its team      {shape} Its symbol      {bots} Remove / add bot      {leave} Not ready"
-                : "{leave} Not ready";
-            return anyReady && !anyNot ? ready : anyNot && !anyReady ? notReady : notReady + "\n" + "Ready:   " + ready;
-        }
-
-        /// <summary>The hint along the bottom: one line, or two (a line break in it) stacked.</summary>
-        public static void HintLines(float w, float h, string hint)
-        {
-            var lines = hint.Split('\n');
-            for (var k = 0; k < lines.Length; k++)
-                Glyphs.Hint(new Rect(0, h - 44 - (lines.Length - 1 - k) * 26f, w, 26), lines[k], 15, new Color(1f, 1f, 1f, 0.6f));
-        }
-
-        /// <summary>The two teams side by side, between <paramref name="top"/> and <paramref name="bottom"/>.</summary>
-        public static void TeamsView(float w, float top, float bottom, List<Tile> tiles, bool canJoin, float appear)
-        {
-            const float gap = 64f;
-            var pw = Mathf.Min(500f, (w - 80f - gap) / 2f);
+            var click = new LobbyClick { AddTo = -1, RemoveBot = -1 };
             var red = new List<Tile>();
             var blue = new List<Tile>();
             foreach (var t in tiles) (t.Team == 1 ? blue : red).Add(t);
-            TeamPanel(new Rect(w / 2f - gap / 2f - pw, top, pw, bottom - top), 0, red, canJoin);
-            TeamPanel(new Rect(w / 2f + gap / 2f, top, pw, bottom - top), 1, blue, canJoin);
-            Ui.Label(new Rect(w / 2f - gap / 2f, top + 7f, gap, 40f), "VS", Ui.Font(20, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.35f * appear));
+            var pw = Mathf.Min(w * 0.36f, 680f);
+            TeamPlates(w, top, bottom, pw, 0, red, canJoin, botHint, mouseBots, appear, ref click);
+            TeamPlates(w, top, bottom, pw, 1, blue, canJoin, botHint, mouseBots, appear, ref click);
+            // VS, then the rink under it
+            var mid = top + (bottom - top) * 0.2f;
+            Ui.Label(new Rect(w / 2f - 200f, mid - 80f, 400f, 160f), "VS", Ui.Font(120, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, appear));
+            var cw = Mathf.Clamp(w * 0.21f, 260f, 440f);
+            if (centre != null) centre(new Rect(w / 2f - cw / 2f, mid + 96f, cw, bottom - mid - 96f));
+            return click;
         }
 
-        private static void TeamPanel(Rect r, int team, List<Tile> tiles, bool canJoin)
+        /// <summary>A box leaning like the split down the middle (its top further right than its bottom).</summary>
+        private static void Leaning(Rect r, Color c, float radius)
         {
-            var colour = Palette.Colours[team];
-            Ui.Box(r, new Color(colour.r * 0.25f, colour.g * 0.25f, colour.b * 0.25f, 0.55f), 18f);
-            var head = new Rect(r.x, r.y, r.width, 54f);
-            Ui.Box(head, colour, 18f);
-            Ui.Box(new Rect(r.x, head.yMax - 18f, r.width, 18f), colour, 0f);
-            Ui.Label(new Rect(r.x + 22f, head.y, r.width - 44f, head.height), Palette.ColourNames[team].ToUpperInvariant(), Ui.Font(26, true), Color.white);
-            Ui.Label(new Rect(r.x + 22f, head.y, r.width - 44f, head.height), tiles.Count == 1 ? "1 player" : tiles.Count + " players", Ui.Font(16, false, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.8f));
+            if (Event.current.type != EventType.Repaint) return;
+            var m = GUI.matrix;
+            var shear = Matrix4x4.identity;
+            shear.m01 = -Lean;
+            GUI.matrix = m * Matrix4x4.Translate(new Vector3(r.center.x, r.center.y, 0f)) * shear * Matrix4x4.Translate(new Vector3(-r.center.x, -r.center.y, 0f));
+            Ui.Box(r, c, radius);
+            GUI.matrix = m;
+        }
 
-            var shown = Mathf.Max(4, tiles.Count);
-            const float gap = 8f;
-            var area = new Rect(r.x + 14f, head.yMax + 12f, r.width - 28f, r.height - head.height - 26f);
-            var th = Mathf.Min(70f, (area.height - gap * (shown - 1)) / shown);
-            var joinShown = false;
-            for (var i = 0; i < shown; i++)
+        private const float Lean = 0.27f;
+
+        private static void TeamPlates(float w, float top, float bottom, float pw, int team, List<Tile> tiles, bool canJoin, bool botHint, bool mouseBots, float appear, ref LobbyClick click)
+        {
+            var left = team == 0;
+            var colour = Palette.Colours[team];
+            // the team's name and count over its plates, at its own edge
+            var head = new Rect(left ? 40f : w - 40f - pw, top, pw, 34f);
+            Ui.Label(head, Palette.ColourNames[team].ToUpperInvariant() + "   ·   " + (tiles.Count == 1 ? "1 player" : tiles.Count + " players"),
+                Ui.Font(20, true, left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.85f * appear));
+            var rows = Mathf.Max(SlotsPerSide, tiles.Count);
+            const float gap = 16f;
+            var area = top + 50f;
+            var ph = Mathf.Min(86f, (bottom - area - gap * (rows - 1)) / rows);
+            var slide = (1f - appear) * pw;
+            var mouse = Ui.Mouse;
+            for (var i = 0; i < rows; i++)
             {
-                var tr = new Rect(area.x, area.y + i * (th + gap), area.width, th);
-                if (i < tiles.Count) { TileView(tr, team, tiles[i]); continue; }
-                Ui.Box(tr, new Color(1f, 1f, 1f, 0.04f), 12f);
-                if (canJoin && !joinShown)
+                // from beyond the screen's edge to pw in (sliding in as the screen opens)
+                var y = area + i * (ph + gap);
+                var r = left ? new Rect(-60f - slide, y, pw + 60f, ph) : new Rect(w - pw + slide, y, pw + 60f, ph);
+                if (i < tiles.Count)
                 {
-                    joinShown = true;
-                    var pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3f + team);
-                    Glyphs.Hint(tr, "Press {join} to join", 16, new Color(1f, 1f, 1f, 0.4f + 0.35f * pulse));
+                    Plate(r, team, tiles[i], left);
+                    if (mouseBots && tiles[i].Bot && r.Contains(mouse) && TakeRightClick()) click.RemoveBot = tiles[i].BotIndex;
+                    continue;
                 }
-                else Ui.Label(tr, "Open", Ui.Font(15, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.22f));
+                // an open place: the first says how to join (or add a bot); the mouse adds a bot to any
+                var hover = mouseBots && r.Contains(mouse);
+                Leaning(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), new Color(1f, 1f, 1f, hover ? 0.4f : 0.16f), 10f);
+                Leaning(r, Palette.Darker(colour, 0.22f), 9f);
+                if (hover && Ui.TakeClick()) click.AddTo = team;
+                var inner = left ? new Rect(r.x + 90f, r.y, r.width - 150f, r.height) : new Rect(r.x + 60f, r.y, r.width - 150f, r.height);
+                var anchor = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+                if (i == tiles.Count && (botHint || canJoin))
+                {
+                    var text = botHint ? (InputMode.Pad ? "Press {addbot} to add a bot" : "Click to add a bot") : "Press {join} to join";
+                    Glyphs.Hint(inner, text, 19, new Color(1f, 1f, 1f, Pulse(team)), anchor);
+                }
+                else if (hover) Glyphs.Hint(inner, "Click to add a bot", 19, new Color(1f, 1f, 1f, 0.7f), anchor);
+                else Ui.Label(inner, "Open", Ui.Font(18, false, anchor), new Color(1f, 1f, 1f, 0.25f));
             }
         }
 
-        private static readonly Color ReadyGreen = new Color(0.45f, 0.9f, 0.5f);
-        private static readonly Color CursorYellow = new Color(1f, 0.85f, 0.25f);
+        private static readonly Color ReadyGreen = new Color(0.4f, 0.88f, 0.45f);
 
-        private static void TileView(Rect r, int team, Tile t)
+        /// <summary>How many places each side shows, filled or not (so it's clear how many can join).</summary>
+        private const int SlotsPerSide = 4;
+
+        /// <summary>The fade in and out of a prompt waiting for a press ("Press A to join", "A Ready").</summary>
+        private static float Pulse(int seed) { return 0.5f + 0.35f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3f + seed)); }
+
+        private static readonly Dictionary<int, GUIStyle> _readyStyles = new Dictionary<int, GUIStyle>();
+
+        /// <summary>READY: bold and italic (its own style, so the shared one isn't changed).</summary>
+        private static GUIStyle ReadyStyle(int size, TextAnchor align)
+        {
+            var key = size * 16 + (int)align;
+            GUIStyle st;
+            if (!_readyStyles.TryGetValue(key, out st)) { st = new GUIStyle(Ui.Font(size, true, align)) { fontStyle = FontStyle.BoldAndItalic }; _readyStyles[key] = st; }
+            return st;
+        }
+
+        /// <summary>A player's plate: their puck, name and tag at the outside edge, READY (or what to press) towards the middle.</summary>
+        private static void Plate(Rect r, int team, Tile t, bool left)
         {
             var colour = Palette.Colours[team];
-            if (t.CursorBy != null)
-            {
-                // a readied player is working on this bot: a pulsing yellow frame with their number
-                var pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 6f);
-                Ui.Box(new Rect(r.x - 4f, r.y - 4f, r.width + 8f, r.height + 8f), new Color(CursorYellow.r, CursorYellow.g, CursorYellow.b, pulse), 15f);
-            }
-            else if (t.Mine) Ui.Box(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(1f, 1f, 1f, 0.9f), 14f);
-            Ui.Box(r, Palette.Darker(colour, t.Mine ? 0.7f : 0.5f), 12f);
-            var d = r.height - 14f;
-            var disc = new Rect(r.x + 10f, r.y + 7f, d, d);
-            Ui.Box(new Rect(disc.x - 2f, disc.y - 2f, d + 4f, d + 4f), Palette.PlayerRim, (d + 4f) / 2f);
-            Ui.Box(disc, colour, d / 2f);
+            // the frame: green when ready, white for your own player
+            if (t.Ready) Leaning(new Rect(r.x - 4f, r.y - 4f, r.width + 8f, r.height + 8f), ReadyGreen, 12f);
+            else if (t.Mine) Leaning(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(1f, 1f, 1f, 0.9f), 11f);
+            Leaning(r, t.Mine ? colour : Palette.Darker(colour, 0.8f), 9f);
+            var d = r.height - 18f;
+            // the visible part of the plate starts at the screen's edge (the plate runs past it)
+            var inX = left ? r.x + 60f : r.xMax - 60f;
+            var disc = left ? new Rect(inX + 22f, r.y + 9f, d, d) : new Rect(inX - 22f - d, r.y + 9f, d, d);
+            Ui.Disc(new Rect(disc.x - 3f, disc.y - 3f, d + 6f, d + 6f), Color.white);
+            Ui.Disc(disc, Palette.Darker(colour, 0.75f));
             Ui.Symbol(new Rect(disc.x + d * 0.2f, disc.y + d * 0.2f, d * 0.6f, d * 0.6f), t.Symbol, Color.white);
-            var x = disc.xMax + 14f;
-            var right = 150f;
-            Ui.Label(new Rect(x, r.y + 4f, r.width - (x - r.x) - right, r.height * 0.58f), t.Name ?? "", Ui.Font(20, true), Color.white);
-            Ui.Label(new Rect(x, r.y + r.height * 0.52f, r.width - (x - r.x) - right, r.height * 0.42f), t.Tag ?? "", Ui.Font(13), new Color(1f, 1f, 1f, 0.6f));
-            var side = new Rect(r.xMax - right, r.y, right - 14f, r.height);
-            if (t.CursorBy != null)
-            {
-                Ui.Label(new Rect(side.x, side.y, side.width, side.height * 0.55f), t.CursorBy, Ui.Font(16, true, TextAnchor.LowerRight), CursorYellow);
-                Ui.Label(new Rect(side.x, side.y + side.height * 0.5f, side.width, side.height * 0.45f), Symbols.Names[t.Symbol & 7], Ui.Font(12, false, TextAnchor.UpperRight), new Color(1f, 1f, 1f, 0.6f));
-            }
-            else if (t.Bot) Ui.Label(side, Symbols.Names[t.Symbol & 7], Ui.Font(13, false, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.45f));
-            else if (t.Ready) Ui.Label(side, "READY", Ui.Font(18, true, TextAnchor.MiddleRight), ReadyGreen, false);
-            else if (t.Mine) Glyphs.Hint(side, (team == 0 ? "" : "‹ ") + "{join} Ready" + (team == 0 ? " ›" : ""), 14, new Color(1f, 1f, 1f, 0.8f), TextAnchor.MiddleRight, t.Device);
-            else Ui.Label(side, "Not ready", Ui.Font(14, false, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.4f));
+            const float side = 170f;
+            var textW = r.width - 60f - (22f + d + 16f) - side - 50f;
+            var nameR = left ? new Rect(disc.xMax + 16f, r.y + 4f, textW, r.height * 0.58f) : new Rect(disc.x - 16f - textW, r.y + 4f, textW, r.height * 0.58f);
+            var tagR = new Rect(nameR.x, r.y + r.height * 0.52f, textW, r.height * 0.42f);
+            var align = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
+            Ui.Label(nameR, t.Name ?? "", Ui.Font(25, true, align), Color.white);
+            Ui.Label(tagR, t.Tag ?? "", Ui.Font(15, false, align), new Color(1f, 1f, 1f, 0.7f));
+            // towards the middle: READY or what to press (inside the plate's slanted end)
+            var sideR = left ? new Rect(r.xMax - side - 30f, r.y, side, r.height) : new Rect(r.x + 30f, r.y, side, r.height);
+            var sideAlign = left ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+            if (t.Ready) Ui.Label(sideR, "READY", ReadyStyle(24, sideAlign), ReadyGreen);
+            else if (t.Mine) Glyphs.Hint(sideR, left ? "{join} Ready  ›" : "‹  {join} Ready", 17, new Color(1f, 1f, 1f, Pulse(left ? 0 : 1)), sideAlign, t.Device);
+            else Ui.Label(sideR, "Not ready", Ui.Font(17, false, sideAlign), new Color(1f, 1f, 1f, 0.55f));
         }
+
+        /// <summary>A right click this frame (once a frame, like Ui.TakeClick).</summary>
+        private static bool TakeRightClick()
+        {
+            var m = UnityEngine.InputSystem.Mouse.current;
+            if (m == null || !m.rightButton.wasPressedThisFrame || _rightFrame == Time.frameCount) return false;
+            _rightFrame = Time.frameCount;
+            return true;
+        }
+        private static int _rightFrame = -1;
 
         /// <summary>A button along the bottom of the players screen; returns true when it's clicked.</summary>
         public static bool Chip(Rect r, string text, bool on, bool main, bool clickable)

@@ -677,6 +677,30 @@ namespace UltraPuck.Tests
             Assert.AreEqual(-1, far.Carrier, "beside the wedge: not picked up");
         }
 
+        /// <summary>Wedge-only pick-ups: a puck touching the back or side of the body is only bumped; the front (the wedge) still takes it.</summary>
+        [Test]
+        public void WedgeOnlyPickupsNeedTheWedge()
+        {
+            int Carrier(bool wedgeOnly, Fix x, Fix y)
+            {
+                var sim = new Simulation(LoadRink(), new Tuning { WedgeOnly = wedgeOnly });
+                var s = sim.NewGame(new[] { 0, 1 });
+                PlayNow(s);
+                s.Players[0].Pos = new FixVec2(Fix.Zero, Fix.FromInt(-5)); s.Players[0].Facing = FixVec2.Right; s.Players[0].Vel = FixVec2.Zero;
+                s.Players[1].Pos = new FixVec2(Fix.FromInt(10), Fix.FromInt(8));
+                s.PuckPos = new FixVec2(x, Fix.FromInt(-5) + y);
+                s.PuckVel = FixVec2.Zero;
+                for (var t = 0; t < 30 && s.Carrier < 0; t++) sim.Step(s, new[] { default(PlayerInput), default(PlayerInput) });
+                return s.Carrier;
+            }
+            var touching = RadiusAndPuck(new Simulation(LoadRink())) - Fix.Ratio(1, 20);
+            Assert.AreEqual(0, Carrier(false, -touching, Fix.Zero), "normally the back of the body picks it up");
+            Assert.AreEqual(-1, Carrier(true, -touching, Fix.Zero), "wedge only: behind, not picked up");
+            Assert.AreEqual(-1, Carrier(true, Fix.Zero, touching), "wedge only: at the side, not picked up");
+            Assert.AreEqual(0, Carrier(true, touching, Fix.Zero), "wedge only: in front, picked up");
+            Assert.AreEqual(0, Carrier(true, Fix.FromDecimal(1.05m), Fix.Zero), "wedge only: on the wedge's tip, picked up");
+        }
+
         /// <summary>A pass caught by a teammate gives them a push along the puck's way, bigger for a harder pass.</summary>
         [Test]
         public void APassCarriesTheTeammateOn()

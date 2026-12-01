@@ -162,9 +162,12 @@ namespace UltraPuck.Game
                 case "freeplay": case "profile": case "savereplay": case "camera": case "copyclip": return new[] { PadButton.North };
                 case "clip": return new[] { PadButton.West };
                 case "delete": return new[] { PadButton.North };
-                case "hideui": return new[] { PadButton.Select };
+                case "hideui": case "select": return new[] { PadButton.Select };
+                case "swapmenu": return new[] { PadButton.North };
                 case "shape": case "swap": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.Swap)) };
                 case "bots": return new[] { PadButton.LB, PadButton.RB };
+                case "addbot": return new[] { PadButton.RB };
+                case "invite": return new[] { PadButton.North };
                 case "start": case "menu": return new[] { PadButton.Start };
                 case "settings": return new[] { PadButton.Select };
                 case "reset": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.ResetPuck)) };
@@ -199,9 +202,13 @@ namespace UltraPuck.Game
                 case "clip": return new[] { "X" };
                 case "copyclip": return new[] { "V" };
                 case "hideui": return new[] { "H" };
+                case "select": return new[] { "Del" };
+                case "swapmenu": return new[] { "Tab" };
                 case "delete": return new[] { "Del" };
                 case "shape": case "swap": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Swap)) };
                 case "bots": return new[] { "-", "=" };
+                case "addbot": return new[] { "=" };
+                case "invite": return new[] { "I" };
                 case "start": return new[] { "Enter" };
                 case "menu": return new[] { "Esc" };
                 case "settings": return new[] { "Tab" };
@@ -256,6 +263,13 @@ namespace UltraPuck.Game
 
         /// <summary>Draw a hint with button pictures in <paramref name="r"/> (aligned left, centre or right as the style says).</summary>
         /// <param name="device">Show this controller's (or the keyboard's) buttons instead of the last used device's.</param>
+        /// <summary>
+        /// Buttons and keys drawn black inside with a black outline (the symbol or letter in its colour) instead of the
+        /// pictures: on the players screens, where the pictures got lost on the bright team colours. Set it while
+        /// drawing, then clear it.
+        /// </summary>
+        public static bool Backed;
+
         public static void Hint(Rect r, string text, int size, Color c, TextAnchor align = TextAnchor.MiddleCenter, InputDevice device = null, bool bold = false, bool shadow = true)
         {
             if (string.IsNullOrEmpty(text)) return;
@@ -333,7 +347,7 @@ namespace UltraPuck.Game
 
         private static float KeyWidth(string key, float h, int size)
         {
-            var art = InputIcons.ForKeyLabel(key);
+            var art = Backed ? null : InputIcons.ForKeyLabel(key);
             if (art != null)
             {
                 // just the key's drawn part, as tall as the line: wide keys (Space, Shift) come out wide
@@ -346,7 +360,7 @@ namespace UltraPuck.Game
 
         private static void DrawKey(Rect r, string key, float alpha, int size)
         {
-            var kenney = InputIcons.ForKeyLabel(key);
+            var kenney = Backed ? null : InputIcons.ForKeyLabel(key);
             if (kenney != null && Event.current.type == EventType.Repaint)
             {
                 var u = InputIcons.Used(kenney);
@@ -359,6 +373,14 @@ namespace UltraPuck.Game
                 return;
             }
             var cap = new Rect(r.x, r.y + r.height * 0.06f, r.width, r.height * 0.88f);
+            if (Backed)
+            {
+                // black inside, a black outline, the key's name in white
+                Ui.Box(new Rect(cap.x - 2f, cap.y - 2f, cap.width + 4f, cap.height + 4f), new Color(0f, 0f, 0f, alpha), 8f);
+                Ui.Box(cap, new Color(0.05f, 0.05f, 0.06f, alpha), 6f);
+                Ui.Label(cap, key, Ui.Font(Mathf.RoundToInt(size * 0.8f), true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, alpha), false);
+                return;
+            }
             Ui.Box(new Rect(cap.x, cap.y + 2f, cap.width, cap.height), new Color(0f, 0f, 0f, 0.45f * alpha), 6f);
             Ui.Box(cap, new Color(0.92f, 0.92f, 0.94f, 0.95f * alpha), 6f);
             Ui.Box(new Rect(cap.x + 2f, cap.yMax - 5f, cap.width - 4f, 3f), new Color(0f, 0f, 0f, 0.12f * alpha), 1.5f);
@@ -370,7 +392,7 @@ namespace UltraPuck.Game
         private static float ButtonWidth(PadButton b, float h, int size)
         {
             // Kenney pictures are square; shoulders/menu still a bit wider when falling back to pills
-            var tex = InputIcons.ForPad(b, _f);
+            var tex = Backed ? null : InputIcons.ForPad(b, _f);
             if (tex != null) return h;
             switch (b)
             {
@@ -404,7 +426,7 @@ namespace UltraPuck.Game
             var d = r.height * 0.9f;
             var circle = new Rect(r.center.x - d / 2f, r.center.y - d / 2f, d, d);
             var f = _f;
-            var kenney = InputIcons.ForPad(b, f);
+            var kenney = Backed ? null : InputIcons.ForPad(b, f);
             if (kenney != null && Event.current.type == EventType.Repaint)
             {
                 var old = GUI.color;
@@ -418,8 +440,9 @@ namespace UltraPuck.Game
             switch (b)
             {
                 case PadButton.South: case PadButton.East: case PadButton.West: case PadButton.North:
-                    Ui.Box(new Rect(circle.x, circle.y + 1.5f, d, d), new Color(0f, 0f, 0f, 0.4f * alpha), d / 2f);
-                    Ui.Box(circle, WithAlpha(Body, 0.95f * alpha), d / 2f);
+                    if (Backed) Ui.Disc(new Rect(circle.x - 2f, circle.y - 2f, d + 4f, d + 4f), new Color(0f, 0f, 0f, alpha));
+                    else Ui.Box(new Rect(circle.x, circle.y + 1.5f, d, d), new Color(0f, 0f, 0f, 0.4f * alpha), d / 2f);
+                    Ui.Box(circle, Backed ? new Color(0.05f, 0.05f, 0.06f, alpha) : WithAlpha(Body, 0.95f * alpha), d / 2f);
                     if (f == InputMode.Family.PlayStation) Shape(circle, b, alpha);
                     else
                     {
@@ -430,14 +453,16 @@ namespace UltraPuck.Game
                     break;
                 case PadButton.LB: case PadButton.RB: case PadButton.LT: case PadButton.RT: case PadButton.Start: case PadButton.Select:
                     var pill = new Rect(r.x, r.y + r.height * 0.14f, r.width, r.height * 0.72f);
-                    Ui.Box(new Rect(pill.x, pill.y + 1.5f, pill.width, pill.height), new Color(0f, 0f, 0f, 0.4f * alpha), pill.height / 2f);
-                    Ui.Box(pill, WithAlpha(Body, 0.95f * alpha), pill.height / 2f);
+                    if (Backed) Ui.Box(new Rect(pill.x - 2f, pill.y - 2f, pill.width + 4f, pill.height + 4f), new Color(0f, 0f, 0f, alpha), pill.height / 2f + 2f);
+                    else Ui.Box(new Rect(pill.x, pill.y + 1.5f, pill.width, pill.height), new Color(0f, 0f, 0f, 0.4f * alpha), pill.height / 2f);
+                    Ui.Box(pill, Backed ? new Color(0.05f, 0.05f, 0.06f, alpha) : WithAlpha(Body, 0.95f * alpha), pill.height / 2f);
                     var small = b == PadButton.Start || b == PadButton.Select;
                     Ui.Label(pill, PillLabel(b), Ui.Font(Mathf.RoundToInt(size * (small ? 0.6f : 0.75f)), true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, alpha), false);
                     break;
                 case PadButton.LS: case PadButton.RS:
-                    Ui.Box(new Rect(circle.x, circle.y + 1.5f, d, d), new Color(0f, 0f, 0f, 0.4f * alpha), d / 2f);
-                    Ui.Box(circle, WithAlpha(Body, 0.95f * alpha), d / 2f);
+                    if (Backed) Ui.Disc(new Rect(circle.x - 2f, circle.y - 2f, d + 4f, d + 4f), new Color(0f, 0f, 0f, alpha));
+                    else Ui.Box(new Rect(circle.x, circle.y + 1.5f, d, d), new Color(0f, 0f, 0f, 0.4f * alpha), d / 2f);
+                    Ui.Box(circle, Backed ? new Color(0.05f, 0.05f, 0.06f, alpha) : WithAlpha(Body, 0.95f * alpha), d / 2f);
                     Ui.Box(new Rect(circle.x + d * 0.14f, circle.y + d * 0.14f, d * 0.72f, d * 0.72f), new Color(1f, 1f, 1f, 0.16f * alpha), d * 0.36f);
                     Ui.Label(circle, b == PadButton.LS ? "L" : "R", Ui.Font(Mathf.RoundToInt(size * 0.75f), true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, alpha), false);
                     break;

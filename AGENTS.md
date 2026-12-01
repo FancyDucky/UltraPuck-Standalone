@@ -89,6 +89,68 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 30 Nov 2026): **Players screens restyled "versus" (the owner's pick, design C2 in
+  `Docs/player-screen-versus-designs.html`).** `PlayScreens.VersusBackdrop`: red left, blue right, split by a zig-zag
+  (a cached texture, `SplitTexture`), huge faint team names behind. `TeamsView` now draws each team's players as
+  leaning plates (`Leaning`: a sheared `Ui.Box`) sliding in from their own edge, a "how to join / add a bot" plate
+  under them (click it to add a bot), a big VS in the middle and the rink under it with "rink · rules" on one line.
+  Rink preview spawns are small filled circles in the team colour (`GameRunner.DrawLobbyRink`), no puck or symbol.
+  UI only; no protocol change. Screenshots `players`, `online` looked at.
+  Then, at the owner's request: the split and its light line are drawn as shapes with GL (`DrawSplit`, Sprites/Default,
+  sharp at any resolution; the texture is gone); READY is green, bold italic, no check mark; the "A Ready" prompt
+  fades in and out like the join / add-a-bot prompt; each side always shows 4 places ("Open" when empty); Match
+  settings is left of Start; settings windows are opaque; button pictures on the players screens are drawn black
+  inside with a black outline (`Glyphs.Backed`, set while those screens draw). Bots no longer have a ready state
+  (always ready; the earlier `BotWaiting` / `IBotEditor.Waiting` is gone), and someone who hasn't joined can add /
+  take away bots with RB / LB (= / - on the keyboard) (`LocalPlayers.UnjoinedBot`).
+  Later: no picking bots any more. The readied player's bot cursor (`Slot.Cursor`, `PlayScreens.MarkCursors`,
+  `Tile.CursorBy`, the white frame and "P1" on a bot) is gone; RB adds a bot, and X / M (symbol), left / right
+  (team) and LB (remove) work the newest bot. To change an earlier bot, take the later ones away.
+  Then: the players screens' button says "Settings" (opens the match settings); there's no "User settings" row any
+  more: Y / Triangle (Tab on the keyboard) swaps the match settings and your own settings (`Menus.CanSwap` /
+  `SwapWindows`; not while listening for a binding, nor the frame after, nor the frame a window opened), with that
+  button drawn right of the title (`{swapmenu}`). Clearing a binding / pasting a seed moved off Y to Select / View
+  (`{select}`). The dim behind the windows fades in once when the menus open (`_dimAt`), not on every page. D-pad
+  up / down (arrow keys) or a left / right click on the rink picture steps the rink (`GameRunner.StepLobbyRink`;
+  here anyone, online the host only). The empty-place hint with the mouse is just "Click to add a bot". The pause
+  menu has Back to lobby (`Menus.OnBackToLobby`): here the players screen; online the host takes everyone back
+  (`NetSession.BackToLobby`, as after a match). No protocol change. Online Back to lobby not tried with two PCs.
+- unreleased (Claude, 30 Nov 2026): **New players screens and tabbed Match settings (protocol 127).** The local and
+  online players screens are now "LOCAL MATCH" / "ONLINE MATCH": red panel left, blue right, a picture of the rink in
+  the middle with everyone's kick-off spot (`GameRunner.DrawLobbyRink`, previews now cached by `MapDef`), the rink
+  name and how it's won under it. "Hold B to go back" top left (the bottom hint lines and leaving bar are gone).
+  A ready tile has a green frame; a readied player's bot cursor is a white frame. (Bots briefly had a ready state;
+  see the entry above: removed.) Once P1 is ready, empty places say
+  "Press R1 to add a bot" (`{addbot}` glyph); with the mouse a left click on an empty place adds a bot to that team
+  (`IBotEditor.AddTo`) and a right click on a bot removes it. Online, Triangle / Y (or I) opens the in-game friends
+  list (`MainMenu.InviteFriends`, Steam games only). The local flow skips the old rink and "how to win" pages:
+  Start goes straight to the match. The lobby options panel is gone: "Match settings" (Select / Tab) opens
+  `Menus` Page.Match as a window (`OpenMatch(fromLobby)`), tabs General / Cards / Misc, plus Players in a match
+  (Red / Blue bots, Manage players: Page.Players, left / right moves someone or sets them watching online, press
+  twice removes a bot or another PC). In a match every tab ends with Restart match with these settings and Restart
+  from the kick-off, which now applies all settings but keeps the score and everyone's cards minus any switched off
+  (`Simulation.CarryOver`; online the host appends them to the rules after the seed, `RulesView.CarryOf`, matched to
+  the new seats in `NetSession.BeforeStart` and applied on every PC in `NetSession.Prepare`). New `Msg.Move` (host
+  asks a PC to move its player; `NetSession.Move` / `MovesAsked`, taken in `GameRunner.TakeMoves`). Online bots can't
+  change team mid-match from Manage players (a toast says to use Red / Blue bots). Not checked: anything online with
+  two PCs (the carry-over, moves, kicking from Manage players), real mouse clicks on the lobby, a controller. Tests
+  (339, 333 run, 0 failed) pass; screenshots `players`, `players-match-settings`, `online`, `match-settings*`, `manage-players` looked at.
+- unreleased (Claude, 29 Nov 2026): **Wedge-only pick-ups match rule (protocol 126).** `Tuning.WedgeOnly` (bit 8 of
+  the rules byte after Knock-away, `Settings.WedgeOnly` / PlayerPrefs `wedge_only`, off by default): the pick-up in
+  `Simulation` needs `OnWedge` (the body circle alone isn't enough; the loose puck is then just pushed off the body as
+  before); More Pucks' extra pucks too (not Swap rocks). Rows in Match settings (pause and main menu), the lobby's
+  rules view and the join screen. Test `WedgeOnlyPickupsNeedTheWedge`; screenshot `match-settings-wedge`. Bots not
+  tuned for it.
+- unreleased (Claude, 29 Nov 2026): **Chaos cards shown to everyone before the countdown (protocol 125).**
+  `TakePicked` records a chaos card taken in a card round in `PlayerState.ChaosTook` / `ChaosTakes` (cleared at
+  `StartPicking`; Purification drops the others' entries, since it takes those cards away), and the countdown waits
+  `Tuning.ChaosRevealTime` (2.5 s) longer. `CardScreen.RevealChaos` deals them in a row during that wait ("Chaos
+  card" / "<name> picked <card>", names under each card when there are several, the team's name for a Team Vote
+  card), before Double Card's reveal. Free play carries straight on, so no reveal there. Test
+  `AChaosCardPickedIsShownToEveryoneBeforeTheCountdown`; screenshots `chaosreveal-*` (the shot hands the pick to the
+  sim itself: a screenshot run's held pick never reached the game). Also: the card editor / card list, scrolled with
+  the wheel, drops the raised card back (it moved out from under the mouse) and raises the card under the mouse
+  0.3 s later (`WheelScrolled` / `Rehover`).
 - unreleased (Claude, 29 Nov 2026): **Online slow motion fixed (no protocol change).** In a real 6-player match the game
   ran at 75% speed for minutes: `NetSession.Advantage` (the catch-up brake in `GameRunner`, up to 25% slower when
   "ahead" > 1.5) counted a connected PC that wasn't sending the match's controls (in the lobby after joining

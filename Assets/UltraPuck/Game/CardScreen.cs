@@ -44,6 +44,10 @@ namespace UltraPuck.Game
         private bool _revealShow;
         private readonly List<int> _revealOwner = new List<int>();
         private readonly Dictionary<int, int> _seenGifted = new Dictionary<int, int>();
+        /// <summary>The reveal on screen is the chaos cards just picked (not Double Card's), which of them a whole team took (Team Vote), and the chaos picks seen.</summary>
+        private bool _revealChaos;
+        private readonly List<bool> _revealTeamWide = new List<bool>();
+        private readonly Dictionary<int, int> _seenChaos = new Dictionary<int, int>();
         private Stage _stage = Stage.Idle;
         private int _slot = -1, _focus, _chosen = -1;
         private float _stageAt, _lastHover;
@@ -72,6 +76,37 @@ namespace UltraPuck.Game
             _mouseCard = k;
             _mouseOff = !ScreenRect(_cards[k]).Contains(mp);
             _mouseOffStage = _stageAt;
+        }
+
+        /// <summary>
+        /// The wheel scrolled the card grid: the raised card has moved out from under the mouse, so it drops back to its
+        /// own size, and once the rows have settled the card now under the mouse is raised instead.
+        /// </summary>
+        private void WheelScrolled()
+        {
+            _mouseCard = _focus;
+            _mouseOff = true;
+            _mouseOffStage = _stageAt;
+            _rehoverAt = Time.unscaledTime + 0.3f;
+        }
+
+        private float _rehoverAt = -1f;
+
+        /// <summary>After a scroll (<see cref="WheelScrolled"/>): raise the card under the mouse, without it having to move.</summary>
+        private void Rehover(Vector2 mp)
+        {
+            if (_rehoverAt < 0f || Time.unscaledTime < _rehoverAt) return;
+            _rehoverAt = -1f;
+            for (var k = 0; k < _cards.Count; k++)
+            {
+                var row = k / EditCols - _editTop;
+                if (row < 0 || row >= EditRows || !ScreenRect(_cards[k]).Contains(mp)) continue;
+                SetFocus(k);
+                _mouseCard = k;
+                _mouseOff = false;
+                _lastHover = Time.unscaledTime;
+                return;
+            }
         }
 
         /// <summary>Is card <paramref name="k"/> back to its own size because the mouse left it?</summary>
@@ -222,6 +257,7 @@ namespace UltraPuck.Game
                     // show what each takes from here on)
                     _pickOn = true;
                     _seenGifted.Clear();
+                    _seenChaos.Clear();
                     _cardsAtStart.Clear();
                     for (var i = 0; i < s.Players.Length; i++) _cardsAtStart[i] = s.Players[i].Cards.Length;
                 }
@@ -297,6 +333,7 @@ namespace UltraPuck.Game
                 _watching = false;
                 _deck = false;
                 _revealShow = false;
+                _revealChaos = false;
                 _revealOwner.Clear();
                 _teamVote = false;
                 _cursors.Clear();
@@ -341,6 +378,7 @@ namespace UltraPuck.Game
         /// <summary>Double Card: deal the cards it just gave (everyone's who took it, side by side), face down, flipping up.</summary>
         private void Reveal(GameState s)
         {
+            if (RevealChaos(s)) return; // (Double Card's two come after, once these have gone)
             var cards = new List<int>();
             var owners = new List<int>();
             for (var i = 0; i < s.Players.Length; i++)
@@ -357,9 +395,53 @@ namespace UltraPuck.Game
             _stage = Stage.Revealing;
             _focus = -1;
             _revealShow = true;
+            _revealChaos = false;
             _revealOwner.Clear();
             _revealOwner.AddRange(owners);
             Sound.Play(Sfx.CardPick, 0.4f);
+        }
+
+        /// <summary>
+        /// The chaos cards just picked, dealt to everyone's screen before the countdown (the countdown waits for them,
+        /// Tuning.ChaosRevealTime) with who took each, so nobody is caught out. A card a whole team was given (Team Vote)
+        /// is shown once, with the team's name. False when there are none to show.
+        /// </summary>
+        private bool RevealChaos(GameState s)
+        {
+            // (only in the wait before the count: an old pick's cards aren't news to someone who joined since)
+            if (Sim.T.CountdownTime >= s.PhaseTime) return false;
+            var cards = new List<int>();
+            var owners = new List<int>();
+            var team = new List<bool>();
+            for (var i = 0; i < s.Players.Length; i++)
+            {
+                var p = s.Players[i];
+                int seen;
+                _seenChaos.TryGetValue(i, out seen);
+                if (p.ChaosTakes == seen) continue;
+                _seenChaos[i] = p.ChaosTakes;
+                foreach (var c in p.ChaosTook)
+                {
+                    if (c < 0 || c >= Sim.Cards.Cards.Count) continue;
+                    var same = -1;
+                    for (var k = 0; k < cards.Count && same < 0; k++)
+                        if (cards[k] == c && s.Players[owners[k]].Team == p.Team) same = k;
+                    if (same >= 0 && Sim.T.TeamVote) { team[same] = true; continue; }
+                    cards.Add(c); owners.Add(i); team.Add(false);
+                }
+            }
+            if (cards.Count == 0) return false;
+            _revealChaos = true; // (before the deal, so it doesn't drop a card into the corner or play the fly-in sound)
+            Deal(owners[0], cards.ToArray(), true);
+            _stage = Stage.Revealing;
+            _focus = -1;
+            _revealShow = true;
+            _revealOwner.Clear();
+            _revealOwner.AddRange(owners);
+            _revealTeamWide.Clear();
+            _revealTeamWide.AddRange(team);
+            Sound.Chaos();
+            return true;
         }
 
         /// <summary>Someone is choosing from the whole deck (after taking Choose): everyone picks on their own then.</summary>
@@ -697,7 +779,7 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ dealing, choosing, leaving
 
-        private void Deal(int slot, int[] offer)
+        private void Deal(int slot, int[] offer, bool inRow = false)
         {
             _slot = slot;
             _focus = offer.Length / 2;
@@ -729,7 +811,7 @@ namespace UltraPuck.Game
             }
             // three in a row; more fan out in an arc (like a rainbow), a little smaller, so they all fit on screen. A
             // chaos card at the end of the offer isn't one of them: it drops in from the top near the top-right corner (clear of the picks at the side) and stays there.
-            var corner = offer.Length > 1 && Sim.Cards.IsChaosIndex(offer[offer.Length - 1]) ? offer.Length - 1 : -1;
+            var corner = !inRow && offer.Length > 1 && Sim.Cards.IsChaosIndex(offer[offer.Length - 1]) ? offer.Length - 1 : -1;
             var n = corner >= 0 ? offer.Length - 1 : offer.Length;
             _focus = n / 2;
             _dealScale = n <= 3 ? 1f : n == 4 ? 0.9f : 0.82f;
@@ -909,6 +991,7 @@ namespace UltraPuck.Game
             _held = held; // (not held: they leave after a look, see Frame)
             _heldDoneAt = -1f;
             _revealShow = true;
+            _revealChaos = false;
             _revealOwner.Clear();
             foreach (var g in gifts) _revealOwner.Add(slot);
             Sound.Play(Sfx.CardPick, 0.4f);
@@ -1034,7 +1117,7 @@ namespace UltraPuck.Game
                     // its turn: off the deck with a flick (in the editor, only the rows on screen are heard)
                     c.Dealt = true;
                     var row = k / EditCols - _editTop;
-                    if (c.Corner) Sound.Chaos(); // a chaos card flying in: its own sound (Sound settings)
+                    if (c.Corner && !_revealChaos) Sound.Chaos(); // a chaos card flying in: its own sound (Sound settings)
                     else if (!grid || (row >= 0 && row < EditRows))
                         Sound.Play(Sfx.CardDeal, 0.5f, 1f + 0.04f * (k % 5), Mathf.Clamp(c.Home.x / 8f, -0.5f, 0.5f));
                 }
@@ -1584,6 +1667,7 @@ namespace UltraPuck.Game
                 var n = NameOf != null ? NameOf(i) : "";
                 return string.IsNullOrEmpty(n) ? "P" + (i + 1) : n;
             }
+            if (_revealChaos) { ChaosRevealGUI(a, y, Name); return; }
             Ui.Label(new Rect(0f, y, Ui.W, 40f), "Double Card", Ui.Font(22, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
             Ui.Label(new Rect(0f, y + 40f, Ui.W, 50f), owners.Count == 1 ? Name(owners[0]) + " got two cards" : "Two cards each",
                 Ui.Font(40, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
@@ -1602,6 +1686,40 @@ namespace UltraPuck.Game
                 Ui.Box(new Rect(cx - tw / 2f, top + 10f, tw, 22f), new Color(0f, 0f, 0f, 0.6f * a), 4f);
                 Ui.Swatch(new Rect(cx - tw / 2f + 4f, top + 13f, 16f, 16f), pteam);
                 Ui.Label(new Rect(cx - tw / 2f + 24f, top + 10f, tw - 28f, 22f), name, Ui.Font(15, true), new Color(1f, 1f, 1f, 0.9f * a));
+            }
+        }
+
+        /// <summary>The chaos cards just picked: "Chaos card", who took which, and each name under its card when there are several.</summary>
+        private void ChaosRevealGUI(float a, float y, System.Func<int, string> name)
+        {
+            string Who(int k)
+            {
+                var o = _revealOwner[k];
+                var wide = k < _revealTeamWide.Count && _revealTeamWide[k];
+                return wide ? Palette.TeamName(o < _state.Players.Length ? _state.Players[o].Team : 0) : name(o);
+            }
+            var purple = new Color(0.86f, 0.6f, 1f, a);
+            Ui.Label(new Rect(0f, y, Ui.W, 40f), _cards.Count == 1 ? "Chaos card" : "Chaos cards", Ui.Font(22, true, TextAnchor.MiddleCenter), purple);
+            if (_cards.Count == 1 && _revealOwner.Count > 0)
+            {
+                var card = _dealt != null && _dealt.Length > 0 && _dealt[0] >= 0 && _dealt[0] < Sim.Cards.Cards.Count ? Sim.Cards.Cards[_dealt[0]].Name : "a chaos card";
+                Ui.Label(new Rect(0f, y + 40f, Ui.W, 50f), Who(0) + " picked " + card, Ui.Font(40, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
+                return;
+            }
+            Ui.Label(new Rect(0f, y + 40f, Ui.W, 50f), "Picked this round", Ui.Font(40, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
+            var scale = Screen.height / 720f * Settings.UiScale;
+            for (var k = 0; k < _cards.Count && k < _revealOwner.Count; k++)
+            {
+                var r = ScreenRect(_cards[k]);
+                var cx = r.center.x / scale;
+                var top = (Screen.height - r.yMin) / scale;
+                var o = _revealOwner[k];
+                var pteam = o < _state.Players.Length ? _state.Players[o].Team : 0;
+                var who = Who(k);
+                var tw = Mathf.Max(80f, who.Length * 9f + 28f);
+                Ui.Box(new Rect(cx - tw / 2f, top + 10f, tw, 22f), new Color(0f, 0f, 0f, 0.6f * a), 4f);
+                Ui.Swatch(new Rect(cx - tw / 2f + 4f, top + 13f, 16f, 16f), pteam);
+                Ui.Label(new Rect(cx - tw / 2f + 24f, top + 10f, tw - 28f, 22f), who, Ui.Font(15, true), new Color(1f, 1f, 1f, 0.9f * a));
             }
         }
 
@@ -1853,8 +1971,9 @@ namespace UltraPuck.Game
                 if (ready && over && mouse.leftButton.wasPressedThisFrame) EditAdd(_focus, 1);
                 if (ready && over && mouse.rightButton.wasPressedThisFrame) EditAdd(_focus, -1);
                 var wheel = mouse.scroll.ReadValue().y;
-                // the wheel scrolls the grid (the focus stays where it is)
-                if (wheel != 0f) { _editTop = Mathf.Clamp(_editTop + (wheel < 0f ? 1 : -1), 0, EditMaxTop); EditHomes(); }
+                // the wheel scrolls the grid (the focus stays where it is, but no longer raised under the mouse)
+                if (wheel != 0f) { _editTop = Mathf.Clamp(_editTop + (wheel < 0f ? 1 : -1), 0, EditMaxTop); EditHomes(); WheelScrolled(); }
+                else Rehover(mp);
             }
             if (ready && m.Confirm) EditAdd(_focus, 1);
             if (ready && m.Back) EditAdd(_focus, -1);
@@ -2177,8 +2296,9 @@ namespace UltraPuck.Game
                 if (ready && mouse.rightButton.wasPressedThisFrame) { BrowseClose(); return; }
                 if (ready && mouse.leftButton.wasPressedThisFrame && new Rect(Ui.W / 2f - 220f, 58f, 440f, 34f).Contains(GuiMouse(mp))) Resort(1);
                 var wheel = mouse.scroll.ReadValue().y;
-                // the wheel scrolls the grid (the focus stays where it is)
-                if (wheel != 0f) { _editTop = Mathf.Clamp(_editTop + (wheel < 0f ? 1 : -1), 0, EditMaxTop); EditHomes(); }
+                // the wheel scrolls the grid (the focus stays where it is, but no longer raised under the mouse)
+                if (wheel != 0f) { _editTop = Mathf.Clamp(_editTop + (wheel < 0f ? 1 : -1), 0, EditMaxTop); EditHomes(); WheelScrolled(); }
+                else Rehover(mp);
             }
         }
 

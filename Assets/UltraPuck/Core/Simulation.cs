@@ -231,7 +231,7 @@ namespace UltraPuck.Core
             Use(s);
             if (Cards == null || Cards.Cards.Count == 0) return;
             var any = false;
-            foreach (var q in s.Players) q.Gifts = new int[0]; // last pick's Double Card cards are old news
+            foreach (var q in s.Players) { q.Gifts = new int[0]; q.ChaosTook = new int[0]; } // last pick's Double Card and chaos cards are old news
             var teamOffer = new int[2][];
             // people draw first, so a Team Vote offer can hold cards bots aren't offered
             var order = new System.Collections.Generic.List<int>();
@@ -563,6 +563,10 @@ namespace UltraPuck.Core
                 var gifted = false;
                 foreach (var q in s.Players) gifted |= q.Gifts.Length > 0;
                 if (gifted) s.PhaseTime += T.GiftRevealTime;
+                // ...and for the chaos cards picked to be shown to everyone
+                var chaos = false;
+                foreach (var q in s.Players) chaos |= q.ChaosTook.Length > 0;
+                if (chaos) s.PhaseTime += T.ChaosRevealTime;
             }
         }
 
@@ -669,6 +673,23 @@ namespace UltraPuck.Core
             var kind = p.PickKind;
             var wasDeck = kind == 1;
             var oldOffer = p.Offer;
+            // a chaos card picked in a card round (not catching up mid-match): everyone is shown it before the countdown
+            if (took >= 0 && s.Phase == Phase.Picking && Cards.IsChaosIndex(took))
+            {
+                // (Purification takes the others' chaos cards away, so those aren't news any more)
+                if (Cards.IsPurify(took))
+                    foreach (var q in s.Players)
+                    {
+                        var left = new System.Collections.Generic.List<int>();
+                        foreach (var c in q.ChaosTook) if (Cards.IsPurify(c)) left.Add(c);
+                        if (left.Count != q.ChaosTook.Length) q.ChaosTook = left.ToArray();
+                    }
+                var with = new int[p.ChaosTook.Length + 1];
+                Array.Copy(p.ChaosTook, with, p.ChaosTook.Length);
+                with[with.Length - 1] = took;
+                p.ChaosTook = with;
+                p.ChaosTakes++;
+            }
             // Purification: every chaos card gone, and the pick goes on from the rest of the same hand (not kept, not a pick)
             if (took >= 0 && Cards.IsPurify(took))
             {
@@ -1410,6 +1431,27 @@ namespace UltraPuck.Core
             players[players.Length - 1] = new PlayerState { Team = team, Pos = sp.Pos, Facing = sp.Facing, Bot = bot, CatchingUp = !T.FreePlay, BotCatchUp = bot };
             s.Players = players;
             return players.Length - 1;
+        }
+
+        /// <summary>
+        /// Restart from the kick-off with new match settings: a new game (<paramref name="s"/>, just made by
+        /// <see cref="NewGame"/>) takes the old match's score and each player's cards (<paramref name="cards"/>, by
+        /// player; null or missing: none). Cards these rules switch off (<see cref="Tuning.CardsOff"/>) are left out.
+        /// </summary>
+        public void CarryOver(GameState s, int[][] cards, int redScore, int blueScore)
+        {
+            Use(s);
+            s.Score[0] = Math.Max(0, redScore);
+            s.Score[1] = Math.Max(0, blueScore);
+            var off = new System.Collections.Generic.HashSet<int>(T.CardsOff ?? new int[0]);
+            for (var i = 0; i < s.Players.Length; i++)
+            {
+                var had = cards != null && i < cards.Length && cards[i] != null ? cards[i] : new int[0];
+                var keep = new System.Collections.Generic.List<int>();
+                foreach (var c in had) if (!off.Contains(c) && (Cards == null || (c >= 0 && c < Cards.Cards.Count))) keep.Add(c);
+                s.Players[i].Cards = keep.ToArray();
+            }
+            if (Cards != null) Cards.Recompute(s);
         }
 
         /// <summary>
@@ -2525,7 +2567,9 @@ namespace UltraPuck.Core
                     // already holding a Swap rock or a teammate: can't pick the puck up until they shoot/drop it
                     if (RockCarriedBy(s, i) >= 0 || MateHeldBy(s, i) >= 0) continue;
                     if (p.RageTime > Fix.Zero) continue; // RAGE: no hands for the puck
-                    if (p.NoPickup > Fix.Zero || (d2 >= r * r && !(T.WedgePickup && OnWedge(p, s.PuckPos)))) continue;
+                    if (p.NoPickup > Fix.Zero) continue;
+                    // (the Wedge-only rule: touching the body isn't enough, the puck has to reach the wedge)
+                    if (T.WedgeOnly ? !OnWedge(p, s.PuckPos) : d2 >= r * r && !(T.WedgePickup && OnWedge(p, s.PuckPos))) continue;
                     if (best < 0 || d2 < bestD) { best = i; bestD = d2; ties = 1; }
                     else if (d2 == bestD && s.NextRandom() % (uint)(++ties) == 0) best = i; // fair among equals
                 }
@@ -4242,7 +4286,9 @@ namespace UltraPuck.Core
                     var p = s.Players[i];
                     var r = RadiusOf(p) + RockR(rk);
                     var d2 = (rk.Pos - p.Pos).SqrLength;
-                    if (p.NoPickup > Fix.Zero || (d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, RockR(rk))))) continue;
+                    if (p.NoPickup > Fix.Zero) continue;
+                    // (an extra puck under the Wedge-only rule: the wedge only, like the puck)
+                    if (T.WedgeOnly && rk.Puck ? !OnWedgeRock(p, rk.Pos, RockR(rk)) : d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, RockR(rk)))) continue;
                     if (best < 0 || d2 < bestD) { best = i; bestD = d2; ties = 1; }
                     else if (d2 == bestD && s.NextRandom() % (uint)(++ties) == 0) best = i;
                 }

@@ -3652,6 +3652,40 @@ namespace UltraPuck.Tests
         }
 
         [Test]
+        public void RestartFromKickOffKeepsCardsButNotSwitchedOffOnes()
+        {
+            var speed = Id("ultrapuck.speedup");
+            var nets = Id("ultrapuck.widenets");
+            var sim = new Simulation(Rink(), new Tuning { CardsOff = new[] { nets } }, _lib);
+            var s = sim.NewGame(new[] { 0, 1, 1 }, 3u);
+            sim.CarryOver(s, new[] { new[] { speed, nets, speed }, null }, 4, 2);
+            Assert.AreEqual(new[] { speed, speed }, s.Players[0].Cards, "kept, without the switched-off card");
+            Assert.AreEqual(0, s.Players[1].Cards.Length);
+            Assert.AreEqual(0, s.Players[2].Cards.Length, "nobody's cards to carry: none");
+            Assert.AreEqual(4, s.Score[0]);
+            Assert.AreEqual(2, s.Score[1]);
+            Assert.Greater(s.Players[0].Stats.MoveSpeed.Raw, s.Players[1].Stats.MoveSpeed.Raw, "the stats are worked out again");
+        }
+
+        [Test]
+        public void AChaosCardPickedIsShownToEveryoneBeforeTheCountdown()
+        {
+            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3 }, _lib);
+            var plain = sim.NewGame(new[] { 0, 1 }, 2u);
+            TakeOnly(sim, plain, Id("ultrapuck.speedup"));
+            var s = sim.NewGame(new[] { 0, 1 }, 2u);
+            TakeOnly(sim, s, Id("ultrapuck.widenets"));
+            var p = s.Players[0];
+            Assert.AreEqual(Phase.Countdown, s.Phase);
+            Assert.AreEqual(1, p.ChaosTakes);
+            Assert.AreEqual(new[] { Id("ultrapuck.widenets") }, p.ChaosTook, "the chaos card, for the reveal");
+            Assert.AreEqual(0, plain.Players[0].ChaosTook.Length, "a plain card isn't shown");
+            Assert.AreEqual((plain.PhaseTime + sim.T.ChaosRevealTime).Raw, s.PhaseTime.Raw, "the countdown waits for the reveal");
+            sim.StartPicking(s, new[] { 0 });
+            Assert.AreEqual(0, p.ChaosTook.Length, "a new pick clears the last reveal");
+        }
+
+        [Test]
         public void NewHandRerollsOncePerPick()
         {
             var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, ChaosOdds = 0 }, _lib); // (the plain hand: no chaos card on top)

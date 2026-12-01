@@ -145,6 +145,12 @@ namespace UltraPuck.Game
             };
             LocalCardPicks();
             _menus.OnMainMenu = GoMainMenu;
+            _menus.CanBackToLobby = () => _mode == Mode.Online ? _session != null && _session.IsHost : _mode == Mode.Match && !_free && !_testing;
+            _menus.OnBackToLobby = () =>
+            {
+                if (_mode == Mode.Online) { if (_session != null && _session.IsHost) _session.BackToLobby(); }
+                else if (_mode == Mode.Match) BackToLobby();
+            };
             _menus.BotCount = () => _local.BotCount;
             _menus.MaxBots = () => LocalPlayers.MaxPlayers - _local.HumanCount;
             _menus.SetBots = SetBots;
@@ -184,6 +190,29 @@ namespace UltraPuck.Game
                 else StartMatch(_free); // free play stays free play when you change rink
             };
             _menus.Cards = _cards;
+            _menus.OnKickOffRestart = RestartFromKickOff;
+            // match settings from a lobby: the rink changes straight away
+            _menus.LobbyRinkText = LobbyRinkText;
+            _menus.LobbyStepRink = d =>
+            {
+                Settings.RinkSeed = 0;
+                if (_mode == Mode.Online) StepMap(d); else StepRink(d);
+            };
+            _menus.LobbyHasLooks = () => _mode == Mode.Lobby && LookCount() > 1;
+            _menus.LobbyLookText = () => LookLabel(LookHere());
+            _menus.LobbyStepLook = StepLook;
+            _menus.LobbyHasArena = () => _mode == Mode.Online && _session != null && _session.IsHost && HasArenas;
+            _menus.LobbyArenaText = () => _mode == Mode.Online && _session != null && !_session.IsHost ? HostArenaText() : ArenaLabel();
+            _menus.LobbyStepArena = StepArena;
+            // Manage players (match settings in a match)
+            _menus.ManagedCount = () => InMatch && !_free && _state != null ? _state.Players.Length : 0;
+            _menus.ManagedName = SeatName;
+            _menus.ManagedTag = ManagedTag;
+            _menus.ManagedTeam = ManagedTeam;
+            _menus.SetManagedTeam = SetManagedTeam;
+            _menus.ManagedCanWatch = i => _mode == Mode.Online && ManagedPerson(i);
+            _menus.ManagedKickText = ManagedKickText;
+            _menus.KickManaged = KickManaged;
             _hud.PlayerName = NameOf;
             _hud.SeatName = SeatName;
 
@@ -517,9 +546,13 @@ namespace UltraPuck.Game
                 _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 0, Symbol = 0, Name = "FancyDuck" });
                 _local.Slots.Add(new LocalPlayers.Slot { Colour = 1, Symbol = 1, Name = "P2" });
                 _local.AddBot(); _local.AddBot();
-                _local.Slots[0].Ready = true; _local.Slots[0].Cursor = 1;
+                _local.Slots[0].Ready = true;
                 yield return new WaitForSecondsRealtime(0.8f);
                 yield return Shot("players");
+                OpenMatchSettings();
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("players-match-settings");
+                _menus.Close();
                 _local.Slots[1].Ready = true;
                 yield return new WaitForSecondsRealtime(0.2f);
                 yield return Shot("players-all-ready");
@@ -533,7 +566,7 @@ namespace UltraPuck.Game
             {
                 // hosting (on this PC's network, no Steam): you ready, two bots; then the options panel
                 HostIp();
-                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 0, Symbol = 2, Name = "FancyDuck", Ready = true, Cursor = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 0, Symbol = 2, Name = "FancyDuck", Ready = true });
                 yield return new WaitForSecondsRealtime(0.3f);
                 if (_session != null) _session.Bots = 2;
                 yield return new WaitForSecondsRealtime(0.8f);
@@ -1092,6 +1125,36 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("chaosreveal"))
+            {
+                // a chaos card picked in a match: shown to everyone before the countdown, with who took it
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "One" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 3;
+                _sim.T.ChaosOdds = 0;
+                yield return new WaitForSecondsRealtime(0.8f);
+                // (free play carries straight on after a pick: as in a match here, so the countdown comes after it)
+                _sim.T.FreePlay = false;
+                _sim.T.CountdownTime = Fix.FromInt(3);
+                _sim.StartPicking(_state, new[] { 0 });
+                var nets = _cards != null ? _cards.ById("ultrapuck.widenets") : null;
+                if (nets != null && _state.Players.Length > 0) _state.Players[0].Offer = new[] { nets.Index };
+                yield return new WaitForSecondsRealtime(1.2f);
+                _cardScreen.ShotConfirm = true;
+                yield return new WaitForSecondsRealtime(0.5f);
+                // (the pick handed to the game directly: a screenshot run's window may not have the keyboard)
+                if (_state.Phase == Phase.Picking) { var inp = new PlayerInput[_state.Players.Length]; inp[0].Pick = 1; _sim.Step(_state, inp); }
+                for (var k = 1; k <= 6; k++)
+                {
+                    yield return new WaitForSecondsRealtime(0.8f);
+                    yield return Shot("chaosreveal-" + k);
+                }
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("cardfx"))
             {
                 // the animated finishes (borealis, rainbow), put on two cards for this run only (not saved), at two moments
@@ -1350,12 +1413,25 @@ namespace UltraPuck.Game
                 _menus.ShowMatchSettings();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings");
+                _menus.MatchTab = 1;
                 _menus.ShotFocus("Multiple chaos cards"); // (a long hint: on two lines)
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings-chaos");
-                _menus.ShotFocus("Picking");
+                _menus.ShotFocus("Pick mode");
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings-picking");
+                _menus.MatchTab = 2;
+                _menus.ShotFocus("Wedge-only pick-ups");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("match-settings-wedge");
+                _menus.MatchTab = 3;
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("match-settings-players");
+                _menus.ShowManagePlayers();
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("manage-players");
+                _menus.ShowMatchSettings();
+                _menus.MatchTab = 1;
                 _menus.ShowCardList();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("card-list");
@@ -1476,7 +1552,7 @@ namespace UltraPuck.Game
                 // says which side had it (a file next to the shots) for the other copy to join part-way
                 _shotRules = true;
                 HostIp();
-                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 0, Symbol = 2, Name = "Host", Ready = true, Cursor = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 0, Symbol = 2, Name = "Host", Ready = true });
                 yield return new WaitForSecondsRealtime(0.5f);
                 if (_session != null) _session.Bots = 3;
                 yield return new WaitForSecondsRealtime(2f);
@@ -1509,7 +1585,7 @@ namespace UltraPuck.Game
                 int colour;
                 int.TryParse(File.Exists(file) ? File.ReadAllText(file).Trim() : "0", out colour);
                 JoinIp("127.0.0.1");
-                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = colour, Symbol = 4, Name = "Late", Ready = false, Cursor = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = colour, Symbol = 4, Name = "Late", Ready = false });
                 yield return new WaitForSecondsRealtime(2.5f);
                 yield return Shot("join-lobby");
                 _mainMenu.ShowOptions(true);
@@ -2648,9 +2724,9 @@ namespace UltraPuck.Game
             while (_maps.Count > _builtinMaps)
             {
                 var k = _maps.Count - 1;
-                _maps.RemoveAt(k); _mapFiles.RemoveAt(k); _mapBase.RemoveAt(k);
                 Texture2D old;
-                if (_previews.TryGetValue(k, out old)) { if (old != null) Destroy(old); _previews.Remove(k); }
+                if (_previews.TryGetValue(_maps[k], out old)) { if (old != null) Destroy(old); _previews.Remove(_maps[k]); }
+                _maps.RemoveAt(k); _mapFiles.RemoveAt(k); _mapBase.RemoveAt(k);
             }
             _testMapLoaded = false;
             _genMapLoaded = false;
@@ -2982,7 +3058,7 @@ namespace UltraPuck.Game
             // then Knock-away, in 5% steps (0..100 = 0..500%)
             b.Add((byte)(Settings.KnockAwayPercent / 5));
             // then a few more rules' bits: 1 = multiple chaos cards, 2 = Wavedash for everyone, 4 = a new random rink every goal
-            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.RinkEveryGoal ? 4 : 0)));
+            b.Add((byte)((Settings.MultiChaos ? 1 : 0) | (Settings.WavedashForAll ? 2 : 0) | (Settings.RinkEveryGoal ? 4 : 0) | (Settings.WedgeOnly ? 8 : 0)));
             // then the random rink seed, three bytes (0: the chosen rink)
             var seed = Settings.RinkSeed;
             b.Add((byte)(seed & 255)); b.Add((byte)((seed >> 8) & 255)); b.Add((byte)((seed >> 16) & 255));
@@ -3012,7 +3088,7 @@ namespace UltraPuck.Game
             for (var k = 0; k < n; k++) t.CardsOff[k] = rules[7 + k];
             if (rules.Length > 7 + n && rules[7 + n] > 0) { t.CarryThrough = true; t.CarryPercent = Mathf.Clamp(rules[7 + n], 1, 100); }
             if (rules.Length > 8 + n) t.KnockAwayPercent = Mathf.Clamp(rules[8 + n] * 5, 0, 500);
-            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; }
+            if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; t.WedgeOnly = (rules[9 + n] & 8) != 0; }
             return t;
         }
 
@@ -3131,6 +3207,12 @@ namespace UltraPuck.Game
             _local.Bots = session.IsHost ? new SessionBots(session) : null;
             session.CardStatsOut = CardStats.Out;
             session.CardStatsIn = CardStats.In;
+            // a restart from the kick-off: the score and cards come in the rules, for every PC to put in the same way
+            session.Prepare = (sim, game) =>
+            {
+                int red, blue; int[][] cards;
+                if (RulesView.CarryOf(session.Rules, out red, out blue, out cards)) sim.CarryOver(game, cards, red, blue);
+            };
             _local.OnlineSides = () => session.TeamColours;
             _local.OnlineRecolour = session.RequestRecolour;
             _seenRecolours = 0;
@@ -3172,6 +3254,13 @@ namespace UltraPuck.Game
             public void SwitchTeam(int i) { var l = _s.BotLook(i); _s.SetBot(i, (l & 7) == 1 ? 0 : 1, (l >> 3) & 7); }
             public void NextSymbol(int i) { var l = _s.BotLook(i); _s.SetBot(i, l & 7, (((l >> 3) & 7) + 1) % Symbols.Count); }
             public bool Add() { if (_s.Seats.Count >= NetSession.MaxPlayers) return false; _s.Bots = _s.Bots + 1; return true; }
+            public bool AddTo(int team)
+            {
+                if (!Add()) return false;
+                var i = _s.Bots - 1;
+                _s.SetBot(i, _s.TeamColours[team & 1], (_s.BotLook(i) >> 3) & 7);
+                return true;
+            }
             public void Remove(int i) { _s.RemoveBot(i); }
         }
 
@@ -3191,16 +3280,20 @@ namespace UltraPuck.Game
             if (!OnlinePlaying)
             {
                 // the online lobby: people on this PC join and pick sides here; bots play behind the menu
-                if (_menus.IsOpen) _menus.Close();
+                if (_menus.IsOpen && !_menus.MatchFromLobby) _menus.Close();
                 if (_mainMenu.Current != MainMenu.Page.Friends) _mainMenu.Show(MainMenu.Page.OnlineLobby);
                 _mainMenu.Message = s.Problem;
-                _mainMenu.Tick(); // before joining: pressing A to join mustn't also press the highlighted button
+                if (_menus.IsOpen) _menus.Tick(_local.Menu()); // the match settings window
+                else _mainMenu.Tick(); // before joining: pressing A to join mustn't also press the highlighted button
                 if (_mode != Mode.Online || _session == null) return;
-                var busy = _mainMenu.LobbyBusy; // the options panel or the invite page is on top
+                TakeMoves(s);
+                var busy = _mainMenu.LobbyBusy || _menus.IsOpen; // the match settings or the invite page is on top
                 if (!busy)
                 {
                     _local.LobbyUpdate();
                     if (_local.LeaveLobbyHeld()) { Sound.Back(); LeaveOnline(null); return; }
+                    if (_local.InvitePressed()) _mainMenu.InviteFriends();
+                    StepLobbyRink(_local.RinkPressed());
                 }
                 // a side got a new colour (anyone may ask): put this PC's players in their side's colour
                 if (s.Recolours != _seenRecolours)
@@ -3220,6 +3313,8 @@ namespace UltraPuck.Game
 
             // the match (everyone readies up again in the lobby afterwards)
             if (_mainMenu.Current != MainMenu.Page.None) _mainMenu.Show(MainMenu.Page.None);
+            if (_menus.IsOpen && _menus.MatchFromLobby) _menus.Close(); // (the host started it while the lobby's match settings were up)
+            TakeMoves(s);
             _local.UnreadyAll();
             SendLocalPlayers(s); // (someone changing team or going to watch)
             if (s.IsHost) s.LobbyRules = PackRules();
@@ -3371,6 +3466,101 @@ namespace UltraPuck.Game
             Show(_state, _state, 0f);
         }
 
+        /// <summary>This PC picks the lobby's rink (here: always; online: the host).</summary>
+        public bool CanPickLobbyRink { get { return _mode != Mode.Online || (_session != null && _session.IsHost); } }
+
+        /// <summary>The players screen: the next (+1) or previous (-1) rink, if this PC picks it (0: nothing).</summary>
+        public void StepLobbyRink(int d)
+        {
+            if (d == 0 || !CanPickLobbyRink || _menus.LobbyStepRink == null) return;
+            _menus.LobbyStepRink(d);
+            Sound.Move();
+        }
+
+        /// <summary>The players screen's Match settings (a window over it).</summary>
+        public void OpenMatchSettings() { _menus.OpenMatch(true); }
+
+        /// <summary>A window (the match settings) is over the players screen: its mouse is the window's.</summary>
+        public bool MenusOpen { get { return _menus.IsOpen; } }
+
+        public void CloseMenus() { if (_menus.IsOpen) _menus.Close(); }
+
+        /// <summary>The rink the lobby will play on (online, someone else's: the host's), for its picture.</summary>
+        public MapDef LobbyMap()
+        {
+            if (_mode == Mode.Online && _session != null && !_session.IsHost && RulesView.SeedOf(_session.LobbyRules) <= 0 && _session.Map >= 0 && _session.Map < _maps.Count) return _maps[_session.Map];
+            return _map;
+        }
+
+        /// <summary>"Hockey Rink", or a random rink's seed, for the lobby.</summary>
+        public string LobbyRinkText()
+        {
+            var online = _mode == Mode.Online && _session != null;
+            var seed = online && !_session.IsHost ? RulesView.SeedOf(_session.LobbyRules) : Settings.RinkSeed;
+            if (seed > 0) return Settings.RinkSeedText(seed);
+            if (online) return MapName(!_session.IsHost ? _session.Map : _mapIndex);
+            return MapName(_mapIndex);
+        }
+
+        /// <summary>"First to 10" or "5 minutes", for the lobby (online, the host's).</summary>
+        public string LobbyMatchText()
+        {
+            if (_mode == Mode.Online && _session != null && !_session.IsHost)
+            {
+                var r = RulesView.Read(_session.LobbyRules);
+                return r != null ? r.MatchText : "";
+            }
+            return Settings.MatchText;
+        }
+
+        private MapDef _spawnMap;
+        private string _spawnKey;
+        private readonly List<Vector2> _spawnSpots = new List<Vector2>();
+
+        /// <summary>
+        /// The lobby's rink picture in <paramref name="r"/> (16:9), with a disc where each player starts: in their team's
+        /// colour, with their symbol (<paramref name="teams"/> and <paramref name="symbols"/> in player order).
+        /// </summary>
+        public void DrawLobbyRink(Rect r, int[] teams, int[] symbols, float alpha)
+        {
+            var map = LobbyMap();
+            if (map == null || Event.current.type != EventType.Repaint) return;
+            var tex = PreviewOf(map);
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            if (tex != null) GUI.DrawTexture(r, tex, ScaleMode.StretchToFill);
+            GUI.color = old;
+            // where everyone starts: the game's own kick-off spots for these teams
+            var key = string.Join(",", System.Array.ConvertAll(teams, t => t.ToString()));
+            if (_spawnMap != map || _spawnKey != key)
+            {
+                _spawnMap = map; _spawnKey = key;
+                _spawnSpots.Clear();
+                if (teams.Length > 0)
+                {
+                    try
+                    {
+                        var game = new Simulation(map, new Tuning()).NewGame(teams, 1u);
+                        foreach (var p in game.Players) _spawnSpots.Add(V.Of(p.Pos));
+                    }
+                    catch (System.Exception ex) { Debug.LogWarning("Ultra Puck: lobby spawns: " + ex.Message); }
+                }
+            }
+            Vector2 min, max; float scale; Vector2 off;
+            PreviewFrame(map, out min, out max, out scale, out off);
+            var d = Mathf.Clamp(r.width * 0.026f, 7f, 13f);
+            for (var i = 0; i < _spawnSpots.Count && i < teams.Length; i++)
+            {
+                var w = _spawnSpots[i];
+                var px = ((w.x - min.x) * scale + off.x) / PreviewW;
+                var py = ((w.y - min.y) * scale + off.y) / PreviewH;
+                var c = new Vector2(r.x + px * r.width, r.y + (1f - py) * r.height);
+                // a small filled circle in the team's colour (no puck or symbol: just where they start)
+                var colour = Palette.Colours[teams[i] & 1];
+                Ui.Disc(new Rect(c.x - d / 2f, c.y - d / 2f, d, d), new Color(colour.r, colour.g, colour.b, alpha));
+            }
+        }
+
         /// <summary>The play screens are done: start the match with the rink and rules they chose.</summary>
         public void StartLocalMatch()
         {
@@ -3378,19 +3568,29 @@ namespace UltraPuck.Game
             StartMatch(false);
         }
 
-        private readonly Dictionary<int, Texture2D> _previews = new Dictionary<int, Texture2D>();
+        private readonly Dictionary<MapDef, Texture2D> _previews = new Dictionary<MapDef, Texture2D>();
+        private const int PreviewW = 384, PreviewH = 216;
 
         /// <summary>A small picture of rink <paramref name="i"/> for the rink select screen: the floor, walls and goals.</summary>
-        public Texture2D MapPreview(int i)
+        public Texture2D MapPreview(int i) { return i < 0 || i >= _maps.Count ? null : PreviewOf(_maps[i]); }
+
+        /// <summary>Where a rink's picture puts the world: its corners (with a margin), pixels a unit, and the offset that centres it.</summary>
+        private static void PreviewFrame(MapDef map, out Vector2 min, out Vector2 max, out float scale, out Vector2 off)
         {
-            if (i < 0 || i >= _maps.Count) return null;
+            min = V.Of(map.BoundsMin) - Vector2.one; max = V.Of(map.BoundsMax) + Vector2.one;
+            scale = Mathf.Min(PreviewW / (max.x - min.x), PreviewH / (max.y - min.y));
+            off = new Vector2((PreviewW - (max.x - min.x) * scale) / 2f, (PreviewH - (max.y - min.y) * scale) / 2f);
+        }
+
+        /// <summary>A small picture of <paramref name="map"/>: the floor, walls and goals.</summary>
+        private Texture2D PreviewOf(MapDef map)
+        {
+            if (map == null) return null;
             Texture2D tex;
-            if (_previews.TryGetValue(i, out tex) && tex != null) return tex;
-            var map = _maps[i];
-            const int W = 384, H = 216;
-            var min = V.Of(map.BoundsMin) - Vector2.one; var max = V.Of(map.BoundsMax) + Vector2.one;
-            var scale = Mathf.Min(W / (max.x - min.x), H / (max.y - min.y));
-            var off = new Vector2((W - (max.x - min.x) * scale) / 2f, (H - (max.y - min.y) * scale) / 2f);
+            if (_previews.TryGetValue(map, out tex) && tex != null) return tex;
+            const int W = PreviewW, H = PreviewH;
+            Vector2 min, max, off; float scale;
+            PreviewFrame(map, out min, out max, out scale, out off);
             var outline = new List<Vector2>();
             foreach (var p in map.WallLines[0]) outline.Add(V.Of(p));
             var half = _matchSim.T.WallThickness.ToFloat() / 2f;
@@ -3465,7 +3665,7 @@ namespace UltraPuck.Game
             tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             tex.SetPixels32(px);
             tex.Apply();
-            _previews[i] = tex;
+            _previews[map] = tex;
             return tex;
         }
 
@@ -3618,6 +3818,179 @@ namespace UltraPuck.Game
             }
             _sim.HostCommand(_state, cmd);
             if (cmd == PlayerInput.KickOff) { _seenCarrier = -1; _prev = _state.Clone(); }
+        }
+
+        /// <summary>
+        /// Match settings: restart from the kick-off with the settings as they are now (on rink <paramref name="map"/>):
+        /// a new match, but with the score and everyone's cards (any switched off now are left out). Online the host
+        /// sends both with the rules, so every PC sets the new match up the same.
+        /// </summary>
+        private void RestartFromKickOff(int map)
+        {
+            if (_state == null) return;
+            var old = _state;
+            var red = old.Score[0] + PendingScore(0);
+            var blue = old.Score[1] + PendingScore(1);
+            if (_mode == Mode.Online)
+            {
+                if (_session == null || !_session.IsHost) return;
+                // who had which cards: people by their PC and number there, bots by their place among their team's bots
+                var had = new Dictionary<string, int[]>();
+                var bots = new int[2];
+                var seats = _session.Seats;
+                for (var i = 0; i < old.Players.Length; i++)
+                {
+                    var p = old.Players[i];
+                    var person = i < seats.Count && !seats[i].Bot;
+                    var key = person ? "p" + seats[i].Peer + ":" + seats[i].Local : "b" + (p.Team & 1) + ":" + bots[p.Team & 1]++;
+                    had[key] = (int[])p.Cards.Clone();
+                }
+                _session.BeforeStart = () =>
+                {
+                    var now = _session.Seats;
+                    var cards = new int[now.Count][];
+                    var nb = new int[2];
+                    for (var k = 0; k < now.Count; k++)
+                    {
+                        var key = now[k].Bot ? "b" + (now[k].Team & 1) + ":" + nb[now[k].Team & 1]++ : "p" + now[k].Peer + ":" + now[k].Local;
+                        int[] c;
+                        cards[k] = had.TryGetValue(key, out c) ? c : new int[0];
+                    }
+                    _session.Rules = WithCarry(_session.Rules, red, blue, cards);
+                };
+                _pendingCmds.Clear();
+                try
+                {
+                    if (map != _mapIndex) UseMap(map);
+                    StartOnlineMatch();
+                }
+                finally { _session.BeforeStart = null; }
+                return;
+            }
+            var carried = new int[old.Players.Length][];
+            for (var i = 0; i < carried.Length; i++) carried[i] = (int[])old.Players[i].Cards.Clone();
+            if (map != _mapIndex) UseMap(map);
+            StartMatch(false);
+            _sim.CarryOver(_state, carried, red, blue);
+            _prev = _state.Clone();
+        }
+
+        /// <summary>The rules with the score and each player's cards on the end (see <see cref="RulesView.CarryOf"/>).</summary>
+        private static byte[] WithCarry(byte[] rules, int red, int blue, int[][] cards)
+        {
+            var b = new List<byte>(rules ?? new byte[0]);
+            b.Add(RulesView.CarryMark);
+            b.Add((byte)(red & 255)); b.Add((byte)((red >> 8) & 255));
+            b.Add((byte)(blue & 255)); b.Add((byte)((blue >> 8) & 255));
+            b.Add((byte)cards.Length);
+            foreach (var c in cards)
+            {
+                var n = Mathf.Min(255, c.Length);
+                b.Add((byte)n);
+                for (var k = 0; k < n; k++) { b.Add((byte)(c[k] & 255)); b.Add((byte)((c[k] >> 8) & 255)); }
+            }
+            return b.ToArray();
+        }
+
+        /// <summary>Online: player <paramref name="i"/> is a person (not a bot), on some PC.</summary>
+        private bool ManagedPerson(int i)
+        {
+            if (_mode == Mode.Online) return _session != null && i < _session.Seats.Count && !_session.Seats[i].Bot;
+            return i < _local.Slots.Count && !_local.Slots[i].Demo;
+        }
+
+        /// <summary>Manage players: "Bot", "You", "This PC", "Online".</summary>
+        private string ManagedTag(int i)
+        {
+            if (_mode == Mode.Online && _session != null)
+            {
+                if (i >= _session.Seats.Count || _session.Seats[i].Bot) return "Bot";
+                var seat = _session.Seats[i];
+                if (seat.Peer == _session.MyPeer) return seat.Local == FirstPerson() ? "You" : "This PC";
+                return seat.Away ? "Online, away" : "Online";
+            }
+            if (i >= _local.Slots.Count || _local.Slots[i].Demo) return "Bot";
+            return _local.Slots[i].Label;
+        }
+
+        // online: a team asked for someone on another PC, shown until the re-seat does it (match player -> team)
+        private readonly Dictionary<int, int> _movesSent = new Dictionary<int, int>();
+        private int _movesMatch = -1;
+
+        private int ManagedTeam(int i)
+        {
+            if (_state == null || i >= _state.Players.Length) return 0;
+            if (_mode == Mode.Online && _session != null)
+            {
+                if (_movesMatch != _session.MatchId) { _movesSent.Clear(); _movesMatch = _session.MatchId; }
+                if (i < _session.Seats.Count && !_session.Seats[i].Bot && _session.Seats[i].Peer == _session.MyPeer) return SlotTeam(_session.Seats[i].Local);
+                int asked;
+                if (_movesSent.TryGetValue(i, out asked))
+                {
+                    if (asked >= 0 && (_state.Players[i].Team & 1) == asked) _movesSent.Remove(i);
+                    else return asked;
+                }
+            }
+            return _state.Players[i].Team & 1;
+        }
+
+        private void SetManagedTeam(int i, int team)
+        {
+            if (_state == null || i >= _state.Players.Length) return;
+            if (_mode != Mode.Online) { SetSlotTeam(i, team); return; }
+            var s = _session;
+            if (s == null || !s.IsHost) return;
+            if (i >= s.Seats.Count || s.Seats[i].Bot)
+            {
+                Sound.Deny();
+                Toasts.Show("Online, bots change team at the next restart: use Red bots / Blue bots to swap one.", 3f);
+                return;
+            }
+            var seat = s.Seats[i];
+            if (seat.Peer == s.MyPeer) { SetSlotTeam(seat.Local, team); return; }
+            s.Move(seat.Peer, seat.Local, team);
+            _movesSent[i] = team;
+        }
+
+        private string ManagedKickText(int i)
+        {
+            if (_state == null || i >= _state.Players.Length) return null;
+            if (_mode != Mode.Online) return i < _local.Slots.Count && _local.Slots[i].Demo && _state.Phase != Phase.Picking ? "remove this bot" : null;
+            var s = _session;
+            if (s == null || !s.IsHost) return null;
+            if (i >= s.Seats.Count || s.Seats[i].Bot) return CanRemoveBot(_state.Players[i].Team & 1) ? "remove a " + Palette.TeamName(_state.Players[i].Team & 1) + " bot" : null;
+            if (s.Seats[i].Peer == s.MyPeer) return null; // (people here leave themselves)
+            return "remove " + s.Seats[i].Name + "'s PC from the game";
+        }
+
+        private void KickManaged(int i)
+        {
+            if (_state == null || i >= _state.Players.Length || ManagedKickText(i) == null) { Sound.Deny(); return; }
+            Sound.Select();
+            if (_mode != Mode.Online)
+            {
+                _local.Slots.RemoveAt(i);
+                _sim.RemovePlayer(_state, i);
+                _seenCarrier = -1;
+                if (_cards != null) _cards.Recompute(_state);
+                _prev = _state.Clone();
+                return;
+            }
+            if (i >= _session.Seats.Count || _session.Seats[i].Bot) { RemoveBotNow(_state.Players[i].Team & 1); return; }
+            _session.Kick(_session.Seats[i].Peer);
+        }
+
+        /// <summary>Online: the host asked for one of this PC's players to change team (or watch).</summary>
+        private void TakeMoves(NetSession s)
+        {
+            while (s.MovesAsked.Count > 0)
+            {
+                var m = s.MovesAsked.Dequeue();
+                if (m.Key < 0 || m.Key >= _local.Slots.Count) continue;
+                if (OnlinePlaying && _state != null) SetSlotTeam(m.Key, m.Value);
+                else if (m.Value >= 0) { _local.Slots[m.Key].Colour = s.TeamColours[m.Value & 1]; _local.Slots[m.Key].Watching = false; }
+                Toasts.Show(m.Value < 0 ? "The host set " + SlotName(m.Key) + " to watch." : "The host moved " + SlotName(m.Key) + " to " + Palette.TeamName(m.Value & 1) + ".", 3f);
+            }
         }
 
         /// <summary>Score changes queued but not sent yet (so the menu shows the score it will be).</summary>
