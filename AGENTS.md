@@ -89,6 +89,11 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.6 (Claude, 2 Dec 2026): **Both window titles in the header, Card effects setting gone, RAGE 9.33 s (protocol 135).**
+  Menus header (when `CanSwap`): "Match settings {swapmenu} Settings" centred as one group, the open one in full and the
+  other at 32% (click it: `_swapClicked`, swapped in the next update; `ShotSwap` for the "match-settings-swapped" shot).
+  `Settings.CardEffects` removed with its `fx` paths in `CardScreen` (finishes, glare, sparks always on).
+  `Tuning.RageTime` 28/3 s (was 7; card face "x2.5 for 9.3 s").
 - 0.2.5 (Claude, 2 Dec 2026): **Graphics switches Head marker, Coloured name tag, Puck ping (all off by default; no protocol change).**
   `Settings.HeadMarker` / `ColouredNameTag` / `PuckPing` (`ShotMarkers` turns all three on for the "markers" screenshot
   scene). `Hud.NameTags` draws them for `Tag.Mine` players (`TagBehind`, `HeadMarker`: a `Ui.Arrow` turned down with a

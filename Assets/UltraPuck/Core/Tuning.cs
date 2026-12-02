@@ -223,7 +223,7 @@ namespace UltraPuck.Core
         public int RageNeedMin = 3, RageNeedMax = 5;
         public Fix RageEase = Fix.Ratio(3, 4), RageTaken = Fix.Ratio(1, 20);
         public Fix RageFillMin = Fix.Ratio(1, 4), RageFillMax = Fix.FromInt(3);
-        public Fix RageTime = Fix.FromInt(7), RageCooldown = Fix.FromInt(20), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
+        public Fix RageTime = Fix.Ratio(28, 3), RageCooldown = Fix.FromInt(20), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
             RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(10);
         /// <summary>
         /// Not a limit: the fastest a player can move with the usual <see cref="Substeps"/> without going through the

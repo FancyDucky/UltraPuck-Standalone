@@ -331,7 +331,6 @@ namespace UltraPuck.Game
                     _rows.Add(Switch("Head marker", () => Settings.HeadMarker, v => Settings.HeadMarker = v, "A small arrow over your own player, so you're easier to find."));
                     _rows.Add(Switch("Coloured name tag", () => Settings.ColouredNameTag, v => Settings.ColouredNameTag = v, "Your own name on a tag in your team's colour."));
                     _rows.Add(Switch("Puck ping", () => Settings.PuckPing, v => Settings.PuckPing = v, "A ring spreads out from the puck now and then, so it's easier to see."));
-                    _rows.Add(Switch("Card effects", () => Settings.CardEffects, v => Settings.CardEffects = v, "Holo, foil and polychrome finishes, glare and sparkle on cards."));
                     _rows.Add(Switch("Other players' arenas", () => Settings.OtherArenas, v => Settings.OtherArenas = v,
                         "Online: see the host's custom arena (downloaded from them the first time). Off: you see the plain rink."));
                     break;
@@ -811,6 +810,8 @@ namespace UltraPuck.Game
 
         /// <summary>Open the match settings page (for the screenshots).</summary>
         public void ShowMatchSettings() { OpenMatch(); }
+        /// <summary>Screenshots: swap between Match settings and Settings, as Y / Tab does.</summary>
+        internal void ShotSwap() { SwapWindows(); }
 
         /// <summary>Screenshots: the focus on the row with this label ("": the last row).</summary>
         public void ShotFocus(string label) { _shotFocus = label; }
@@ -978,6 +979,9 @@ namespace UltraPuck.Game
             }
         }
 
+        /// <summary>The dimmed window title was clicked (swaps on the next update, not in the middle of drawing).</summary>
+        private bool _swapClicked;
+
         private static bool SwapPressed()
         {
             if (LocalPlayers.Blocked || Typing) return false;
@@ -1065,7 +1069,9 @@ namespace UltraPuck.Game
             if (_rows.Count == 0) return;
             if (SeedHere && CopySeedPressed()) { CopySeed(); return; }
             // (not while listening for a binding, nor the frame after one ends: a bound Y must not swap)
-            if (CanSwap && !ListenBlocksClicks && Time.frameCount != _openedFrame && SwapPressed()) { SwapWindows(); return; }
+            var swapClicked = _swapClicked;
+            _swapClicked = false;
+            if (CanSwap && !ListenBlocksClicks && Time.frameCount != _openedFrame && (SwapPressed() || swapClicked)) { SwapWindows(); return; }
             if (m.Back)
             {
                 Sound.Back();
@@ -1271,13 +1277,26 @@ namespace UltraPuck.Game
             var cardsPage = Current == Page.Cards;
             var title = pause ? "Paused" : cardsPage ? "Toggle cards" : teamPage ? "Change team" : playersPage ? "Manage players" : matchPage ? "Match settings" : "Settings";
             var titleStyle = Ui.Font(38, true, TextAnchor.MiddleCenter);
-            Ui.Label(new Rect(x, y + 22f, panelW, 50f), title, titleStyle, Ui.Text);
-            if (!pause && CanSwap)
+            if (!pause && CanSwap && (title == "Match settings" || title == "Settings"))
             {
-                // the button that swaps to the other window, just right of the title
-                var tw = titleStyle.CalcSize(new GUIContent(title)).x;
-                Glyphs.Hint(new Rect(x + panelW / 2f + tw / 2f + 16f, y + 22f, 120f, 50f), "{swapmenu}", 26, Ui.Text, TextAnchor.MiddleLeft);
+                // both windows' titles with the swap button between them: Match settings on the left, Settings on the
+                // right, the one showing in full and the other dimmed (click it to swap); the three centred as a group
+                const float gap = 34f;
+                var font = Ui.Font(38, true, TextAnchor.MiddleLeft);
+                var wL = font.CalcSize(new GUIContent("Match settings")).x;
+                var wR = font.CalcSize(new GUIContent("Settings")).x;
+                var x0 = x + panelW / 2f - (wL + gap * 2f + wR) / 2f;
+                var leftR = new Rect(x0, y + 22f, wL, 50f);
+                var rightR = new Rect(x0 + wL + gap * 2f, y + 22f, wR, 50f);
+                var matchOn = title == "Match settings";
+                var dim = new Color(Ui.Text.r, Ui.Text.g, Ui.Text.b, 0.32f);
+                Ui.Label(leftR, "Match settings", font, matchOn ? Ui.Text : dim);
+                Ui.Label(rightR, "Settings", font, matchOn ? dim : Ui.Text);
+                Glyphs.Hint(new Rect(x0 + wL + gap - 60f, y + 22f, 120f, 50f), "{swapmenu}", 26, Ui.Text, TextAnchor.MiddleCenter);
+                var hit = matchOn ? rightR : leftR;
+                if (appear >= 0.99f && hit.Contains(Ui.Mouse) && Ui.TakeClick()) _swapClicked = true;
             }
+            else Ui.Label(new Rect(x, y + 22f, panelW, 50f), title, titleStyle, Ui.Text);
             if (pause && _subtitle.Length > 0) Ui.Label(new Rect(x, y + 66f, panelW, 26f), _subtitle, Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
             if (cardsPage) Ui.Label(new Rect(x, y + 82f, panelW, 40f), "Which cards can be offered   (" + CardsOnCount() + ")", Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
             else if (tabbedMatch) MatchTabs(x, y + 82f, panelW);

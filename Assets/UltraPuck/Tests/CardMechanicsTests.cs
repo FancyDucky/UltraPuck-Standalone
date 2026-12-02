@@ -504,7 +504,7 @@ namespace UltraPuck.Tests
         }
 
         /// <summary>
-        /// RAGE: each even check taken fills the meter by one; at three quarters of a random 3-5 you rage for 7 s (2.5x
+        /// RAGE: each even check taken fills the meter by one; at three quarters of a random 3-5 you rage for 9.33 s (2.5x
         /// size and weight, 2x speed, 10x knockback given, next to no knockback taken), then 20 s of cooldown when checks
         /// don't count.
         /// </summary>
@@ -539,8 +539,8 @@ namespace UltraPuck.Tests
             Assert.AreEqual(0.05, st.KnockbackTaken.ToDouble(), 1e-3, "next to no knockback taken");
             var plainCd = _sim.T.DashCooldown.ToDouble() * st.DashCooldown.ToDouble();
             Assert.AreEqual(plainCd * 0.1, _sim.DashRecharge(s.Players[0]).ToDouble(), 1e-3, "dashes back 90% sooner");
-            Run(s, 120 * 7, default(PlayerInput), default(PlayerInput));
-            Assert.AreEqual(Fix.Zero, s.Players[0].RageTime, "over after 7 s");
+            Run(s, 120 * 10, default(PlayerInput), default(PlayerInput));
+            Assert.AreEqual(Fix.Zero, s.Players[0].RageTime, "over after 9.33 s");
             Assert.AreEqual(size, s.Players[0].Stats.Size, "back to size");
             Assert.Greater(s.Players[0].RageCooldown.ToDouble(), 18.0, "cooling down");
             CheckInto(s);

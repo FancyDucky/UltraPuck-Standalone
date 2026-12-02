@@ -1332,7 +1332,7 @@ namespace UltraPuck.Game
                     if (!c.Landed && since > c.Delay + 0.32f) { c.Landed = true; c.SweepAt = t; c.NextSweep = t + 2.6f + c.Phase * 0.3f; }
                     if (c.Landed && t > c.NextSweep && (focusedNow || c.Rare)) { c.SweepAt = t; c.NextSweep = t + (focusedNow ? 2.6f : 4.5f); }
                     // the top-tier cards shed little sparks of light
-                    if (c.Rare && c.Landed && Settings.CardEffects)
+                    if (c.Rare && c.Landed)
                     {
                         c.MoteTimer -= dt;
                         if (c.MoteTimer <= 0f) { c.MoteTimer = 0.12f + Random.value * 0.1f; Spark(c); }
@@ -1429,7 +1429,6 @@ namespace UltraPuck.Game
         /// <summary>A burst of sparks in the card's colour when it's taken.</summary>
         private void Burst(CardView c)
         {
-            if (!Settings.CardEffects) return;
             for (var k = 0; k < 36; k++)
             {
                 var a = Random.value * Mathf.PI * 2f;
@@ -2161,13 +2160,12 @@ namespace UltraPuck.Game
                 // a pop and a puff of sparks in its colour
                 c.ScaleVel += 4.5f;
                 c.SweepAt = Time.unscaledTime;
-                if (Settings.CardEffects)
-                    for (var k = 0; k < 14; k++)
-                    {
-                        var a = Random.value * Mathf.PI * 2f;
-                        var speed = Random.Range(2f, 5f);
-                        NewMote(_root, c.Root.localPosition + new Vector3(0f, 0f, -0.6f), new Vector3(Mathf.Cos(a) * speed, Mathf.Sin(a) * speed, 0f), Random.Range(0.35f, 0.7f), Random.Range(0.06f, 0.14f), Color.Lerp(c.Accent, Color.white, Random.value * 0.6f), 4f);
-                    }
+                for (var k = 0; k < 14; k++)
+                {
+                    var a = Random.value * Mathf.PI * 2f;
+                    var speed = Random.Range(2f, 5f);
+                    NewMote(_root, c.Root.localPosition + new Vector3(0f, 0f, -0.6f), new Vector3(Mathf.Cos(a) * speed, Mathf.Sin(a) * speed, 0f), Random.Range(0.35f, 0.7f), Random.Range(0.06f, 0.14f), Color.Lerp(c.Accent, Color.white, Random.value * 0.6f), 4f);
+                }
             }
             else
             {
@@ -2685,12 +2683,12 @@ namespace UltraPuck.Game
                 // the border glow breathes, and brightens on the focused card
                 GlowBoost = Mathf.Lerp(GlowBoost, GlowTarget, 1f - Mathf.Exp(-Time.unscaledDeltaTime * 8f));
                 var breathe = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 2.4f + Phase);
-                Glow.SetFloat("_Alpha", Settings.CardEffects ? ((Rare ? 0.42f : 0.28f) + 0.12f * breathe + GlowBoost) * GlowScale : 0f);
+                Glow.SetFloat("_Alpha", ((Rare ? 0.42f : 0.28f) + 0.12f * breathe + GlowBoost) * GlowScale);
                 if (Aura != null)
                 {
                     // a slow, calm breath of green light round the card, and plus signs rising through it
                     var calm = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 1.6f + Phase);
-                    Aura.SetFloat("_Alpha", Settings.CardEffects ? 0.45f + 0.35f * calm : 0.25f);
+                    Aura.SetFloat("_Alpha", 0.45f + 0.35f * calm);
                     AuraT.localScale = Vector3.one * (1f + 0.035f * calm);
                     for (var k = 0; k < Motes.Count; k++)
                     {
@@ -2712,7 +2710,6 @@ namespace UltraPuck.Game
             v.Tilt = new GameObject("Tilt").transform;
             v.Tilt.SetParent(v.Root, false);
             var accent = ParseColor(def.Color, TierColors[(int)def.Tier]);
-            var fx = Settings.CardEffects;
             int tier = (int)def.Tier;
 
             // shadow on the table
@@ -2747,14 +2744,14 @@ namespace UltraPuck.Game
             var poly = def.Finish == "polychrome";
             var holo = def.Finish == "holo" || (def.Finish == null && tier == 0);
             var pearl = def.Finish == "pearl" || (def.Finish == null && tier == 1);
-            Finish(body, fx,
+            Finish(body,
                 foil: holo ? 0.55f : 0f,
                 glare: !def.Glare ? 0f : tier == 1 ? 0.55f : 0.45f,
                 sparkle: holo ? 0.45f : 0f,
                 pearl: pearl ? 1f : 0f,
                 metal: metal ? 0.85f : 0f,
                 poly: poly ? 0.8f : 0f);
-            Special(body, fx, def.Finish, true);
+            Special(body, def.Finish, true);
             body.SetColor("_FxColor", accent); // (infinity: its lights)
             if (def.PureBlack)
             {
@@ -2766,7 +2763,7 @@ namespace UltraPuck.Game
                 body.SetFloat("_Foil", 0f); body.SetFloat("_Pearl", 0f); body.SetFloat("_Metal", 0f); body.SetFloat("_Poly", 0f); // (the tier's sheen would grey it; a card's own "finish" still shows)
             }
             v.Finishes.Add(body);
-            body.SetFloat("_Rim", fx ? (tier <= 1 ? 0.7f : 0.4f) : 0f);
+            body.SetFloat("_Rim", tier <= 1 ? 0.7f : 0.4f);
             body.SetFloat("_SweepStrength", 0f); // no timed shine sweep (the owner preferred without it)
             v.BodyMat = body;
 
@@ -2775,18 +2772,18 @@ namespace UltraPuck.Game
             art.SetTexture("_MainTex", Art(def.Art));
             art.SetFloat("_Border", 0.018f);
             art.SetColor("_BorderColor", new Color(0f, 0f, 0f, 1f));
-            Finish(art, fx,
+            Finish(art,
                 foil: holo ? 0.75f : 0f,
                 glare: !def.Glare ? 0f : tier == 1 ? 0.5f : tier == 0 ? 0.42f : 0.28f,
                 sparkle: holo ? 0.9f : 0f,
                 pearl: pearl ? 1f : 0f,
                 metal: metal ? 0.6f : 0f,
                 poly: poly ? 0.65f : 0f);
-            Special(art, fx, def.Finish, false);
+            Special(art, def.Finish, false);
             art.SetColor("_FxColor", accent);
             // a chaos card with no finish of its own: the picture tears inside too (the glitch finish), in step with
             // the glitch over the card (same seed)
-            if (def.Chaos && def.Finish == null && def.Aura == null) Special(art, fx, "glitch", false);
+            if (def.Chaos && def.Finish == null && def.Aura == null) Special(art, "glitch", false);
             if (def.Chaos) { art.SetFloat("_GlitchSeed", v.Phase); art.SetFloat("_GlitchTwitch", 1f); }
             v.Finishes.Add(art);
             art.SetFloat("_SweepStrength", 0f);
@@ -2795,7 +2792,7 @@ namespace UltraPuck.Game
             v.ArtHome = v.ArtT.localPosition;
 
             if (def.Aura == "heal") HealAura(v);
-            else if (def.Chaos) ChaosGlitch(v, def, accent, fx);
+            else if (def.Chaos) ChaosGlitch(v, def, accent);
 
             // title, flavour, coloured rule, then face rows (label left / value right) and optional footnote
             var hasFlavor = !string.IsNullOrEmpty(def.Flavor);
@@ -2886,7 +2883,7 @@ namespace UltraPuck.Game
             back.SetColor("_Color2", new Color(0.06f, 0.06f, 0.07f));
             back.SetFloat("_Border", 0.075f);
             back.SetColor("_BorderColor", new Color(0.3f, 0.3f, 0.33f));
-            Finish(back, fx, foil: 0f, glare: 0.35f, sparkle: 0f, pearl: 0f);
+            Finish(back, foil: 0f, glare: 0.35f, sparkle: 0f, pearl: 0f);
             v.Finishes.Add(back);
             var backText = Text(v, "ULTRA\nPUCK", new Vector3(0f, 0f, 0.006f), 160, 0.017f, new Color(1f, 1f, 1f, 0.3f), FontStyle.Bold, TextAnchor.MiddleCenter, v.BackTexts);
             backText.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -2898,7 +2895,7 @@ namespace UltraPuck.Game
         /// split ghosts and noise blocks spill past the border. Over everything, the text too, but in the text area it
         /// only draws bits of the picture (slipped or torn into it). Off with Settings > Card effects.
         /// </summary>
-        private void ChaosGlitch(CardView v, CardDef def, Color accent, bool fx)
+        private void ChaosGlitch(CardView v, CardDef def, Color accent)
         {
             var size = new Vector2(3.6f, 3.9f);
             var go = Quad("Chaos", v.Tilt, size);
@@ -2914,7 +2911,7 @@ namespace UltraPuck.Game
             // from just under the picture to the frame's inner edge: the name, flavour, rule, rows and note
             m.SetVector("_TextRect", new Vector4(-1.145f, -1.675f, 1.145f, -0.425f));
             m.SetVector("_Size", new Vector4(size.x, size.y, 0f, 0f));
-            m.SetFloat("_Amt", fx ? 1f : 0f);
+            m.SetFloat("_Amt", 1f);
             m.SetFloat("_Seed", v.Phase);
             var r = go.GetComponent<MeshRenderer>();
             r.sharedMaterial = m;
@@ -2950,21 +2947,21 @@ namespace UltraPuck.Game
         private static readonly float[] SpecialBody = { 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f };
         private static readonly float[] SpecialArt = { 0.8f, 0.5f, 0.7f, 0.8f, 0f, 0.6f, 0.5f, 1f, 0.8f, 0f, 0f, 0.55f };
 
-        private static void Special(Material m, bool fx, string finish, bool body)
+        private static void Special(Material m, string finish, bool body)
         {
             var k = finish == null ? -1 : System.Array.IndexOf(SpecialNames, finish);
             m.SetFloat("_Special", k + 1);
-            m.SetFloat("_SpecialAmt", fx && k >= 0 ? (body ? SpecialBody[k] : SpecialArt[k]) : 0f);
+            m.SetFloat("_SpecialAmt", k >= 0 ? (body ? SpecialBody[k] : SpecialArt[k]) : 0f);
         }
 
-        private static void Finish(Material m, bool fx, float foil, float glare, float sparkle, float pearl, float metal = 0f, float poly = 0f)
+        private static void Finish(Material m, float foil, float glare, float sparkle, float pearl, float metal = 0f, float poly = 0f)
         {
-            m.SetFloat("_Metal", fx ? metal : 0f);
-            m.SetFloat("_Poly", fx ? poly : 0f);
-            m.SetFloat("_Foil", fx ? foil : 0f);
-            m.SetFloat("_Pearl", fx ? pearl : 0f);
-            m.SetFloat("_Glare", fx ? glare : Mathf.Min(glare, 0.12f)); // a card with "glare": false has none either way
-            m.SetFloat("_Sparkle", fx ? sparkle : 0f);
+            m.SetFloat("_Metal", metal);
+            m.SetFloat("_Poly", poly);
+            m.SetFloat("_Foil", foil);
+            m.SetFloat("_Pearl", pearl);
+            m.SetFloat("_Glare", glare);
+            m.SetFloat("_Sparkle", sparkle);
         }
 
         private Material Part(CardView v, string name, Vector2 size, Vector3 at, int order, float radius, bool back = false)

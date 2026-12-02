@@ -1597,6 +1597,11 @@ namespace UltraPuck.Game
                 _menus.ShowMatchSettings();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings");
+                _menus.ShotSwap();
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("match-settings-swapped");
+                _menus.ShotSwap();
+                yield return new WaitForSecondsRealtime(0.5f);
                 _menus.MatchTab = 1;
                 _menus.ShotFocus("Multiple chaos cards"); // (a long hint: on two lines)
                 yield return new WaitForSecondsRealtime(0.5f);
