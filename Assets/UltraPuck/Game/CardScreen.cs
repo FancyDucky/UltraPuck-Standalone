@@ -40,6 +40,9 @@ namespace UltraPuck.Game
 
         /// <summary>Double Card: how long its two cards stay up (after flipping in) before they go.</summary>
         private const float RevealHold = 2.0f;
+        /// <summary>The chaos cards just picked stay up this long (two seconds more than Double Card's, so everyone gets a good look).</summary>
+        private const float ChaosRevealHold = 4.0f;
+        private float HoldNow { get { return _revealChaos ? ChaosRevealHold : RevealHold; } }
         /// <summary>Double Card reveal on screen (through its leaving too), whose card each one is, and the reveals seen.</summary>
         private bool _revealShow;
         private readonly List<int> _revealOwner = new List<int>();
@@ -247,7 +250,7 @@ namespace UltraPuck.Game
                 if (_stage == Stage.Editing) { if (_browse) BrowseInput(); else EditInput(); }
                 // Double Card: once the picked cards have gone, show the two it gave (the countdown waits for it)
                 if (_stage == Stage.Idle && !_editing && s != null && s.Phase == Phase.Countdown && Sim != null && Sim.Cards != null) Reveal(s);
-                if (_stage == Stage.Revealing && !_held && Time.unscaledTime - _stageAt > RevealHold) Leave(-1);
+                if (_stage == Stage.Revealing && !_held && Time.unscaledTime - _stageAt > HoldNow) Leave(-1);
             }
             else
             {
@@ -262,7 +265,7 @@ namespace UltraPuck.Game
                     for (var i = 0; i < s.Players.Length; i++) _cardsAtStart[i] = s.Players[i].Cards.Length;
                 }
                 HeldFrame(s);
-                if (_stage == Stage.Revealing && !_held && Time.unscaledTime - _stageAt > RevealHold) Leave(-1);
+                if (_stage == Stage.Revealing && !_held && Time.unscaledTime - _stageAt > HoldNow) Leave(-1);
                 // forget confirmed picks once the game has taken them
                 var done = new List<int>();
                 foreach (var kv in _ready)
@@ -1010,7 +1013,7 @@ namespace UltraPuck.Game
         {
             if (_heldDoneAt < 0f) { _heldDoneAt = Time.unscaledTime; return; }
             if (Time.unscaledTime - _heldDoneAt < 1f) return;
-            if (_stage == Stage.Revealing && Time.unscaledTime - _stageAt < RevealHold) return; // (Double Card's two: a proper look)
+            if (_stage == Stage.Revealing && Time.unscaledTime - _stageAt < HoldNow) return; // (Double Card's two: a proper look)
             _held = false;
             _heldDoneAt = -1f;
             Leave(_stage == Stage.Revealing ? -1 : _chosen);
@@ -2063,7 +2066,8 @@ namespace UltraPuck.Game
 
         private int EditMax(int card)
         {
-            var m = _editSim.Cards.Cards[card].MaxPerPlayer;
+            var d = _editSim.Cards.Cards[card];
+            var m = d.FreeMax > 0 ? d.FreeMax : d.MaxPerPlayer; // (free play may allow more: two Giant Nets)
             return m > 0 ? m : 9;
         }
 
@@ -2280,7 +2284,7 @@ namespace UltraPuck.Game
             }
             // what the focused card is at, and the controls
             var focusDef = _editSim.Cards.Cards[EdCard(_focus)];
-            var max = focusDef.MaxPerPlayer > 0 ? " of " + focusDef.MaxPerPlayer : "";
+            var max = EditMax(EdCard(_focus)) < 9 ? " of " + EditMax(EdCard(_focus)) : "";
             // down the left side, clear of the cards
             var head = (focusDef.Name + ":  " + _counts[_who][EdCard(_focus)] + max, new Color(1f, 0.92f, 0.6f, 0.95f));
             if (Kbm(null))

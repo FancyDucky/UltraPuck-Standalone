@@ -89,6 +89,18 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.4 (Claude, 2 Dec 2026): **Giant Nets cap, Purification in Choose's deck, longer chaos reveal (protocol 134).**
+  `CardLibrary.ChaosRoll` leaves Giant Nets out once `Simulation.WideCopies` reaches `MaxWide` (2: 3x wide). New card
+  key `"freeMax"` (`CardDef.FreeMax`, free play's editor limit; Giant Nets 2, `CardScreen.EditMax`). `DeckOffer` adds
+  Purification while any chaos card is held (taking it from the deck clears chaos and the deck pick goes on).
+  Chaos reveal: `Tuning.ChaosRevealTime` 4.5 s (was 2.5), the cards stay up 4 s (`CardScreen.ChaosRevealHold`;
+  Double Card keeps `RevealHold` 2 s). Tests `GiantNetsNotOfferedPastTheCap`, `ChooseDeckOffersPurificationWithChaosInPlay`.
+- 0.2.4 (Claude, 2 Dec 2026): **A Shockwave that moves the puck counts as its owner's shot (protocol 133).**
+  `Simulation.BlastFrom`, the puck shove with `_blastFrom` set (Shockwave only; goal blasts have none): `PassFrom`,
+  `PuckTeam`, `ShotSpeed`, the team touch and `Touch1/Touch2` go to the owner, so a wave into the net is their goal
+  (with an assist as for a shot) and a wave a teammate picks up is a pass (Team Play's speed-up / refreshes). A puck
+  knocked off a carrier by the wave counts too. Tests `AShockwaveIntoTheNetIsYourGoal`,
+  `AShockwaveToATeammateIsATeamPlayPass` (helper `ShockThePuck`).
 - 0.2.3 (Claude, 2 Dec 2026): **Double Agent: teammates see the true colours and name; smaller puck glow (no protocol
   change).** `GameRunner.SeesThroughDisguise` (was `SeesOwnName`): a PC shows an agent's own colours and name when
   someone on the agent's team plays there (the agent or a teammate) and nobody there plays for the other team (a
@@ -640,7 +652,7 @@ so whoever works next knows what changed.
   on the way down. No rules change.
 - unreleased (Claude, 27 Nov 2026): **chaos cards fly in from the corner, protocol 95.** Chaos cards are never in a
   normal draw any more (`CardLibrary.DrawOffer` skips them, so hands, New Hand, Choose's deck and Double Card never
-  give one). Instead one pick in `Tuning.ChaosOdds` (6) rolls (`CardLibrary.ChaosRoll`, `s.NextRandom()`, only if
+  give one). Instead `Tuning.ChaosPerMille` (225) picks in 1000 roll (`CardLibrary.ChaosRoll`, `s.NextRandom()`, only if
   chaos cards exist) and adds one at the END of the offer (a shared hand's for the whole team); picking works as for
   any card. New Hand keeps it. `CardScreen.Deal`: a chaos card last in an offer isn't in the row / fan; it flies in
   from off the top-right corner after the hand (`CardView.Corner`, smaller: `CornerSize` 0.68), playing
@@ -649,7 +661,7 @@ so whoever works next knows what changed.
   `Sfx.ChaosA` glitch zap, `B` corrupted chime, `C` whoosh + stinger, `D` error bleeps; Settings > Sound >
   "Chaos card" (`Settings.ChaosSound`, default A, plays as you pick). Test
   `ChaosCardsComeOnTopOfAHandAboutOneTimeInSix`; `NewHandRerollsOncePerPick` and `TheTeamThatConcededPicksACard` use
-  `ChaosOdds = 0` (they're about the plain hand). Screenshot scene `chaos` deals three and Giant Nets. 299 tests.
+  `ChaosPerMille = 0` (they're about the plain hand). Screenshot scene `chaos` deals three and Giant Nets. 299 tests.
 - unreleased (Claude, 27 Nov 2026): **a card the mouse leaves goes back to its own size.** Every card screen (pick,
   team vote, free play's editor, the card list): when the mouse has moved and is no longer over the card it raised,
   that card drops back (`CardScreen.MouseOver` / `MouseLeft`, `_mouseOff` for this screen only), but stays the one

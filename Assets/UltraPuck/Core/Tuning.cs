@@ -320,8 +320,8 @@ namespace UltraPuck.Core
         public Fix PickTime = Fix.FromInt(30);
         /// <summary>Bots look over their cards this long before taking one (their highlight moves along them), so people can see what they took.</summary>
         public Fix BotPickDelay = Fix.Ratio(9, 5);
-        /// <summary>One card pick in this many also offers a chaos card, flying in from a corner (0 = never).</summary>
-        public int ChaosOdds = 6;
+        /// <summary>How many card picks in 1000 also offer a chaos card, flying in from a corner (0 = never, 1000 = every pick). 225: 35% more often than the old 1 in 6.</summary>
+        public int ChaosPerMille = 225;
         /// <summary>Multiple chaos cards: different kinds of chaos card can be in play at once. Off: once one kind is in play, no other kind is offered.</summary>
         public bool MultiChaos;
         /// <summary>Wavedash for everyone: every player has the Wavedash card's effect all match, and the card is never offered.</summary>
@@ -347,7 +347,7 @@ namespace UltraPuck.Core
         /// <summary>After a pick where someone took Double Card: this much longer, so everyone sees the two cards it gave.</summary>
         public Fix GiftRevealTime = Fix.Ratio(5, 2);
         /// <summary>How much longer the countdown waits while the chaos cards just picked are shown to everyone.</summary>
-        public Fix ChaosRevealTime = Fix.Ratio(5, 2);
+        public Fix ChaosRevealTime = Fix.Ratio(9, 2);
         public Fix CelebrateTime = Fix.FromInt(2);
         /// <summary>A timed match: seconds on the clock (0 = play to <see cref="GoalsToWin"/> instead). Level at the end: next goal wins.</summary>
         public Fix TimeLimit = Fix.Zero;

@@ -62,6 +62,8 @@ namespace UltraPuck.Core
         public int Odds = 100;
         /// <summary>Most copies one player can hold (0 = no limit).</summary>
         public int MaxPerPlayer;
+        /// <summary>Free play's card editor: at most this many (0: <see cref="MaxPerPlayer"/>). "freeMax": 2 on Giant Nets (3x wide nets alone).</summary>
+        public int FreeMax;
         /// <summary>Most players on one team who may hold it (0 = no limit): "maxTeam".</summary>
         public int MaxPerTeam;
         /// <summary>Only offered once someone on your team has this card (an id), e.g. a card that builds on another.</summary>
@@ -125,6 +127,7 @@ namespace UltraPuck.Core
                     Art = Json.Str(Json.Get(o, "art"), null),
                     Color = Json.Str(Json.Get(o, "color"), null),
                     MaxPerPlayer = Json.Get(o, "max") != null ? Json.Int(Json.Get(o, "max"), what + ".max") : 0,
+                    FreeMax = Json.Get(o, "freeMax") != null ? Json.Int(Json.Get(o, "freeMax"), what + ".freeMax") : 0,
                     Requires = Json.Str(Json.Get(o, "requires"), null),
                     MinTeam = Json.Get(o, "minTeam") != null ? Json.Int(Json.Get(o, "minTeam"), what + ".minTeam") : 0,
                     MaxPerTeam = Json.Get(o, "maxTeam") != null ? Json.Int(Json.Get(o, "maxTeam"), what + ".maxTeam") : 0,
@@ -364,6 +367,15 @@ namespace UltraPuck.Core
             var not = new List<int>(CardGivers());
             if (off != null) not.AddRange(off);
             var deck = DrawOffer(s, i, Cards.Count, not.ToArray());
+            // Purification can be chosen too, once there's chaos in play to clear (as in ChaosRoll)
+            var chaosHeld = false;
+            foreach (var q in s.Players) foreach (var c in q.Cards) chaosHeld |= IsChaosIndex(c);
+            if (chaosHeld)
+            {
+                var list = new List<int>(deck);
+                for (var c = 0; c < Cards.Count; c++) if (IsPurify(c) && !not.Contains(c) && !list.Contains(c)) list.Add(c);
+                deck = list.ToArray();
+            }
             // A to Z by name (ordinal on upper case, the same on every PC whatever its language; then by id)
             Array.Sort(deck, (a, b) =>
             {
@@ -377,18 +389,18 @@ namespace UltraPuck.Core
         public bool IsChaosIndex(int index) { return index >= 0 && index < Cards.Count && Cards[index].Chaos; }
 
         /// <summary>
-        /// A chaos card for player <paramref name="i"/> one time in <paramref name="odds"/> (one they may have, not in
+        /// A chaos card for player <paramref name="i"/> <paramref name="perMille"/> times in 1000 (one they may have, not in
         /// <paramref name="off"/>), else -1. It's offered on top of their hand: it flies in from a corner of the card screen.
         /// One somebody in the match holds comes again only if it stacks (<see cref="CardDef.Stacks"/>); without
         /// <paramref name="multi"/> (Tuning.MultiChaos), once a chaos card is in play no other kind is offered.
         /// Rolls only if there are chaos cards at all, so a library without them draws exactly as before.
         /// </summary>
-        public int ChaosRoll(GameState s, int i, int odds, int[] off = null, bool multi = false)
+        public int ChaosRoll(GameState s, int i, int perMille, int[] off = null, bool multi = false)
         {
             var any = false;
             foreach (var c in Cards) any |= c.Chaos;
-            if (!any || odds <= 0) return -1;
-            if (s.NextRandom() % (uint)odds != 0) return -1;
+            if (!any || perMille <= 0) return -1;
+            if (s.NextRandom() % 1000u >= (uint)perMille) return -1;
             // a chaos card changes the arena for everyone: once anyone in the match has it, it's never offered again,
             // unless its effect adds up (Stacks); and with one kind in play, no other kind (unless the match allows several)
             var not = new List<int>();
@@ -397,6 +409,9 @@ namespace UltraPuck.Core
             foreach (var q in s.Players)
                 foreach (var c in q.Cards) if (IsChaosIndex(c) && !held.Contains(c)) held.Add(c);
             foreach (var c in held) if (!Cards[c].Stacks && !not.Contains(c)) not.Add(c);
+            // Giant Nets stacks only so far (Simulation.MaxWide): once the match has that many, more would do nothing
+            if (Simulation.WideCopies(s) >= Simulation.MaxWide)
+                for (var c = 0; c < Cards.Count; c++) if (HasStat(c, "WideNets") && !not.Contains(c)) not.Add(c);
             if (!multi && held.Count > 0)
                 for (var c = 0; c < Cards.Count; c++) if (Cards[c].Chaos && !held.Contains(c) && !not.Contains(c) && !IsPurify(c)) not.Add(c);
             // Purification only once there's chaos to clear

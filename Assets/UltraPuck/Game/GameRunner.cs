@@ -1025,7 +1025,7 @@ namespace UltraPuck.Game
                 _mainMenu.Show(MainMenu.Page.None);
                 StartMatch(true);
                 _sim.T.CardsOffered = 3;
-                _sim.T.ChaosOdds = 0;
+                _sim.T.ChaosPerMille = 0;
                 yield return new WaitForSecondsRealtime(0.8f);
                 _sim.StartPicking(_state, new[] { 0, 1 });
                 if (choose != null)
@@ -1049,7 +1049,7 @@ namespace UltraPuck.Game
                 _mainMenu.Show(MainMenu.Page.None);
                 StartMatch(true);
                 _sim.T.CardsOffered = 3;
-                _sim.T.ChaosOdds = 0;
+                _sim.T.ChaosPerMille = 0;
                 yield return new WaitForSecondsRealtime(0.8f);
                 _sim.StartPicking(_state, new[] { 0, 1 });
                 if (dbl2 != null)
@@ -1095,7 +1095,7 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(3f);
                 if (dbl != null)
                 {
-                    _sim.T.ChaosOdds = 0; // (three cards, no chaos card on top)
+                    _sim.T.ChaosPerMille = 0; // (three cards, no chaos card on top)
                     _sim.StartPicking(_state, new[] { 0 });
                     var offer = new List<int>(_state.Players[0].Offer);
                     if (!offer.Contains(dbl.Index)) offer[Mathf.Min(1, offer.Count - 1)] = dbl.Index; // in the middle, where the focus starts
@@ -1317,7 +1317,7 @@ namespace UltraPuck.Game
                 _mainMenu.Show(MainMenu.Page.None);
                 StartMatch(true);
                 _sim.T.CardsOffered = 3;
-                _sim.T.ChaosOdds = 0;
+                _sim.T.ChaosPerMille = 0;
                 yield return new WaitForSecondsRealtime(0.8f);
                 // (free play carries straight on after a pick: as in a match here, so the countdown comes after it)
                 _sim.T.FreePlay = false;

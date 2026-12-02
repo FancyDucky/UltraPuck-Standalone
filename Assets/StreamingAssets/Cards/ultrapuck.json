@@ -434,6 +434,7 @@
       "pureBlack": true,
       "glare": false,
       "max": 1,
+      "freeMax": 2,
       "color": "#FFFFFF",
       "flavor": "This should make things interesting.",
       "face": [

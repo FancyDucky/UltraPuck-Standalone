@@ -893,7 +893,7 @@ namespace UltraPuck.Tests
         [Test]
         public void AChaosCardIsFreeAndThePickGoesOn()
         {
-            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, ChaosOdds = 0 }, _lib);
+            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, ChaosPerMille = 0 }, _lib);
             var s = sim.NewGame(new[] { 0, 1 }, 2u);
             sim.StartPicking(s, new[] { 0 });
             var p = s.Players[0];
@@ -1101,11 +1101,11 @@ namespace UltraPuck.Tests
             Assert.IsTrue(purify.Chaos);
             // never offered with no chaos in play
             var s = Game(0, 1);
-            for (var k = 0; k < 60; k++) Assert.AreNotEqual(purify.Index, _lib.ChaosRoll(s, 0, 1, null, true), "no chaos to clear");
+            for (var k = 0; k < 60; k++) Assert.AreNotEqual(purify.Index, _lib.ChaosRoll(s, 0, 1000, null, true), "no chaos to clear");
             // a chaos card in play: it can come up
             Give(s, 1, "ultrapuck.smash");
             var seen = false;
-            for (var k = 0; k < 200 && !seen; k++) seen = _lib.ChaosRoll(s, 0, 1, null, true) == purify.Index;
+            for (var k = 0; k < 200 && !seen; k++) seen = _lib.ChaosRoll(s, 0, 1000, null, true) == purify.Index;
             Assert.IsTrue(seen, "offered once there's chaos");
             // taking it
             s.Players[1].Damage = Fix.FromInt(80);
@@ -1139,7 +1139,7 @@ namespace UltraPuck.Tests
             var big = MapDef.FromJson(File.ReadAllText(Path.Combine(maps, "big-rink.json")));
             var own = Rink();
             // no other rink: never offered
-            var lone = new Simulation(own, new Tuning { ChaosOdds = 1 }, _lib) { MapPool = new[] { own } };
+            var lone = new Simulation(own, new Tuning { ChaosPerMille = 1000 }, _lib) { MapPool = new[] { own } };
             for (var k = 0; k < 40; k++)
             {
                 var g = lone.NewGame(new[] { 0, 1 }, (uint)(k * 7919 + 1));
@@ -2512,6 +2512,64 @@ namespace UltraPuck.Tests
             Assert.AreEqual(Fix.Zero, s.Players[2].FastTime, "not the other team");
             for (var t = 0; t < 120 * 3 + 2; t++) _sim.Step(s, new PlayerInput[3]);
             Assert.AreEqual(Fix.Zero, s.Players[1].FastTime, "worn off");
+        }
+
+        /// <summary>
+        /// Hold Shockwave for <paramref name="ticks"/> with the loose puck 1 unit away, facing away from it (no pick-up),
+        /// then let go: the wave sends it off.
+        /// </summary>
+        private void ShockThePuck(GameState s, int me, FixVec2 puckDir, int ticks)
+        {
+            var p = s.Players[me];
+            s.Carrier = -1; s.PassFrom = -1; s.PuckVel = FixVec2.Zero;
+            s.PuckPos = p.Pos + puckDir;
+            p.Facing = -puckDir.Normalized;
+            var inputs = new PlayerInput[s.Players.Length];
+            inputs[me] = Press(PlayerInput.Utility);
+            for (var t = 0; t < ticks; t++) { p.NoPickup = Fix.One; s.PuckPos = p.Pos + puckDir; s.PuckVel = FixVec2.Zero; _sim.Step(s, inputs); }
+            p.NoPickup = Fix.One;
+            _sim.Step(s, new PlayerInput[s.Players.Length]); // let go
+            Assert.AreEqual(1, p.Shocks, "the shockwave went off");
+            Assert.Greater(s.PuckVel.Length.ToDouble(), 1.0, "it sent the puck off");
+            Assert.AreEqual(me, s.PassFrom, "the puck counts as their shot");
+        }
+
+        /// <summary>Shockwaving the puck into the net is your goal, as if you shot it.</summary>
+        [Test]
+        public void AShockwaveIntoTheNetIsYourGoal()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.shockwave");
+            Play(s);
+            var g = _sim.Map.Goals.Find(x => x.Team == 1);
+            var mid = new FixVec2((g.Min.X + g.Max.X) * Fix.Half, (g.Min.Y + g.Max.Y) * Fix.Half);
+            var toward = mid.X < Fix.Zero ? -Fix.One : Fix.One;
+            s.Players[1].Pos = At(0, 7);
+            s.Players[0].Pos = new FixVec2(mid.X - toward * Fix.FromInt(4), mid.Y);
+            s.TeamTouch0 = -1; s.TeamTouch1 = -1; s.Touch1 = -1; s.Touch2 = -1;
+            ShockThePuck(s, 0, new FixVec2(toward, Fix.Zero), 90);
+            for (var t = 0; t < 240 && s.Phase == Phase.Play; t++) { s.Players[0].NoPickup = Fix.One; _sim.Step(s, new PlayerInput[2]); }
+            Assert.AreEqual(Phase.Scored, s.Phase, "it went in");
+            Assert.AreEqual(1, s.Score[0], "red's goal");
+            Assert.AreEqual(0, s.LastGoalBy, "credited to whoever sent the shockwave");
+            Assert.AreEqual(1, s.Players[0].Goals);
+        }
+
+        /// <summary>Shockwaving the puck to a teammate is a pass: Team Play speeds you both up.</summary>
+        [Test]
+        public void AShockwaveToATeammateIsATeamPlayPass()
+        {
+            var s = Game(0, 0, 1);
+            Give(s, 0, "ultrapuck.teamplay", "ultrapuck.shockwave");
+            Play(s);
+            s.Players[0].Pos = At(-6, -5);
+            s.Players[1].Pos = At(-2, -5); s.Players[1].Facing = new FixVec2(-Fix.One, Fix.Zero);
+            s.Players[2].Pos = At(10, 8);
+            ShockThePuck(s, 0, FixVec2.Right, 90);
+            for (var t = 0; t < 240 && s.Carrier != 1; t++) { s.Players[0].NoPickup = Fix.One; _sim.Step(s, new PlayerInput[3]); }
+            Assert.AreEqual(1, s.Carrier, "the teammate took it");
+            Assert.AreEqual(0.5, s.Players[0].Fast.ToDouble(), 1e-3, "a pass: the sender is 50% faster");
+            Assert.AreEqual(0.5, s.Players[1].Fast.ToDouble(), 1e-3, "and the teammate");
         }
 
         /// <summary>Team Play stacks: a pass between two holders makes both of them 100% faster for 3 s.</summary>
@@ -3948,7 +4006,7 @@ namespace UltraPuck.Tests
         [Test]
         public void NewHandRerollsOncePerPick()
         {
-            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, ChaosOdds = 0 }, _lib); // (the plain hand: no chaos card on top)
+            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, ChaosPerMille = 0 }, _lib); // (the plain hand: no chaos card on top)
             var s = sim.NewGame(new[] { 0, 1 }, 9u);
             sim.StartPicking(s, new[] { 0 });
             var before = (int[])s.Players[0].Offer.Clone();
@@ -4142,13 +4200,40 @@ namespace UltraPuck.Tests
                     var s = Game(0, 1);
                     Give(s, 1, held.Id);
                     var seen = new System.Collections.Generic.HashSet<int>();
-                    for (var k = 0; k < 300; k++) { var c = _lib.ChaosRoll(s, 0, 1, null, multi); if (c >= 0) seen.Add(c); }
+                    for (var k = 0; k < 300; k++) { var c = _lib.ChaosRoll(s, 0, 1000, null, multi); if (c >= 0) seen.Add(c); }
                     Assert.AreEqual(held.Stacks, seen.Contains(held.Index), held.Name + ": offered again only if it stacks (multi " + multi + ")");
                     var others = 0;
                     foreach (var c in seen) if (c != held.Index && !_lib.IsPurify(c)) others++; // (Purification: always, to clear them)
                     if (multi) Assert.Greater(others, 0, held.Name + " held: other kinds still come with Multiple chaos cards");
                     else Assert.AreEqual(0, others, held.Name + " held: no other kind without Multiple chaos cards");
                 }
+        }
+
+        /// <summary>Giant Nets stops being offered once the match holds as many as make a difference (Simulation.MaxWide).</summary>
+        [Test]
+        public void GiantNetsNotOfferedPastTheCap()
+        {
+            var nets = _lib.ById("ultrapuck.widenets");
+            Assert.AreEqual(2, nets.FreeMax, "free play's editor allows two");
+            var s = Game(0, 1, 0);
+            Give(s, 1, nets.Id);
+            var seen = false;
+            for (var k = 0; k < 300 && !seen; k++) seen = _lib.ChaosRoll(s, 0, 1000, null, true) == nets.Index;
+            Assert.IsTrue(seen, "one held: it still stacks");
+            Give(s, 2, nets.Id);
+            Assert.AreEqual(Simulation.MaxWide, Simulation.WideCopies(s));
+            for (var k = 0; k < 300; k++) Assert.AreNotEqual(nets.Index, _lib.ChaosRoll(s, 0, 1000, null, true), "two held: a third would do nothing");
+        }
+
+        /// <summary>Choose's deck has Purification in it once there's chaos in play (and not before).</summary>
+        [Test]
+        public void ChooseDeckOffersPurificationWithChaosInPlay()
+        {
+            var purify = _lib.ById("ultrapuck.purification");
+            var s = Game(0, 1);
+            Assert.AreEqual(-1, System.Array.IndexOf(_lib.DeckOffer(s, 0, null), purify.Index), "no chaos: not in the deck");
+            Give(s, 1, "ultrapuck.smash");
+            Assert.GreaterOrEqual(System.Array.IndexOf(_lib.DeckOffer(s, 0, null), purify.Index), 0, "chaos in play: in the deck");
         }
 
         [Test]
@@ -4436,7 +4521,7 @@ namespace UltraPuck.Tests
         }
 
         [Test]
-        public void ChaosCardsComeOnTopOfAHandAboutOneTimeInSix()
+        public void ChaosCardsComeOnTopOfAHandAbout225TimesIn1000()
         {
             var chaosOffers = 0;
             const int picks = 600;
@@ -4453,13 +4538,13 @@ namespace UltraPuck.Tests
                     Assert.AreEqual(_sim.T.CardsOffered + 1, offer.Length, "on top of a full hand");
                 }
             }
-            Assert.That(chaosOffers, Is.InRange(picks / 6 - 40, picks / 6 + 40), "about one pick in six");
+            Assert.That(chaosOffers, Is.InRange(picks * 225 / 1000 - 40, picks * 225 / 1000 + 40), "about 225 picks in 1000");
             // one copy a match (a chaos card that doesn't stack): once anyone holds it, nobody is offered it again
             // (with several kinds allowed, another one instead)
             var held = new System.Collections.Generic.List<int> { _lib.ById("ultrapuck.doubledip").Index };
             foreach (var c in _lib.Cards) if (c.Chaos && !held.Contains(c.Index)) held.Add(c.Index);
             Assert.Greater(held.Count, 1, "needs two chaos cards");
-            var always = new Simulation(_sim.Map, new Tuning { ChaosOdds = 1, MultiChaos = true }, _lib);
+            var always = new Simulation(_sim.Map, new Tuning { ChaosPerMille = 1000, MultiChaos = true }, _lib);
             for (var k = 0; k < 60; k++)
             {
                 var s = always.NewGame(new[] { 0, 1 }, (uint)(k + 1));
@@ -4475,7 +4560,7 @@ namespace UltraPuck.Tests
                 foreach (var c in s.Players[0].Offer) Assert.IsFalse(_lib.IsChaosIndex(c) && !_lib.Cards[c].Stacks, "every chaos card is taken: only ones that stack offered");
             }
             // switched off: never
-            var never = new Simulation(_sim.Map, new Tuning { ChaosOdds = 0 }, _lib);
+            var never = new Simulation(_sim.Map, new Tuning { ChaosPerMille = 0 }, _lib);
             for (var k = 0; k < 60; k++)
             {
                 var s = never.NewGame(new[] { 0, 1 }, (uint)(k + 1));

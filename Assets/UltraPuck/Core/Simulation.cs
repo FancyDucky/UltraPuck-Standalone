@@ -271,7 +271,7 @@ namespace UltraPuck.Core
                             if ((T.TeamVote && Cards.IsPurify(c.Index)) || (noRinks && Cards.IsNewMap(c.Index))) list.Add(c.Index);
                         chaosOff = list.ToArray();
                     }
-                    var chaos = Cards.ChaosRoll(s, i, T.ChaosOdds, chaosOff, T.MultiChaos);
+                    var chaos = Cards.ChaosRoll(s, i, T.ChaosPerMille, chaosOff, T.MultiChaos);
                     if (chaos >= 0)
                     {
                         var with = new int[p.Offer.Length + 1];
@@ -3178,6 +3178,17 @@ namespace UltraPuck.Core
                     }
                     var falloff = Fix.One - Fix.Half * Fix.Clamp01(dist / radius);
                     s.PuckVel += n * (push * falloff);
+                    // a Shockwave that moves the puck counts as its owner's shot: their goal if it goes in, a pass
+                    // (Team Play) if a teammate takes it next, and a touch for assists
+                    if (_blastFrom >= 0 && _blastFrom < s.Players.Length)
+                    {
+                        var o = _blastFrom;
+                        s.PassFrom = o;
+                        s.PuckTeam = s.Players[o].Team;
+                        s.ShotSpeed = s.PuckVel.Length;
+                        Touched(s, o);
+                        if (s.Touch1 != o) { s.Touch2 = s.Touch1; s.Touch1 = o; }
+                    }
                 }
             }
             if (!shoveRocks) return;
