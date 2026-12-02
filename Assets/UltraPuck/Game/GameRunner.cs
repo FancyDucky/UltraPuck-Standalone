@@ -1978,6 +1978,13 @@ namespace UltraPuck.Game
                 _sim.FaceOff(_state);
                 yield return new WaitForSecondsRealtime(1f);
                 yield return Shot("agent-own-colour");
+                // a bot teammate as the agent: Ava (on his team) sees him in red too
+                _state.Players[0].Cards = new int[0];
+                _state.Players[1].Cards = new[] { _sim.Cards.ById("ultrapuck.doubleagent").Index };
+                _sim.Cards.Recompute(_state);
+                _sim.FaceOff(_state);
+                yield return new WaitForSecondsRealtime(1f);
+                yield return Shot("agent-mate-colour");
                 _shotNoInput = false;
                 _shotWholeRink = false;
                 GoMainMenu();
@@ -4673,14 +4680,21 @@ namespace UltraPuck.Game
         }
 
         /// <summary>
-        /// Double Agent: player <paramref name="i"/> is a person playing on this PC and nobody here plays for the other
-        /// team, so their borrowed name isn't needed on this screen.
+        /// Double Agent: this PC sees player <paramref name="i"/>'s true colours and name: someone on their team plays
+        /// here (themselves or a teammate) and nobody here plays for the other team (who must still be fooled).
         /// </summary>
-        private bool SeesOwnName(GameState b, int i)
+        private bool SeesThroughDisguise(GameState b, int i)
         {
-            if (!IsLocalPerson(i)) return false;
-            for (var j = 0; j < b.Players.Length; j++) if (b.Players[j].Team != b.Players[i].Team && IsLocalPerson(j)) return false;
-            return true;
+            if (i < 0 || i >= b.Players.Length) return false;
+            var team = b.Players[i].Team;
+            var mate = false;
+            for (var j = 0; j < b.Players.Length; j++)
+            {
+                if (!IsLocalPerson(j)) continue;
+                if (b.Players[j].Team != team) return false;
+                mate = true;
+            }
+            return mate;
         }
 
         /// <summary>Match player <paramref name="i"/> is a person playing on this PC (not a bot, not someone online).</summary>
@@ -5161,8 +5175,8 @@ namespace UltraPuck.Game
                 _players[i].Paint(Cosmetics.Body(colours, pb.Team), Cosmetics.Accent(colours));
                 // online lag: dimmed with a black line through them while their controls aren't arriving (eased in and out)
                 _players[i].Lag = Mathf.MoveTowards(_players[i].Lag, pb.Lagging ? 1f : 0f, Clock.Dt * 6f);
-                // a Double Agent keeps their own colours on their own screen (unless someone on the other team shares it)
-                _players[i].Disguise(SeesOwnName(b, i) ? 1f : DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
+                // a Double Agent keeps their own colours for their own team (unless someone on the other team shares the screen)
+                _players[i].Disguise(SeesThroughDisguise(b, i) ? 1f : DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
                 _players[i].Glow(Settings.PlayerGlow && IsLocalPerson(i));
                 // RAGE: the meter, for the person holding the card only
                 if (pb.Stats.Rage > 0 && IsLocalPerson(i))
@@ -5195,7 +5209,7 @@ namespace UltraPuck.Game
                     // Double Agent: under a borrowed name from the other team until the colour has shifted back
                     // (but not to themselves: a person playing here sees their own name, unless someone on the other
                     // team is at this PC too and would see it)
-                    var named = pb.Disguised && pb.DisguiseAs >= 0 && pb.DisguiseAs < b.Players.Length && !SeesOwnName(b, i) ? pb.DisguiseAs : i;
+                    var named = pb.Disguised && pb.DisguiseAs >= 0 && pb.DisguiseAs < b.Players.Length && !SeesThroughDisguise(b, i) ? pb.DisguiseAs : i;
                     _hud.Tags.Add(new Hud.Tag { World = new Vector3(pos.x, pos.y + radius + 0.62f, 0f), Name = NameOf(named), Team = pb.Team, Owner = i, Mine = IsLocalPerson(i) });
                     _hud.Under.Add(new Vector4(pos.x, pos.y, radius, i));
                 }

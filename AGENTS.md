@@ -89,6 +89,11 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.3 (Claude, 2 Dec 2026): **Double Agent: teammates see the true colours and name; smaller puck glow (no protocol
+  change).** `GameRunner.SeesThroughDisguise` (was `SeesOwnName`): a PC shows an agent's own colours and name when
+  someone on the agent's team plays there (the agent or a teammate) and nobody there plays for the other team (a
+  shared screen with an opponent keeps the disguise; a PC with nobody playing too). Puck glow 35% smaller
+  (`PuckView.PuckHaloSize` 4 -> 2.6). Screenshot `agent-mate-colour` (a bot teammate as the agent).
 - 0.2.2 (Claude, 1 Dec 2026): **Card "Press ... to use." pictures for any key (no protocol change).** 0.2.1's "+1" on
   the Controls tab is taken out again (the owner's call): both bindings show as pictures with "or", as before. The bug
   that was meant: a utility bound on mouse / keyboard to a key with no picture (a mouse button, F-keys, the number row,

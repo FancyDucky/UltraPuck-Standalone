@@ -1311,7 +1311,7 @@ namespace UltraPuck.Game
         private readonly GameObject[] _solid = new GameObject[3];
         private readonly GameObject _halo;
         /// <summary>Puck glow (Settings): how big round the puck, and its colour in the middle.</summary>
-        public const float PuckHaloSize = 4f;
+        public const float PuckHaloSize = 2.6f; // (was 4: 35% smaller)
         public static readonly Color PuckHaloColour = new Color(1f, 0.97f, 0.75f, 0.7f);
         private Color _fill = Palette.Puck, _edge = Palette.PuckEdge;
 
