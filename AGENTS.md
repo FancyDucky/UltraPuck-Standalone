@@ -89,6 +89,11 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.5 (Claude, 2 Dec 2026): **Graphics switches Head marker, Coloured name tag, Puck ping (all off by default; no protocol change).**
+  `Settings.HeadMarker` / `ColouredNameTag` / `PuckPing` (`ShotMarkers` turns all three on for the "markers" screenshot
+  scene). `Hud.NameTags` draws them for `Tag.Mine` players (`TagBehind`, `HeadMarker`: a `Ui.Arrow` turned down with a
+  matrix about its tip, not `RotateAroundPivot`, which misses under the UI scale); both show even with Name tags off.
+  `PuckView.Ping`: a unit ring scaled out every 1.4 s (main puck only, not More Pucks extras). Glows left as they were.
 - 0.2.4 (Claude, 2 Dec 2026): **Giant Nets cap, Purification in Choose's deck, longer chaos reveal (protocol 134).**
   `CardLibrary.ChaosRoll` leaves Giant Nets out once `Simulation.WideCopies` reaches `MaxWide` (2: 3x wide). New card
   key `"freeMax"` (`CardDef.FreeMax`, free play's editor limit; Giant Nets 2, `CardScreen.EditMax`). `DeckOffer` adds

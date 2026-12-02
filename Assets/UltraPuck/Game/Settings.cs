@@ -81,6 +81,30 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("player_glow", value ? 1 : 0); }
         }
 
+        /// <summary>Screenshots ("markers" scene): head marker, coloured name tag and puck ping shown without touching the saved settings.</summary>
+        internal static bool ShotMarkers;
+
+        /// <summary>A small bobbing arrow over your own player (everyone playing on this PC). Off by default.</summary>
+        public static bool HeadMarker
+        {
+            get { return ShotMarkers || PlayerPrefs.GetInt("head_marker", 0) != 0; }
+            set { PlayerPrefs.SetInt("head_marker", value ? 1 : 0); }
+        }
+
+        /// <summary>Your own name tag on a tag in your team's colour. Off by default.</summary>
+        public static bool ColouredNameTag
+        {
+            get { return ShotMarkers || PlayerPrefs.GetInt("coloured_name_tag", 0) != 0; }
+            set { PlayerPrefs.SetInt("coloured_name_tag", value ? 1 : 0); }
+        }
+
+        /// <summary>A ring that spreads out from the puck every so often. Off by default.</summary>
+        public static bool PuckPing
+        {
+            get { return ShotMarkers || PlayerPrefs.GetInt("puck_ping", 0) != 0; }
+            set { PlayerPrefs.SetInt("puck_ping", value ? 1 : 0); }
+        }
+
         /// <summary>Holo, foil and glare on cards (off: plain printed cards).</summary>
         /// <summary>Online: see (and download) the host's custom arena. On by default.</summary>
         public static bool OtherArenas

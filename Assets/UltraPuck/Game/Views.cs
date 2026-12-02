@@ -1301,6 +1301,10 @@ namespace UltraPuck.Game
             // Settings > Graphics > Puck glow: a big bright glow on the ice under the puck
             _halo = Draw.Make("Halo", Root.transform, Draw.SoftDisc(radius * PuckHaloSize, PuckHaloColour, Palette.Clear(PuckHaloColour)), 5).gameObject;
             _halo.SetActive(false);
+            // Settings > Graphics > Puck ping: a ring that spreads out from the puck now and then (a unit ring, scaled)
+            _pingMesh = Draw.Ring(0.86f, 1f, 1f, Color.clear);
+            _ping = Draw.Make("Ping", Root.transform, _pingMesh, 30).gameObject;
+            _ping.SetActive(false);
             _solid[1] = Draw.Make("Edge", Root.transform, Draw.Disc(radius, Palette.PuckEdge), 32).gameObject;
             _solid[2] = Draw.Make("Fill", Root.transform, Draw.Disc(radius * 0.68f, Palette.Puck), 33).gameObject;
             // Invisible Shot: just an outline (for the shooter's team)
@@ -1310,6 +1314,10 @@ namespace UltraPuck.Game
 
         private readonly GameObject[] _solid = new GameObject[3];
         private readonly GameObject _halo;
+        private readonly GameObject _ping;
+        private readonly Mesh _pingMesh;
+        private float _pingT;
+        private const float PingEvery = 1.4f, PingLife = 0.9f;
         /// <summary>Puck glow (Settings): how big round the puck, and its colour in the middle.</summary>
         public const float PuckHaloSize = 2.6f; // (was 4: 35% smaller)
         public static readonly Color PuckHaloColour = new Color(1f, 0.97f, 0.75f, 0.7f);
@@ -1336,6 +1344,21 @@ namespace UltraPuck.Game
             foreach (var g in _solid) g.SetActive(mode == 0);
             _ghost.SetActive(mode == 1);
             if (mode != 0) { foreach (var t in _trail) t.gameObject.SetActive(false); _historyCount = 0; }
+        }
+
+        /// <summary>Puck ping: every <see cref="PingEvery"/> s a ring grows out from the puck and fades, in a light team tint.</summary>
+        private void Ping(bool on)
+        {
+            if (!on) { if (_ping.activeSelf) _ping.SetActive(false); _pingT = 0f; return; }
+            _pingT = (_pingT + Time.deltaTime) % PingEvery;
+            var u = _pingT / PingLife;
+            var show = u < 1f;
+            if (_ping.activeSelf != show) _ping.SetActive(show);
+            if (!show) return;
+            _ping.transform.localScale = Vector3.one * (_r * (1.1f + 2.6f * Ui.EaseOut(u)));
+            var c = Color.Lerp(Color.white, _colour, 0.5f);
+            c.a = 0.85f * (1f - u);
+            Draw.Recolor(_pingMesh, c);
         }
 
         /// <summary>The glow and trail colour: the team's light tint, or white for nobody (-1).</summary>
@@ -1370,6 +1393,7 @@ namespace UltraPuck.Game
             Tint(team);
             var halo = Settings.PuckGlow && _ghostMode == 0;
             if (_halo.activeSelf != halo) _halo.SetActive(halo);
+            Ping(Settings.PuckPing && _ghostMode == 0);
             // a jump (face-off) starts the trail again instead of drawing a streak across the rink
             if (_historyCount > 0 && (pos - _history[0]).sqrMagnitude > 4f) _historyCount = 0;
             Root.transform.localPosition = new Vector3(pos.x, pos.y, 0f);

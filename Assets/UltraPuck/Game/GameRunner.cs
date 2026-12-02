@@ -2021,6 +2021,34 @@ namespace UltraPuck.Game
                 GoMainMenu();
             }
 
+            if (want("markers"))
+            {
+                // Settings > Graphics > Head marker, Coloured name tag and Puck ping (shown for the pictures only, nothing saved)
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Colour = 0, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                Settings.ShotMarkers = true;
+                StartMatch(false);
+                yield return null;
+                _shotNoInput = true;
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return Shot("markers-countdown");
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(1.5f);
+                yield return Shot("markers-play-1");
+                yield return new WaitForSecondsRealtime(0.25f);
+                yield return Shot("markers-play-2");
+                yield return new WaitForSecondsRealtime(0.25f);
+                yield return Shot("markers-play-3");
+                Settings.ShotMarkers = false;
+                _shotNoInput = false;
+                GoMainMenu();
+            }
+
             if (want("clip"))
             {
                 // carried puck pulled into the player against the boards (drawn on top of the body)

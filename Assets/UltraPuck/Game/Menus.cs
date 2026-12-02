@@ -328,6 +328,9 @@ namespace UltraPuck.Game
                     _rows.Add(Switch("Puck trail", () => Settings.PuckTrail, v => Settings.PuckTrail = v));
                     _rows.Add(Switch("Puck glow", () => Settings.PuckGlow, v => Settings.PuckGlow = v, "A bright glow round the puck, so it's easier to see."));
                     _rows.Add(Switch("Player glow", () => Settings.PlayerGlow, v => Settings.PlayerGlow = v, "A glow round your own player, so you're easier to find."));
+                    _rows.Add(Switch("Head marker", () => Settings.HeadMarker, v => Settings.HeadMarker = v, "A small arrow over your own player, so you're easier to find."));
+                    _rows.Add(Switch("Coloured name tag", () => Settings.ColouredNameTag, v => Settings.ColouredNameTag = v, "Your own name on a tag in your team's colour."));
+                    _rows.Add(Switch("Puck ping", () => Settings.PuckPing, v => Settings.PuckPing = v, "A ring spreads out from the puck now and then, so it's easier to see."));
                     _rows.Add(Switch("Card effects", () => Settings.CardEffects, v => Settings.CardEffects = v, "Holo, foil and polychrome finishes, glare and sparkle on cards."));
                     _rows.Add(Switch("Other players' arenas", () => Settings.OtherArenas, v => Settings.OtherArenas = v,
                         "Online: see the host's custom arena (downloaded from them the first time). Off: you see the plain rink."));

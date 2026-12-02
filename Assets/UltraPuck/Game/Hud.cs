@@ -900,7 +900,13 @@ namespace UltraPuck.Game
         /// <summary>Names over the players, so it's easy to tell who is who.</summary>
         private void NameTags()
         {
-            if (!Settings.NameTags || Cam == null || Event.current.type != EventType.Repaint) return;
+            if (Cam == null || Event.current.type != EventType.Repaint) return;
+            // Settings > Graphics: names for everyone, and for your own player a coloured tag and / or a head marker
+            // (those two show even with Name tags off)
+            var names = Settings.NameTags;
+            var tagged = Settings.ColouredNameTag;
+            var marker = Settings.HeadMarker;
+            if (!names && !tagged && !marker) return;
             var k = Screen.height / 720f * Settings.UiScale;
             // small, plain text just above the check and cooldown bars (no box: it shouldn't cover anything)
             var style = Ui.Font(12, true, TextAnchor.LowerCenter);
@@ -911,14 +917,23 @@ namespace UltraPuck.Game
             foreach (var t in Tags)
             {
                 if (string.IsNullOrEmpty(t.Name)) continue;
+                if (!names && !t.Mine) continue;
+                var nameOn = names || (t.Mine && tagged);
                 var sp = Cam.WorldToScreenPoint(t.World);
                 var p = new Vector2(sp.x / k, (Screen.height - sp.y) / k);
                 var pulse = t.Mine && into >= 0f && into < 1.6f ? 1f + 0.8f * Mathf.Abs(Mathf.Sin(into / 0.8f * Mathf.PI)) : 1f;
-                if (pulse > 1.01f)
+                if (pulse > 1.01f && nameOn)
                 {
                     var big = Ui.Font(Mathf.RoundToInt(12f * pulse), true, TextAnchor.LowerCenter);
+                    if (t.Mine && tagged) TagBehind(p, big, t.Name, pulse, Palette.Team(t.Team), 1f);
                     Ui.Label(new Rect(p.x - 200f, p.y - 18f * pulse, 400f, 18f * pulse), t.Name, big, Color.white);
                     _tagAlpha[t.Owner] = TagFull;
+                    if (t.Mine && marker) HeadMarker(p.x, p.y - 20f * pulse - (tagged ? 3f : 0f), Palette.Team(t.Team));
+                    continue;
+                }
+                if (!nameOn)
+                {
+                    if (marker) HeadMarker(p.x, p.y - 2f, Palette.Team(t.Team));
                     continue;
                 }
                 // fade while another player or the puck is under the text (so a crowd round the puck stays readable)
@@ -929,8 +944,37 @@ namespace UltraPuck.Game
                 if (!_tagAlpha.TryGetValue(t.Owner, out a)) a = target;
                 a = Mathf.MoveTowards(a, target, TagFadeSpeed * dt);
                 _tagAlpha[t.Owner] = a;
-                Ui.Label(new Rect(p.x - 100f, p.y - 18f, 200f, 18f), t.Name, style, new Color(1f, 1f, 1f, a));
+                var own = t.Mine && tagged;
+                if (own) TagBehind(p, style, t.Name, 1f, Palette.Team(t.Team), a / TagFull);
+                Ui.Label(new Rect(p.x - 100f, p.y - 18f, 200f, 18f), t.Name, style, new Color(1f, 1f, 1f, own ? Mathf.Max(a, 0.5f) / TagFull : a));
+                if (t.Mine && marker) HeadMarker(p.x, p.y - 20f - (own ? 3f : 0f), Palette.Team(t.Team));
             }
+        }
+
+        /// <summary>Coloured name tag: a rounded tag in your team's colour behind your own name.</summary>
+        private static void TagBehind(Vector2 p, GUIStyle style, string name, float scale, Color team, float alpha)
+        {
+            var w = style.CalcSize(new GUIContent(name)).x + 12f * scale;
+            var h = 17f * scale;
+            var c = Color.Lerp(team, Color.black, 0.15f);
+            c.a = 0.92f * Mathf.Clamp01(alpha);
+            Ui.Box(new Rect(p.x - w * 0.5f, p.y - h - 1f * scale, w, h), c, h * 0.5f);
+        }
+
+        /// <summary>Head marker: a small bobbing arrow pointing down at your own player, its tip at (x, y).</summary>
+        private static void HeadMarker(float x, float y, Color team)
+        {
+            const float len = 10f, wide = 15f;
+            var bob = Mathf.Sin(Clock.Now * Mathf.PI * 2f) * 2f;
+            var tip = new Vector2(x, y - 3f + bob);
+            var saved = GUI.matrix;
+            // Ui.Arrow points right: turn it a quarter round about the tip so it points down (in UI units, under the
+            // UI scale already in GUI.matrix; RotateAroundPivot works in screen pixels and would miss)
+            var at = new Vector3(tip.x, tip.y, 0f);
+            GUI.matrix = saved * Matrix4x4.Translate(at) * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, 90f)) * Matrix4x4.Translate(-at);
+            Ui.Arrow(new Rect(tip.x - len - 1.5f, tip.y - wide * 0.5f - 2.5f, len + 3.5f, wide + 5f), 1, new Color(0f, 0f, 0f, 0.75f));
+            Ui.Arrow(new Rect(tip.x - len, tip.y - wide * 0.5f, len, wide), 1, team);
+            GUI.matrix = saved;
         }
 
         /// <summary>A name tag's box (UI units) is over a player other than <paramref name="owner"/>, or the puck.</summary>
