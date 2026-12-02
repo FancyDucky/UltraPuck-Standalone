@@ -48,8 +48,11 @@ namespace UltraPuck.Game
             if (family == InputMode.Family.Keyboard)
             {
                 var keys = Glyphs.KeyLabels(action);
-                if (keys.Length == 1) return ForKeyLabel(keys[0]);
-                return null; // multi-key (WASD / arrows): drawn as text caps
+                if (keys.Length != 1) return null; // multi-key (WASD / arrows): drawn as text caps
+                // the main key's picture; a key with no picture: the second key's, if that has one
+                var tex = ForKeyLabel(keys[0]);
+                if (tex == null) { var alt = Glyphs.AltKeyLabel(action); if (alt != null) tex = ForKeyLabel(alt); }
+                return tex;
             }
             var pads = Glyphs.PadButtons(action);
             if (pads.Length == 0) return null;
@@ -226,9 +229,51 @@ namespace UltraPuck.Game
                 case "↓": case "down": return "keyboard_arrow_down.png";
                 case "arrows": return "keyboard_arrows.png";
                 case "wasd": return null; // no single Kenney glyph — keep text
+                // mouse buttons bound to an action (Controls.KeyName), and keys by their Input System names
+                case "left mouse": return "mouse_left.png";
+                case "right mouse": return "mouse_right.png";
+                case "middle mouse": return "mouse_scroll.png";
+                case "mouse back": return "mouse_side_back.png";
+                case "mouse forward": return "mouse_side_forward.png";
+                case "alt": case "leftalt": case "rightalt": case "altgr": return "keyboard_alt.png";
+                case "backspace": return "keyboard_backspace.png";
+                case "delete": case "del": return "keyboard_delete.png";
+                case "home": return "keyboard_home.png";
+                case "end": return "keyboard_end.png";
+                case "insert": return "keyboard_insert.png";
+                case "pageup": return "keyboard_page_up.png";
+                case "pagedown": return "keyboard_page_down.png";
+                case "capslock": return "keyboard_capslock.png";
+                case "numlock": return "keyboard_numlock.png";
+                case "scrolllock": return "keyboard_scroll_lock.png";
+                case "printscreen": return "keyboard_printscreen.png";
+                case "pause": return "keyboard_pause.png";
+                case "minus": case "numpadminus": return "keyboard_minus.png";
+                case "equals": case "numpadequals": return "keyboard_equals.png";
+                case "numpadplus": return "keyboard_numpad_plus.png";
+                case "numpadmultiply": return "keyboard_asterisk.png";
+                case "numpaddivide": case "slash": return "keyboard_slash_forward.png";
+                case "backslash": return "keyboard_slash_back.png";
+                case "numpadenter": return "keyboard_numpad_enter.png";
+                case "numpadperiod": case "period": return "keyboard_period.png";
+                case "comma": return "keyboard_comma.png";
+                case "semicolon": return "keyboard_semicolon.png";
+                case "quote": return "keyboard_apostrophe.png";
+                case "backquote": return "keyboard_tilde.png";
+                case "leftbracket": return "keyboard_bracket_open.png";
+                case "rightbracket": return "keyboard_bracket_close.png";
+                case "leftmeta": case "rightmeta": case "leftwindows": case "rightwindows": return "keyboard_win.png";
                 default:
                     if (s.Length == 1 && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= '0' && s[0] <= '9')))
                         return "keyboard_" + s + ".png";
+                    // Digit1 / Numpad1 -> 1, F1 ... F12
+                    if ((s.StartsWith("digit") || s.StartsWith("numpad")) && char.IsDigit(s[s.Length - 1]) && !char.IsDigit(s[s.Length - 2]))
+                        return "keyboard_" + s[s.Length - 1] + ".png";
+                    if (s.Length >= 2 && s.Length <= 3 && s[0] == 'f')
+                    {
+                        int f;
+                        if (int.TryParse(s.Substring(1), out f) && f >= 1 && f <= 12) return "keyboard_f" + f + ".png";
+                    }
                     return null;
             }
         }

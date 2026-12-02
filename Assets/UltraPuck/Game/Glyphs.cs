@@ -241,21 +241,41 @@ namespace UltraPuck.Game
         /// </summary>
         public static string BindingHint(Controls.Act a)
         {
-            // one picture, the main binding (pictures of two bindings side by side came out muddled); a second binding
-            // is mentioned after it
             InputMode.Update();
             var n = (int)a;
             if (!InputMode.Pad)
             {
                 Key k1 = Controls.KeyOf(a), k2 = Controls.Key2Of(a);
-                if (k1 == Key.None && k2 == Key.None) return "Not set";
-                return "{bindkey:" + n + "}" + (k1 != Key.None && k2 != Key.None && k2 != k1 ? "  +1" : "");
+                if (k2 == Key.None || k2 == k1) return "{bindkey:" + n + "}";
+                return k1 == Key.None ? "{bindkey2:" + n + "}" : "{bindkey:" + n + "}  or  {bindkey2:" + n + "}";
             }
             if (Controls.KeyboardOnly(a)) return a >= Controls.Act.AimLeft ? "{aim}" : "{move}"; // the sticks (not rebindable on a controller)
             var p1 = Controls.PadOf(a);
             var p2 = Controls.Pad2Of(a);
             if (p1 == Controls.Pad.None && p2 == Controls.Pad.None) return "Not set";
-            return "{bindpad:" + n + "}" + (p1 != Controls.Pad.None && p2 != Controls.Pad.None && p2 != p1 ? "  +1" : "");
+            if (p1 == Controls.Pad.None) return "{bindpad2:" + n + "}";
+            return p1 == p2 || p2 == Controls.Pad.None ? "{bindpad:" + n + "}" : "{bindpad:" + n + "}  or  {bindpad2:" + n + "}";
+        }
+
+        /// <summary>
+        /// The second key of a rebindable action ({shoot}, {utility}, ...), or null: for button pictures that need one
+        /// (a card's "Press ... to use.") when the main key has none.
+        /// </summary>
+        public static string AltKeyLabel(string action)
+        {
+            Controls.Act act;
+            if (!BindAct(action, "bindkey:", out act))
+                switch (action)
+                {
+                    case "shoot": act = Controls.Act.Shoot; break;
+                    case "charge": act = Controls.Act.Charge; break;
+                    case "utility": act = Controls.Act.Utility; break;
+                    case "shape": case "swap": act = Controls.Act.Swap; break;
+                    case "reset": act = Controls.Act.ResetPuck; break;
+                    default: return null;
+                }
+            var k = Controls.Key2Of(act);
+            return k == Key.None ? null : Controls.KeyName(k);
         }
 
         // ------------------------------------------------------------------ drawing a hint line

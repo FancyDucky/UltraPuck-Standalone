@@ -89,6 +89,15 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.2 (Claude, 1 Dec 2026): **Card "Press ... to use." pictures for any key (no protocol change).** 0.2.1's "+1" on
+  the Controls tab is taken out again (the owner's call): both bindings show as pictures with "or", as before. The bug
+  that was meant: a utility bound on mouse / keyboard to a key with no picture (a mouse button, F-keys, the number row,
+  Alt, punctuation, numpad...) showed a blank square on the card (`CardScreen.RefreshPrompt` -> `InputIcons.ForAction`).
+  `InputIcons.FileForKey` now knows those (mouse_left / right / scroll / side_back / side_forward, keyboard_f1-12,
+  Digit / Numpad digits, ...); if the main key still has none the card uses the second key's picture
+  (`Glyphs.AltKeyLabel`). The card picture is also redrawn after a rebind (`CardView.PromptBound`), not only when the
+  device changes. New `Tests/GlyphTests.cs` (every usual key and mouse button has a picture); `Game/AssemblyInfo.cs`
+  lets the tests see the game's internals; the tests asmdef references Unity.InputSystem.
 - 0.2.1 (Claude, 1 Dec 2026): **Shockwave auto-fires, cursor fix, one glyph per binding, Double Agent own colour,
   More Pucks vs Puck Gun / pylons, Puck glow and Player glow, Black Hole keeps people out (protocol 132).**
   Shockwave (`Simulation.Control`): reaching a full charge (`ShockChargeTime`) fires it by itself; `ShockHold` is then
@@ -99,7 +108,7 @@ so whoever works next knows what changed.
   to stay hidden after a match, e.g. back in the online lobby). Updater screen shows it too. Button pictures
   (`Glyphs`): every `{shoot}` / `{utility}` / ... and `{bindkey:N}` / `{bindpad:N}` uses `Controls.MainKey` / `MainPad`
   (the main binding, or the alternative when there's no main one; an unbound pad action draws nothing instead of a Y);
-  the Controls tab shows the main binding's picture and "+1" when there's a second one (was both pictures with "or").
+  (the Controls tab's "+1" from this release was undone in 0.2.2).
   Double Agent: on your own screen (`SeesOwnName`: you play here and nobody here is on the other team) you keep your
   own colours; others still see the disguise. More Pucks: extra pucks bounce off pylon goalies (`MoveRocks`) and Puck
   Gun shots knock them along / out of a carrier's wedge (`MoveShots`, `Rock.Touch` = the shooter). Settings > Graphics:

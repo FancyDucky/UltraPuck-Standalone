@@ -2620,6 +2620,7 @@ namespace UltraPuck.Game
             public Material PromptMat;
             public string PromptAction;
             public InputMode.Family PromptFamily = (InputMode.Family)(-1);
+            public string PromptBound; // the binding the picture was made for (redrawn after a rebind)
             public Color Accent;
             public bool Rare;
             /// <summary>"textBoxes" cards: a snug black box behind each piece of text.</summary>
@@ -3142,8 +3143,12 @@ namespace UltraPuck.Game
         {
             if (v.PromptIcon == null || v.PromptMat == null || string.IsNullOrEmpty(v.PromptAction)) return;
             InputMode.Update();
-            if (v.PromptFamily == InputMode.Current) return;
+            var bound = InputMode.Current == InputMode.Family.Keyboard
+                ? string.Join("|", Glyphs.KeyLabels(v.PromptAction)) + "|" + Glyphs.AltKeyLabel(v.PromptAction)
+                : string.Join("|", Glyphs.PadButtons(v.PromptAction));
+            if (v.PromptFamily == InputMode.Current && v.PromptBound == bound) return;
             v.PromptFamily = InputMode.Current;
+            v.PromptBound = bound;
             var tex = InputIcons.ForAction(v.PromptAction, InputMode.Current);
             if (tex == null)
             {
