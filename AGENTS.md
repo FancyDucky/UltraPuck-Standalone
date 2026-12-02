@@ -89,6 +89,28 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.1 (Claude, 1 Dec 2026): **Shockwave auto-fires, cursor fix, one glyph per binding, Double Agent own colour,
+  More Pucks vs Puck Gun / pylons, Puck glow and Player glow, Black Hole keeps people out (protocol 132).**
+  Shockwave (`Simulation.Control`): reaching a full charge (`ShockChargeTime`) fires it by itself; `ShockHold` is then
+  -1 until the button is let go (nothing grows meanwhile; everything else reads `ShockHold > 0`). `ShockMax` 6 -> 4.5
+  (card face says 4.5 units). The pointer: `GameRunner.WireMouseAim` is now the only place `Cursor.visible` is set,
+  every frame: always shown off the ice (menus, lobbies, players screens) and over menus / the card pick, hidden under
+  the reticle, otherwise shown while the mouse / keyboard were used last (`InputMode.Set` no longer touches it; it used
+  to stay hidden after a match, e.g. back in the online lobby). Updater screen shows it too. Button pictures
+  (`Glyphs`): every `{shoot}` / `{utility}` / ... and `{bindkey:N}` / `{bindpad:N}` uses `Controls.MainKey` / `MainPad`
+  (the main binding, or the alternative when there's no main one; an unbound pad action draws nothing instead of a Y);
+  the Controls tab shows the main binding's picture and "+1" when there's a second one (was both pictures with "or").
+  Double Agent: on your own screen (`SeesOwnName`: you play here and nobody here is on the other team) you keep your
+  own colours; others still see the disguise. More Pucks: extra pucks bounce off pylon goalies (`MoveRocks`) and Puck
+  Gun shots knock them along / out of a carrier's wedge (`MoveShots`, `Rock.Touch` = the shooter). Settings > Graphics:
+  "Puck glow" (`Settings.PuckGlow`, a big soft glow on the ice under the puck and extra pucks, `PuckView.PuckHaloSize`)
+  and "Player glow" (`Settings.PlayerGlow`, a soft glow in your colour round every person playing on this PC,
+  `PlayerView.Glow`), both off by default. Black Hole goal: swallowed players stay out until the face-off in a match
+  (free play still brings them back as play goes on), the goal pull is 1.2x the plain blast (`Tuning.HoleBlast`, was
+  0.6) and while the hole is open it keeps pulling everyone within the blast's reach (`Tuning.HolePull`, 30 u/s/s).
+  Screenshot scenes: `glow` (glow-off / glow-countdown / glow-play, `Settings.ShotGlows` so nothing is saved) and
+  `agent-own-colour` at the end of `agent`. Tests: Shockwave auto-fire, `PuckGunKnocksTheExtraPuckToo`,
+  `TheExtraPuckBouncesOffPylonGoalies`, Black Hole keeps them out through the celebration.
 - 0.1.100 (Claude, 1 Dec 2026): **Stepper triangles, rink arrows, bots in the clicked place (no protocol change).**
   `Ui.Arrow` / `Ui.StepArrows` draw solid triangles (one soft texture) just inside a stepper's ends, value centred
   between: the pause menu's Bots / Rink rows, Settings value rows (value half of the row) and the Profile's Cycle

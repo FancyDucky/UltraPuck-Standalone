@@ -1931,6 +1931,7 @@ namespace UltraPuck.Core
             {
                 p.PrevButtons = input.Buttons;
                 p.Vel = FixVec2.Zero;
+                if (p.Swallowed && !T.FreePlay) return; // swallowed by a Black Hole: gone until the face-off brings them back
                 p.OutTime -= dt;
                 if (p.OutTime > Fix.Zero) return;
                 Respawn(s, i);
@@ -2053,11 +2054,23 @@ namespace UltraPuck.Core
                 if (p.Stats.SlotMachine > 0 && p.SlotSpin <= Fix.Zero && p.SlotPrizeTime <= Fix.Zero && p.SlotWait <= Fix.Zero) SpinSlots(s, p);
                 if (p.Stats.Swap > 0 && !carrying && !holdingMate && !flying) UseSwap(s, i); // no throw/teleport while holding the puck or a teammate
             }
-            // Shockwave: hold the utility button to grow it, let go to fire it (no cooldown)
+            // Shockwave: hold the utility button to grow it, let go to fire it (no cooldown); at a full charge it goes off
+            // by itself, and the button must be let go before the next one grows (ShockHold below 0 = waiting for that)
             if (p.Stats.Shockwave > 0 && !flying)
             {
-                if (input.Has(PlayerInput.Utility)) p.ShockHold = Fix.Min(T.ShockChargeTime, p.ShockHold + dt);
-                else if (p.ShockHold > Fix.Zero) { FireShockwave(s, i); p.ShockHold = Fix.Zero; }
+                if (input.Has(PlayerInput.Utility))
+                {
+                    if (p.ShockHold >= Fix.Zero)
+                    {
+                        p.ShockHold = Fix.Min(T.ShockChargeTime, p.ShockHold + dt);
+                        if (p.ShockHold >= T.ShockChargeTime) { FireShockwave(s, i); p.ShockHold = -Fix.One; }
+                    }
+                }
+                else
+                {
+                    if (p.ShockHold > Fix.Zero) FireShockwave(s, i);
+                    p.ShockHold = Fix.Zero;
+                }
             }
             else p.ShockHold = Fix.Zero;
 
@@ -3012,9 +3025,9 @@ namespace UltraPuck.Core
                 s.PhaseTime = T.CelebrateTime;
                 foreach (var p in s.Players) p.SkipVote = false;
                 // goal explosion: shove everyone and loose rocks away from the puck (puck stays in the net); a scorer
-                // with the Black Hole look pulls them in instead, a little more gently
+                // with the Black Hole look pulls them in instead (and keeps pulling: Swallow)
                 var pull = s.LastGoalBy >= 0 && s.Players[s.LastGoalBy].GoalPull;
-                BlastFrom(s, blastAt, T.GoalBlastRange, T.DashKnockback * T.GoalBlastPush * (pull ? Fix.Ratio(3, 5) : Fix.One), -1, true, false, true, false, pull);
+                BlastFrom(s, blastAt, T.GoalBlastRange, T.DashKnockback * T.GoalBlastPush * (pull ? T.HoleBlast : Fix.One), -1, true, false, true, false, pull);
                 if (pull) { s.HoleAt = blastAt; s.HoleTime = T.HoleTime; }
             }
         }
@@ -3733,13 +3746,21 @@ namespace UltraPuck.Core
                 var p = s.Players[i];
                 if (p.OutTime > Fix.Zero) continue;
                 var reach = T.HoleReach + RadiusOf(p);
-                if ((p.Pos - s.HoleAt).SqrLength > reach * reach) continue;
+                if ((p.Pos - s.HoleAt).SqrLength > reach * reach)
+                {
+                    // still open: it keeps sucking everyone nearby in (harder the closer they are)
+                    var d = s.HoleAt - p.Pos;
+                    var dist = d.Length;
+                    var range = T.GoalBlastRange + RadiusOf(p);
+                    if (dist.Raw > 0 && dist < range) p.Vel += d / dist * (T.HolePull * dt * (Fix.One - Fix.Half * dist / range));
+                    continue;
+                }
                 var toward = s.HoleAt - p.Pos;
                 KnockOut(s, i, s.HoleAt, toward.SqrLength.Raw > 0 ? toward.Normalized : p.Facing);
                 p.Launches--; // (not a launch: no blast at the boards)
                 p.Swallowed = true;
                 p.OutFrom = s.HoleAt;
-                p.OutTime = Fix.Max(s.PhaseTime, Fix.Half); // back as play goes on (the face-off brings them back anyway)
+                p.OutTime = Fix.Max(s.PhaseTime, Fix.Half); // (free play: back as play goes on; a match keeps them out until the face-off)
             }
         }
 
@@ -4131,6 +4152,25 @@ namespace UltraPuck.Core
                     Touched(s, sh.Owner);
                     gone = true;
                 }
+                // an extra puck (More Pucks) the same way: a loose one knocked along, a carried one knocked loose
+                for (var k = 0; k < s.Rocks.Length && !gone; k++)
+                {
+                    var rk = s.Rocks[k];
+                    if (!rk.Puck || (rk.Carrier >= 0 && rk.Carrier == sh.Owner) || (sh.Pos - rk.Pos).SqrLength >= pr * pr) continue;
+                    var dir = sh.Vel.Normalized;
+                    if (rk.Carrier >= 0 && rk.Carrier < s.Players.Length)
+                    {
+                        var c = s.Players[rk.Carrier];
+                        rk.Vel = c.Vel;
+                        c.NoPickup = Fix.Max(c.NoPickup, T.StolenPickupDelay);
+                        c.Charge = Fix.Zero;
+                    }
+                    rk.Carrier = -1;
+                    rk.Vel += dir * T.GunPuckPush;
+                    if (sh.Owner >= 0 && sh.Owner < s.Players.Length) rk.Touch = sh.Owner;
+                    s.Rocks[k] = rk;
+                    gone = true;
+                }
                 if (!gone)
                     for (var j = 0; j < s.Players.Length; j++)
                     {
@@ -4364,6 +4404,12 @@ namespace UltraPuck.Core
                     CollideWalls(ref rk.Pos, ref rk.Vel, RockR(rk), T.WallBounce, s, inPortal);
                     if ((inPortal >= 0 || rockWasIn) && !jumpedR && Escaped(rockWas, rk.Pos)) { rk.Pos = rockWas; rk.Vel = FixVec2.Zero; rk.PortalVia = 0; }
                     if (s.Stones.Length > 0) CollideStones(s, ref rk.Pos, ref rk.Vel, RockR(rk), T.WallBounce);
+                    s.Rocks[k] = rk;
+                }
+                // an extra puck (More Pucks) bounces off pylon goalies like the puck does (also when one is pushed into it)
+                if (rk.Puck && s.Pylons.Length > 0)
+                {
+                    CollidePylons(s, ref rk.Pos, ref rk.Vel, RockR(rk), T.PuckWallBounce);
                     s.Rocks[k] = rk;
                 }
             }

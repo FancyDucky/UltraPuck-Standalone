@@ -77,13 +77,8 @@ namespace UltraPuck.Game
 
         private static void Set(Family f)
         {
-            if (f == Current && _cursorSet) return;
-            Current = f;
-            _cursorSet = true;
-            Cursor.visible = f == Family.Keyboard;
+            Current = f; // the pointer is shown / hidden in GameRunner.WireMouseAim, every frame
         }
-
-        private static bool _cursorSet;
 
         private static string Product(InputDevice d)
         {
@@ -149,28 +144,28 @@ namespace UltraPuck.Game
         {
             // a binding from the Controls tab: {bindpad:N} / {bindpad2:N} (N = Controls.Act)
             Controls.Act act;
-            if (BindAct(action, "bindpad:", out act)) return new[] { InputIcons.FromControls(Controls.PadOf(act)) };
-            if (BindAct(action, "bindpad2:", out act)) return new[] { InputIcons.FromControls(Controls.Pad2Of(act)) };
+            if (BindAct(action, "bindpad:", out act)) return Pads(Controls.MainPad(act));
+            if (BindAct(action, "bindpad2:", out act)) return Pads(Controls.Pad2Of(act));
             if (BindAct(action, "bindkey:", out act) || BindAct(action, "bindkey2:", out act)) return new PadButton[0];
             switch (action)
             {
                 case "confirm": case "join": return new[] { PadButton.South };
-                case "shoot": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.Shoot)) };
+                case "shoot": return Pads(Controls.MainPad(Controls.Act.Shoot));
                 case "back": case "leave": return new[] { PadButton.East };
-                case "charge": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.Charge)) };
-                case "utility": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.Utility)) };
+                case "charge": return Pads(Controls.MainPad(Controls.Act.Charge));
+                case "utility": return Pads(Controls.MainPad(Controls.Act.Utility));
                 case "freeplay": case "profile": case "savereplay": case "camera": case "copyclip": return new[] { PadButton.North };
                 case "clip": return new[] { PadButton.West };
                 case "delete": return new[] { PadButton.North };
                 case "hideui": case "select": return new[] { PadButton.Select };
                 case "swapmenu": return new[] { PadButton.North };
-                case "shape": case "swap": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.Swap)) };
+                case "shape": case "swap": return Pads(Controls.MainPad(Controls.Act.Swap));
                 case "bots": return new[] { PadButton.LB, PadButton.RB };
                 case "addbot": return new[] { PadButton.RB };
                 case "invite": return new[] { PadButton.North };
                 case "start": case "menu": return new[] { PadButton.Start };
                 case "settings": return new[] { PadButton.Select };
-                case "reset": return new[] { InputIcons.FromControls(Controls.PadOf(Controls.Act.ResetPuck)) };
+                case "reset": return Pads(Controls.MainPad(Controls.Act.ResetPuck));
                 case "tabs": return new[] { PadButton.LB, PadButton.RB };
                 case "move": return new[] { PadButton.LS };
                 case "aim": case "look": case "music": return new[] { PadButton.RS };
@@ -186,16 +181,16 @@ namespace UltraPuck.Game
         private static string[] KeysFor(string action)
         {
             Controls.Act act;
-            if (BindAct(action, "bindkey:", out act)) return new[] { Controls.KeyName(Controls.KeyOf(act)) };
+            if (BindAct(action, "bindkey:", out act)) return new[] { Controls.KeyName(Controls.MainKey(act)) };
             if (BindAct(action, "bindkey2:", out act)) return new[] { Controls.KeyName(Controls.Key2Of(act)) };
             switch (action)
             {
                 case "confirm": return new[] { "Enter" };
                 case "join": return new[] { "Space" };
-                case "shoot": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Shoot)) };
+                case "shoot": return new[] { Controls.KeyName(Controls.MainKey(Controls.Act.Shoot)) };
                 case "back": case "leave": return new[] { "Esc" };
-                case "charge": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Charge)) };
-                case "utility": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Utility)) };
+                case "charge": return new[] { Controls.KeyName(Controls.MainKey(Controls.Act.Charge)) };
+                case "utility": return new[] { Controls.KeyName(Controls.MainKey(Controls.Act.Utility)) };
                 case "freeplay": return new[] { "F" };
                 case "profile": case "music": return new[] { "N" };
                 case "savereplay": return new[] { "R" };
@@ -206,14 +201,14 @@ namespace UltraPuck.Game
                 case "select": return new[] { "Del" };
                 case "swapmenu": return new[] { "Tab" };
                 case "delete": return new[] { "Del" };
-                case "shape": case "swap": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.Swap)) };
+                case "shape": case "swap": return new[] { Controls.KeyName(Controls.MainKey(Controls.Act.Swap)) };
                 case "bots": return new[] { "-", "=" };
                 case "addbot": return new[] { "=" };
                 case "invite": return new[] { "I" };
                 case "start": return new[] { "Enter" };
                 case "menu": return new[] { "Esc" };
                 case "settings": return new[] { "Tab" };
-                case "reset": return new[] { Controls.KeyName(Controls.KeyOf(Controls.Act.ResetPuck)) };
+                case "reset": return new[] { Controls.KeyName(Controls.MainKey(Controls.Act.ResetPuck)) };
                 case "tabs": return new[] { "Q", "E" };
                 case "move": return new[] { "WASD" };
                 case "aim": return new[] { "Arrows" };
@@ -222,6 +217,12 @@ namespace UltraPuck.Game
                 case "up": return new[] { "↑" };
                 default: return new[] { action };
             }
+        }
+
+        /// <summary>A bound controller button as a picture (nothing when it isn't bound).</summary>
+        private static PadButton[] Pads(Controls.Pad p)
+        {
+            return p == Controls.Pad.None ? new PadButton[0] : new[] { InputIcons.FromControls(p) };
         }
 
         private static bool BindAct(string action, string prefix, out Controls.Act act)
@@ -240,20 +241,21 @@ namespace UltraPuck.Game
         /// </summary>
         public static string BindingHint(Controls.Act a)
         {
+            // one picture, the main binding (pictures of two bindings side by side came out muddled); a second binding
+            // is mentioned after it
             InputMode.Update();
             var n = (int)a;
             if (!InputMode.Pad)
             {
                 Key k1 = Controls.KeyOf(a), k2 = Controls.Key2Of(a);
-                if (k2 == Key.None || k2 == k1) return "{bindkey:" + n + "}";
-                return k1 == Key.None ? "{bindkey2:" + n + "}" : "{bindkey:" + n + "}  or  {bindkey2:" + n + "}";
+                if (k1 == Key.None && k2 == Key.None) return "Not set";
+                return "{bindkey:" + n + "}" + (k1 != Key.None && k2 != Key.None && k2 != k1 ? "  +1" : "");
             }
             if (Controls.KeyboardOnly(a)) return a >= Controls.Act.AimLeft ? "{aim}" : "{move}"; // the sticks (not rebindable on a controller)
             var p1 = Controls.PadOf(a);
             var p2 = Controls.Pad2Of(a);
             if (p1 == Controls.Pad.None && p2 == Controls.Pad.None) return "Not set";
-            if (p1 == Controls.Pad.None) return "{bindpad2:" + n + "}";
-            return p1 == p2 || p2 == Controls.Pad.None ? "{bindpad:" + n + "}" : "{bindpad:" + n + "}  or  {bindpad2:" + n + "}";
+            return "{bindpad:" + n + "}" + (p1 != Controls.Pad.None && p2 != Controls.Pad.None && p2 != p1 ? "  +1" : "");
         }
 
         // ------------------------------------------------------------------ drawing a hint line

@@ -64,6 +64,23 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("puck_trail", value ? 1 : 0); }
         }
 
+        /// <summary>Screenshots ("glow" scene): both glows shown without touching the saved settings.</summary>
+        internal static bool ShotGlows;
+
+        /// <summary>A bright glow round the puck (and extra pucks), to see it more easily. Off by default.</summary>
+        public static bool PuckGlow
+        {
+            get { return ShotGlows || PlayerPrefs.GetInt("puck_glow", 0) != 0; }
+            set { PlayerPrefs.SetInt("puck_glow", value ? 1 : 0); }
+        }
+
+        /// <summary>A glow round your own player (everyone playing on this PC), to find yourself more easily. Off by default.</summary>
+        public static bool PlayerGlow
+        {
+            get { return ShotGlows || PlayerPrefs.GetInt("player_glow", 0) != 0; }
+            set { PlayerPrefs.SetInt("player_glow", value ? 1 : 0); }
+        }
+
         /// <summary>Holo, foil and glare on cards (off: plain printed cards).</summary>
         /// <summary>Online: see (and download) the host's custom arena. On by default.</summary>
         public static bool OtherArenas

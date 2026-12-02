@@ -153,18 +153,24 @@ namespace UltraPuck.Core
         public Fix CounterTime = Fix.Ratio(7, 20), CounterKnock = Fix.Two;
         /// <summary>
         /// Shockwave (utility): no cooldown. Hold the button to grow it and let go to fire: from <see cref="ShockMin"/>
-        /// (a tap) to <see cref="ShockMax"/> units across its radius after <see cref="ShockChargeTime"/> seconds. Push is a
+        /// (a tap) to <see cref="ShockMax"/> units across its radius after <see cref="ShockChargeTime"/> seconds (4.5, was 6), when it
+        /// goes off by itself. Push is a
         /// share of a check's knockback; it shoves every other player, the loose puck and loose Swap rocks away.
         /// (<see cref="ShockCooldown"/> / <see cref="ShockRange"/> are from before, kept for old tuning files.)
         /// </summary>
         public Fix ShockCooldown = Fix.FromInt(6), ShockRange = Fix.FromInt(5), ShockPush = Fix.Two;
-        public Fix ShockMin = Fix.Zero, ShockMax = Fix.FromInt(6), ShockChargeTime = Fix.Ratio(25, 7); // 3.6 s (6 s charged 40%, then 20%, faster)
+        public Fix ShockMin = Fix.Zero, ShockMax = Fix.Ratio(9, 2), ShockChargeTime = Fix.Ratio(25, 7); // 3.6 s (6 s charged 40%, then 20%, faster)
         /// <summary>Shockwave: how much harder a full charge pushes than a tap (it grows evenly in between).</summary>
         public Fix ShockFullPush = Fix.Ratio(7, 2);
         /// <summary>Goal explosion: shove everyone (and loose rocks) away from the puck; reach in world units, push as a share of a check's knockback.</summary>
         public Fix GoalBlastRange = Fix.FromInt(12), GoalBlastPush = Fix.FromInt(3);
         /// <summary>A Black Hole goal swallows anyone within this of its middle (counted from their edge) for this long (as long as it's drawn).</summary>
         public Fix HoleReach = Fix.Ratio(6, 5), HoleTime = Fix.Ratio(17, 10);
+        /// <summary>
+        /// Black Hole goal: the pull at the goal (a share of the plain goal blast's shove, which pushes out), then a steady
+        /// pull towards its middle (units a second, every second) for anyone within the blast's reach while it's open.
+        /// </summary>
+        public Fix HoleBlast = Fix.Ratio(6, 5), HolePull = Fix.FromInt(30);
         /// <summary>
         /// Ice Trail: the puck lays ice for up to <see cref="IceTime"/>. The start of the trail lasts
         /// <see cref="IceLife"/>, then the melting creeps along it <see cref="IceMeltPace"/> times slower than it was

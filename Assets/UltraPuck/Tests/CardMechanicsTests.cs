@@ -623,6 +623,12 @@ namespace UltraPuck.Tests
                     Assert.AreEqual(launches, p.Launches, "not a launch out of the rink");
                 }
                 else Assert.IsFalse(p.Swallowed || p.OutTime > Fix.Zero, "a plain goal leaves them be");
+                // swallowed: they stay gone (no coming back early) until the face-off
+                for (var t = 0; t < 6000 && s.Phase == Phase.Scored; t++)
+                {
+                    if (hole) Assert.IsTrue(s.Players[1].Swallowed && s.Players[1].OutTime > Fix.Zero, "still gone while the goal is celebrated");
+                    _sim.Step(s, new[] { look, default(PlayerInput) });
+                }
                 for (var t = 0; t < 600 && s.Phase != Phase.Play; t++) _sim.Step(s, new[] { look, default(PlayerInput) });
                 Assert.IsFalse(s.Players[1].Swallowed || s.Players[1].OutTime > Fix.Zero, "back for the face-off");
             }
@@ -1601,7 +1607,7 @@ namespace UltraPuck.Tests
                 for (var t = 0; t < 6 && s.Phase == Phase.Play; t++) _sim.Step(s, inputs);
                 Assert.AreEqual(Phase.Scored, s.Phase, "a goal");
                 for (var t = 0; t < 20; t++) _sim.Step(s, inputs);
-                var after = (other.Pos - mouth).Length;
+                var after = other.Swallowed ? Fix.Zero : (other.Pos - mouth).Length; // (swallowed: all the way in)
                 if (pull) Assert.Less(after.ToFloat(), before.ToFloat(), "pulled in"); else Assert.Greater(after.ToFloat(), before.ToFloat(), "blasted away");
             }
         }
@@ -2200,19 +2206,24 @@ namespace UltraPuck.Tests
             s.Players[1].Pos = At(1.0, -6);   // foe
             s.Players[2].Pos = At(-1.0, -6);  // teammate
             for (var t = 0; t < 120; t++) { s.Players[1].Pos = At(1.0, -6); s.Players[2].Pos = At(-1.0, -6); s.Players[1].Vel = s.Players[2].Vel = FixVec2.Zero; _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput), default(PlayerInput) }); }
-            _sim.Step(s, new PlayerInput[3]); // let go after a second: 1.68 units
+            _sim.Step(s, new PlayerInput[3]); // let go after a second: 1.25 units
             Assert.AreEqual(1, s.Players[0].Shocks, "a shockwave went out");
             Assert.Greater(s.Players[1].Vel.X.ToDouble(), 0.5, "foe shoved away");
             Assert.Less(s.Players[2].Vel.X.ToDouble(), -0.5, "teammate shoved away too");
             Assert.AreEqual(Fix.Zero, s.Players[1].SlowTime, "no slow — push only");
-            Assert.AreEqual(1.68, s.Players[0].ShockRadius.ToDouble(), 0.02, "held a second: 1.68 units (it grows from nothing, full in 3.6 s)");
+            Assert.AreEqual(1.25, s.Players[0].ShockRadius.ToDouble(), 0.02, "held a second: 1.25 units (it grows from nothing, full in 3.6 s)");
             _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput), default(PlayerInput) });
             _sim.Step(s, new PlayerInput[3]);
             Assert.Less(s.Players[0].ShockRadius.ToDouble(), 0.05, "a tap: next to nothing");
             Assert.AreEqual(2, s.Players[0].Shocks, "no cooldown: another straight away");
             for (var t = 0; t < 120 * 7; t++) _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput), default(PlayerInput) });
+            Assert.AreEqual(3, s.Players[0].Shocks, "a full charge goes off by itself, once while the button stays held");
+            Assert.AreEqual(4.5, s.Players[0].ShockRadius.ToDouble(), 0.01, "held 3.6 s: 4.5 units, no bigger");
             _sim.Step(s, new PlayerInput[3]);
-            Assert.AreEqual(6.0, s.Players[0].ShockRadius.ToDouble(), 0.01, "held 3.6 s or more: 6 units, no bigger");
+            Assert.AreEqual(3, s.Players[0].Shocks, "letting go after it went off fires nothing more");
+            for (var t = 0; t < 30; t++) _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput), default(PlayerInput) });
+            _sim.Step(s, new PlayerInput[3]);
+            Assert.AreEqual(4, s.Players[0].Shocks, "after letting go a new one grows again");
         }
 
         [Test]
@@ -3691,6 +3702,7 @@ namespace UltraPuck.Tests
                 {
                     s.Players[1].Pos = At(1.2, -6); s.Players[1].Vel = FixVec2.Zero;
                     sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+                    if (s.Players[0].Shocks > 0) return s.Players[1].Vel.X.ToDouble(); // a full charge goes off by itself
                 }
                 s.Players[1].Pos = At(1.2, -6); s.Players[1].Vel = FixVec2.Zero;
                 sim.Step(s, new PlayerInput[2]);
@@ -4180,6 +4192,56 @@ namespace UltraPuck.Tests
             _lib.Recompute(s);
             _sim.FaceOff(s);
             Assert.AreEqual(0, s.Rocks.Length, "no extra puck without the card");
+        }
+
+        /// <summary>The extra puck from More Pucks is knocked along by a Puck Gun shot, like the puck.</summary>
+        [Test]
+        public void PuckGunKnocksTheExtraPuckToo()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.puckgun");
+            Give(s, 1, "ultrapuck.morepucks");
+            _sim.FaceOff(s);
+            Assert.AreEqual(1, s.Rocks.Length, "an extra puck");
+            Play(s);
+            s.PuckPos = At(14, 8); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
+            s.Players[0].Pos = At(-4, -6); s.Players[0].Facing = FixVec2.Right; s.Players[0].Vel = FixVec2.Zero;
+            s.Players[1].Pos = At(0, 6); s.Players[1].Vel = FixVec2.Zero;
+            s.Rocks[0].Pos = At(0, -6); s.Rocks[0].Vel = FixVec2.Zero; s.Rocks[0].Carrier = -1; s.Rocks[0].Touch = -1;
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Assert.AreEqual(1, s.Shots.Length, "fired");
+            Run(s, 60, default(PlayerInput), default(PlayerInput));
+            Assert.AreEqual(0, s.Shots.Length, "the shot hit something");
+            Assert.Greater(s.Rocks[0].Pos.X.ToDouble(), 0.5, "the extra puck was knocked along");
+            Assert.AreEqual(0, s.Rocks[0].Touch, "and counts as touched by the shooter");
+        }
+
+        /// <summary>The extra puck from More Pucks bounces off a pylon goalie, like the puck.</summary>
+        [Test]
+        public void TheExtraPuckBouncesOffPylonGoalies()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.pylongoalie");
+            Give(s, 1, "ultrapuck.morepucks");
+            _sim.FaceOff(s);
+            Assert.AreEqual(1, s.Rocks.Length, "an extra puck");
+            Assert.AreEqual(1, s.Pylons.Length, "a pylon goalie");
+            Play(s);
+            var py = s.Pylons[0];
+            var toward = (_sim.Map.PuckSpot - py.Pos).Normalized;
+            s.PuckPos = _sim.Map.PuckSpot - toward * Fix.FromInt(6); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
+            for (var k = 0; k < s.Players.Length; k++) { s.Players[k].Pos = _sim.Map.PuckSpot + new FixVec2(Fix.Zero, Fix.FromInt(k == 0 ? 5 : -5)); s.Players[k].Vel = FixVec2.Zero; }
+            s.Rocks[0].Pos = py.Pos + toward * (py.Radius + Fix.FromInt(2));
+            s.Rocks[0].Vel = -toward * Fix.FromInt(8);
+            s.Rocks[0].Carrier = -1;
+            var closest = 1000.0;
+            for (var t = 0; t < 60; t++)
+            {
+                _sim.Step(s, new PlayerInput[2]);
+                closest = System.Math.Min(closest, (s.Rocks[0].Pos - s.Pylons[0].Pos).Length.ToDouble());
+            }
+            Assert.GreaterOrEqual(closest, (s.Pylons[0].Radius + _sim.T.PuckRadius).ToDouble() - 0.05, "never went into the pylon");
+            Assert.Greater(FixVec2.Dot(s.Rocks[0].Vel, toward).ToDouble(), 0.1, "it bounced back off it");
         }
 
         [Test]

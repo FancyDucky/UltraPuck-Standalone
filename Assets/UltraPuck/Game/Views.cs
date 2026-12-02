@@ -254,6 +254,10 @@ namespace UltraPuck.Game
             _boostRing = Draw.Make("Boosted", Root.transform, Draw.Ring(radius * 1.55f, radius * 1.72f, 1f, new Color(1f, 0.62f, 0.3f, 0.85f)), 9).gameObject;
             _shockRing = Draw.Make("ShockCharge", Root.transform, Draw.Disc(1f, new Color(0.3f, 0.6f, 1f, 0.22f), 72), 6).gameObject;
             _shockRing.SetActive(false);
+            // Settings > Graphics > Player glow: a soft glow on the ice round your own player
+            _haloMesh = Draw.SoftDisc(radius * 2.6f, Color.clear, Color.clear);
+            _halo = Draw.Make("Halo", Root.transform, _haloMesh, 5).gameObject;
+            _halo.SetActive(false);
 
             _slowRoot = new GameObject("Slowed").transform;
             _slowRoot.SetParent(Root.transform, false);
@@ -438,6 +442,28 @@ namespace UltraPuck.Game
             if (accent != _accent && _symbolMesh != null) { _accent = accent; Draw.Recolor(_symbolMesh, accent); }
         }
 
+        private readonly GameObject _halo;
+        private readonly Mesh _haloMesh;
+        private bool _glowWanted, _faint;
+        private Color _haloColour = Color.clear;
+
+        /// <summary>Player glow (Settings): a soft glow round this player in their own colour (not while they're a faint ghost).</summary>
+        public void Glow(bool on)
+        {
+            _glowWanted = on;
+            var show = on && !_faint;
+            if (_halo.activeSelf != show) _halo.SetActive(show);
+            if (!show) return;
+            var c = Color.Lerp(_ownBody, Color.white, 0.4f);
+            c.a = 0.75f;
+            if (c == _haloColour) return;
+            _haloColour = c;
+            var cols = _haloMesh.colors;
+            cols[0] = c;
+            for (var k = 1; k < cols.Length; k++) cols[k] = Palette.Clear(c);
+            _haloMesh.colors = cols;
+        }
+
         public void Disguise(float own, float rage = 0f, float counter = 0f)
         {
             own = Mathf.Clamp01(own);
@@ -578,6 +604,7 @@ namespace UltraPuck.Game
         {
             if (Root.activeSelf == hidden) Root.SetActive(!hidden);
             if (hidden) return;
+            if (_faint != faint) { _faint = faint; Glow(_glowWanted); }
             if (_squash.gameObject.activeSelf == faint) _squash.gameObject.SetActive(!faint);
             if (_shadow.activeSelf == faint) _shadow.SetActive(!faint);
             if (_ghost.activeSelf != faint) _ghost.SetActive(faint);
@@ -1271,6 +1298,9 @@ namespace UltraPuck.Game
             }
             _glow = Draw.SoftDisc(radius * 1.6f, Color.white, Palette.Clear(Color.white));
             _solid[0] = Draw.Make("Glow", Root.transform, _glow, 31).gameObject;
+            // Settings > Graphics > Puck glow: a big bright glow on the ice under the puck
+            _halo = Draw.Make("Halo", Root.transform, Draw.SoftDisc(radius * PuckHaloSize, PuckHaloColour, Palette.Clear(PuckHaloColour)), 5).gameObject;
+            _halo.SetActive(false);
             _solid[1] = Draw.Make("Edge", Root.transform, Draw.Disc(radius, Palette.PuckEdge), 32).gameObject;
             _solid[2] = Draw.Make("Fill", Root.transform, Draw.Disc(radius * 0.68f, Palette.Puck), 33).gameObject;
             // Invisible Shot: just an outline (for the shooter's team)
@@ -1279,6 +1309,10 @@ namespace UltraPuck.Game
         }
 
         private readonly GameObject[] _solid = new GameObject[3];
+        private readonly GameObject _halo;
+        /// <summary>Puck glow (Settings): how big round the puck, and its colour in the middle.</summary>
+        public const float PuckHaloSize = 4f;
+        public static readonly Color PuckHaloColour = new Color(1f, 0.97f, 0.75f, 0.7f);
         private Color _fill = Palette.Puck, _edge = Palette.PuckEdge;
 
         /// <summary>The puck's colours for this rink (brighter on the underwater one); the usual ones for null.</summary>
@@ -1334,6 +1368,8 @@ namespace UltraPuck.Game
         {
             if (!Root.activeSelf) return;
             Tint(team);
+            var halo = Settings.PuckGlow && _ghostMode == 0;
+            if (_halo.activeSelf != halo) _halo.SetActive(halo);
             // a jump (face-off) starts the trail again instead of drawing a streak across the rink
             if (_historyCount > 0 && (pos - _history[0]).sqrMagnitude > 4f) _historyCount = 0;
             Root.transform.localPosition = new Vector3(pos.x, pos.y, 0f);
@@ -1721,6 +1757,7 @@ namespace UltraPuck.Game
                         pgo.transform.SetParent(_parent, false);
                         Draw.Make("Shadow", pgo.transform, Draw.Disc(puckRadius * 1.05f, Palette.Shadow), 7).transform.localPosition = new Vector3(puckRadius * 0.15f, -puckRadius * 0.28f, 0f);
                         Draw.Make("Glow", pgo.transform, Draw.SoftDisc(puckRadius * 1.6f, new Color(1f, 1f, 1f, 0.3f), Palette.Clear(Color.white)), 31);
+                        Draw.Make("Halo", pgo.transform, Draw.SoftDisc(puckRadius * PuckView.PuckHaloSize, PuckView.PuckHaloColour, Palette.Clear(PuckView.PuckHaloColour)), 5);
                         Draw.Make("Edge", pgo.transform, Draw.Disc(puckRadius, Palette.PuckEdge), 32);
                         Draw.Make("Fill", pgo.transform, Draw.Disc(puckRadius * 0.68f, Palette.Puck), 33);
                         while (_dims.Count <= k) _dims.Add(null);
@@ -1730,6 +1767,8 @@ namespace UltraPuck.Game
                     }
                     _pool[k].SetActive(true);
                     _pool[k].transform.localPosition = new Vector3(rk.Pos.X.ToFloat(), rk.Pos.Y.ToFloat(), 0f);
+                    var ph = _pool[k].transform.Find("Halo");
+                    if (ph != null && ph.gameObject.activeSelf != Settings.PuckGlow) ph.gameObject.SetActive(Settings.PuckGlow);
                     continue;
                 }
                 var owner = rk.Owner;

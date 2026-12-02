@@ -306,7 +306,7 @@
       "color": "#A86BFF",
       "flavor": "Woah Nelly!",
       "face": [
-        { "label": "Range", "value": "[good]6 units[/]" },
+        { "label": "Range", "value": "[good]4.5 units[/]" },
         { "label": "Charge Time", "value": "[good]3.6 s[/]" },
         { "label": "Knockback", "value": "[good]up to x3.5[/]" }
       ],

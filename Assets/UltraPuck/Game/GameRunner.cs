@@ -1961,10 +1961,57 @@ namespace UltraPuck.Game
                 yield return Shot("agent-fading");
                 yield return new WaitForSecondsRealtime(1.2f);
                 yield return Shot("agent-back");
+                GoMainMenu();
+                // with nobody on the other team at this PC, Ava keeps her own colour on her own screen (Cleo and Dex,
+                // bots here, would still see her in blue on theirs)
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0, Name = "Ava" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Colour = 0, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return null;
+                _state.Players[0].Cards = new[] { _sim.Cards.ById("ultrapuck.doubleagent").Index };
+                _sim.Cards.Recompute(_state);
+                _sim.FaceOff(_state);
+                yield return new WaitForSecondsRealtime(1f);
+                yield return Shot("agent-own-colour");
                 _shotNoInput = false;
                 _shotWholeRink = false;
                 GoMainMenu();
                 UseMap(startMap, false);
+            }
+
+            if (want("glow"))
+            {
+                // Settings > Graphics > Puck glow and Player glow (shown for the pictures only, nothing saved): you
+                // (the keyboard player, red) and the puck, plus an extra puck from More Pucks
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Colour = 0, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return null;
+                _shotNoInput = true;
+                _state.Players[2].Cards = new[] { _sim.Cards.ById("ultrapuck.morepucks").Index };
+                _sim.Cards.Recompute(_state);
+                _sim.FaceOff(_state);
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return Shot("glow-off");
+                Settings.ShotGlows = true;
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return Shot("glow-countdown");
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(1.5f);
+                yield return Shot("glow-play");
+                Settings.ShotGlows = false;
+                _shotNoInput = false;
+                GoMainMenu();
             }
 
             if (want("clip"))
@@ -2481,7 +2528,7 @@ namespace UltraPuck.Game
             // (screenshot runs take no input at all: a controller in use by a game the owner is playing mustn't change things, or saved settings)
             LocalPlayers.Blocked = SteamNet.OverlayOpen || _music.Busy || ShotDir != null;
             InputMode.Update();
-            if (Updater.Busy) { AttractUpdate(); UpdateCamera(false); return; } // updating: the bots play on behind, nothing else
+            if (Updater.Busy) { Cursor.visible = true; KeepMouseIn(false); AttractUpdate(); UpdateCamera(false); return; } // updating: the bots play on behind, nothing else
             var playing = _mode == Mode.Match || (_mode == Mode.Online && OnlinePlaying);
             WireMouseAim(playing);
             if (_mode == Mode.Editor)
@@ -2599,8 +2646,14 @@ namespace UltraPuck.Game
             // reticle in a match (KBM); system cursor for menus and the card pick
             var reticle = playing && !open && !InputMode.Pad && _local.AnyKeyboardHuman();
             _hud.Reticle = reticle;
-            if (menus || cards) Cursor.visible = true;
-            else if (reticle) Cursor.visible = false;
+            // the one place the pointer is shown or hidden (it used to be left hidden after a match, e.g. back in the lobby):
+            // always shown off the ice (menus, lobbies, players screens) and over menus / the card pick; hidden under the
+            // reticle; otherwise in a match shown only while the mouse and keyboard were used last
+            bool show;
+            if (!playing || open) show = true;
+            else if (reticle) show = false;
+            else show = InputMode.Current == InputMode.Family.Keyboard;
+            if (Cursor.visible != show) Cursor.visible = show;
             KeepMouseIn(reticle);
         }
 
@@ -5108,7 +5161,9 @@ namespace UltraPuck.Game
                 _players[i].Paint(Cosmetics.Body(colours, pb.Team), Cosmetics.Accent(colours));
                 // online lag: dimmed with a black line through them while their controls aren't arriving (eased in and out)
                 _players[i].Lag = Mathf.MoveTowards(_players[i].Lag, pb.Lagging ? 1f : 0f, Clock.Dt * 6f);
-                _players[i].Disguise(DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
+                // a Double Agent keeps their own colours on their own screen (unless someone on the other team shares it)
+                _players[i].Disguise(SeesOwnName(b, i) ? 1f : DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
+                _players[i].Glow(Settings.PlayerGlow && IsLocalPerson(i));
                 // RAGE: the meter, for the person holding the card only
                 if (pb.Stats.Rage > 0 && IsLocalPerson(i))
                     _hud.Rages.Add(new Hud.RageBar

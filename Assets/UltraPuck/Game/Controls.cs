@@ -166,6 +166,20 @@ namespace UltraPuck.Game
             PlayerPrefs.SetInt("bind_pad_" + (int)a, (int)p);
         }
 
+        /// <summary>The key shown in button pictures: the main one, or the alternative when there's no main one.</summary>
+        public static Key MainKey(Act a)
+        {
+            var k = KeyOf(a);
+            return k != Key.None ? k : Key2Of(a);
+        }
+
+        /// <summary>The controller button shown in button pictures: the main one, or the second when there's no main one.</summary>
+        public static Pad MainPad(Act a)
+        {
+            var p = PadOf(a);
+            return p != Pad.None ? p : Pad2Of(a);
+        }
+
         /// <summary>Optional second pad button (shoulders for shoot / charge by default).</summary>
         public static Pad Pad2Of(Act a)
         {
