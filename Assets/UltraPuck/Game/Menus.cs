@@ -129,6 +129,8 @@ namespace UltraPuck.Game
         private bool _settingsFromLobby;
         private int _focus, _tab;
         private float _openedAt, _focusY = -1f, _tabX = -1f;
+        // swapping between Settings and Match settings (Y / Tab): no pop-in, the panel's height glides from the old one
+        private float _swapAt = -10f, _swapFromH, _lastPanelH;
         private string _subtitle = "";
 
         private static readonly string[] Tabs = { "Graphics", "Gameplay", "Camera", "Sound", "Controls", "Match" };
@@ -294,7 +296,7 @@ namespace UltraPuck.Game
             switch (_tab)
             {
                 case 0:
-                    _rows.Add(Choice("Window", Settings.WindowNames, () => (int)Settings.WindowMode, v => Settings.WindowMode = (Settings.Window)v));
+                    if (!Application.isMobilePlatform) _rows.Add(Choice("Window", Settings.WindowNames, () => (int)Settings.WindowMode, v => Settings.WindowMode = (Settings.Window)v));
                     var sizes = Settings.Resolutions();
                     var sizeNames = new string[sizes.Length];
                     for (var k = 0; k < sizes.Length; k++) sizeNames[k] = sizes[k].x + " × " + sizes[k].y;
@@ -393,6 +395,9 @@ namespace UltraPuck.Game
 
         private void ControlsRows()
         {
+            if (TouchControls.Possible)
+                _rows.Add(Choice("Touch controls", Settings.TouchNames, () => Settings.TouchControls, v => Settings.TouchControls = v,
+                    "The stick and buttons drawn on the screen. Auto: hidden while a controller is connected (like a handheld's own buttons)."));
             _rows.Add(Switch("Auto swap to bots", () => Settings.AutoSwapBots, v => Settings.AutoSwapBots = v,
                 "When a bot on your team picks up the puck, you take over that bot."));
             _rows.Add(Choice("Dash direction", new[] { "Where you move", "Where you look" }, () => Settings.DashWhereMoving ? 0 : 1, v => Settings.DashWhereMoving = v == 0,
@@ -417,7 +422,7 @@ namespace UltraPuck.Game
             size.Step = d => Settings.CrosshairSize = Settings.CrosshairSize + d * 10;
             _rows.Add(size);
             _rows.Add(Choice("Crosshair colour", Settings.ReticleColourNames, () => Settings.ReticleColour, v => Settings.ReticleColour = v));
-            _rows.Add(Choice("Keep mouse in window", Settings.KeepMouseNames, () => Settings.KeepMouseIn, v => Settings.KeepMouseIn = v,
+            if (!Application.isMobilePlatform) _rows.Add(Choice("Keep mouse in window", Settings.KeepMouseNames, () => Settings.KeepMouseIn, v => Settings.KeepMouseIn = v,
                 "Stops the mouse leaving the game's window, so a click can't land on another monitor. Alt + Tab still gets you out."));
             foreach (Controls.Act a in Enum.GetValues(typeof(Controls.Act)))
             {
@@ -979,15 +984,18 @@ namespace UltraPuck.Game
         private void SwapWindows()
         {
             Sound.Move();
-            if (Current == Page.Match) { _kickArmed = -1; OpenUserSettings(); return; }
-            if (_settingsFromMatch)
+            if (Current == Page.Match) { _kickArmed = -1; OpenUserSettings(); }
+            else if (_settingsFromMatch)
             {
                 _settingsFromMatch = false;
-                Current = Page.Match; _focus = 0; _first = 0; _openedAt = Time.unscaledTime; _focusY = -1f;
+                Current = Page.Match; _focus = 0; _first = 0; _focusY = -1f;
                 _openedFrame = Time.frameCount;
-                return;
             }
-            OpenMatch(false);
+            else OpenMatch(false);
+            // the window is already open: no pop-in again (it bounced), just the height easing to the new page's
+            _openedAt = Time.unscaledTime - 10f;
+            _swapAt = Time.unscaledTime;
+            _swapFromH = _lastPanelH;
         }
 
         private void OpenUserSettings()
@@ -1029,8 +1037,10 @@ namespace UltraPuck.Game
             PlayerPrefs.Save();
             if (Current == Page.Settings && _settingsFromMatch)
             {
+                // Settings and Match settings are two sides of one window (Y / Tab flips them): Back leaves both, to
+                // the pause menu (or the lobby the match settings were opened from), not back to the other side
                 _settingsFromMatch = false;
-                Current = Page.Match; _focus = 0; _first = 0; _openedAt = Time.unscaledTime; _focusY = -1f;
+                if (MatchFromLobby) Close(); else ToPause();
                 return;
             }
             if (Current == Page.Settings && !_settingsFromLobby) { Current = Page.Pause; _focus = 0; _openedAt = Time.unscaledTime; _focusY = -1f; }
@@ -1223,6 +1233,9 @@ namespace UltraPuck.Game
             var playersPage = Current == Page.Players;
             var tabbedMatch = Current == Page.Match;
             var panelH = top + (pause ? _rows.Count : tabbedMatch ? Mathf.Min(MaxVisible, MatchRowsMax()) : matchPage ? Mathf.Min(MaxVisible, _rows.Count) : Mathf.Min(MaxVisible, SettingsRows())) * (rowH + 8f) + (pause ? 30f : 92f);
+            var swapT = (Time.unscaledTime - _swapAt) / 0.18f;
+            if (swapT < 1f && _swapFromH > 0f) panelH = Mathf.Lerp(_swapFromH, panelH, Ui.EaseOut(swapT));
+            _lastPanelH = panelH;
             // long pages (the card list) scroll: keep the focused row in view
             var visible = pause ? _rows.Count : Mathf.Min(MaxVisible, _rows.Count);
             if (_focus != _firstFocus)
@@ -1556,22 +1569,15 @@ namespace UltraPuck.Game
             var clicked = enabled && r.Contains(mouse) && !ListenBlocksClicks && Ui.TakeClick();
             // a right click on a binding row: bind its alternative
             if (enabled && row.AltPress != null && r.Contains(mouse) && !ListenBlocksClicks && TakeRightClick()) { Sound.Select(); row.AltPress(); }
+            // a right click on a stepper (a value with arrows): the one before / one less
+            else if (enabled && row.Value != null && row.Step != null && row.Get01 == null && r.Contains(mouse) && !ListenBlocksClicks && TakeRightClick()) { row.Step(-1); Sound.Step(-1); }
 
             if (pause && row.Value != null && row.Step != null)
             {
-                // (free play's bots and rink) "Bots:  ‹ 3 ›": small arrows either side of the value, so it's clear it changes
-                var style = Ui.Font(21, focused, TextAnchor.MiddleLeft);
-                var lab = row.Label + ":  ";
-                var val = row.Value();
-                var wl = style.CalcSize(new GUIContent(lab)).x;
-                var wv = style.CalcSize(new GUIContent(val)).x;
-                const float arrowW = 16f, gapA = 8f;
-                var x0 = r.center.x - (wl + arrowW + gapA + wv + gapA + arrowW) / 2f;
-                var arrowCol = new Color(textCol.r, textCol.g, textCol.b, textCol.a * 0.6f);
-                Ui.Label(new Rect(x0, r.y, wl + 4f, r.height), lab, style, textCol);
-                Ui.Label(new Rect(x0 + wl, r.y - 1f, arrowW, r.height), "‹", Ui.Font(24, false, TextAnchor.MiddleCenter), arrowCol);
-                Ui.Label(new Rect(x0 + wl + arrowW + gapA, r.y, wv + 4f, r.height), val, style, textCol);
-                Ui.Label(new Rect(x0 + wl + arrowW + gapA + wv + gapA, r.y - 1f, arrowW, r.height), "›", Ui.Font(24, false, TextAnchor.MiddleCenter), arrowCol);
+                // (free play's bots and rink) "Bots:  3" centred, with a triangle just inside each end of the button,
+                // so it's clear it changes (left half: down, right half: up)
+                Ui.StepArrows(r, new Color(textCol.r, textCol.g, textCol.b, textCol.a * 0.75f));
+                Ui.Label(r, row.Label + ":  " + row.Value(), Ui.Font(21, focused, TextAnchor.MiddleCenter), textCol);
                 if (clicked) { var d = mouse.x < r.center.x ? -1 : 1; row.Step(d); Sound.Step(d); }
                 return;
             }
@@ -1629,9 +1635,11 @@ namespace UltraPuck.Game
             else if (row.Value != null && row.Step != null)
             {
                 var col = textCol;
-                Ui.Label(new Rect(right.x, r.y, right.width, r.height), "‹", Ui.Font(26, false, TextAnchor.MiddleLeft), new Color(col.r, col.g, col.b, col.a * 0.6f));
-                Ui.Label(new Rect(right.x, r.y, right.width, r.height), row.Value(), Ui.Font(18, focused, TextAnchor.MiddleCenter), col);
-                Ui.Label(new Rect(right.x, r.y, right.width, r.height), "›", Ui.Font(26, false, TextAnchor.MiddleRight), new Color(col.r, col.g, col.b, col.a * 0.6f));
+                // the value centred between two triangles: the right one just inside the row's right end, the left
+                // one as far in from where the value's half of the row starts
+                var area = new Rect(right.x - Ui.ArrowInset, r.y, r.xMax - right.x + Ui.ArrowInset, r.height);
+                Ui.StepArrows(area, new Color(col.r, col.g, col.b, col.a * 0.75f));
+                Ui.Label(area, row.Value(), Ui.Font(18, focused, TextAnchor.MiddleCenter), col);
                 if (clicked) { var d = mouse.x < right.center.x ? -1 : 1; row.Step(d); Sound.Step(d); }
             }
             else if (row.Value != null)

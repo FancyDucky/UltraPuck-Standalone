@@ -213,6 +213,58 @@ namespace UltraPuck.Game
 
         public static void Fill(Color c) { Box(new Rect(0f, 0f, W, H), c, 0f); }
 
+        private static Texture2D _arrow;
+
+        /// <summary>
+        /// A solid triangle filling <paramref name="r"/>, pointing left (<paramref name="dir"/> &lt; 0) or right: the
+        /// arrows on value steppers. One smooth texture, so its edges stay soft at any size.
+        /// </summary>
+        public static void Arrow(Rect r, int dir, Color c)
+        {
+            if (Event.current.type != EventType.Repaint || r.width <= 0f) return;
+            if (_arrow == null)
+            {
+                const int n = 128;
+                const float lo = 2f, hi = n - 2f;
+                _arrow = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, hideFlags = HideFlags.DontSave };
+                var px = new Color32[n * n];
+                // pointing right: corners (lo, lo), (lo, hi), (hi, n/2); each pixel's alpha is how far inside the nearest edge it is
+                var a = new Vector2(lo, lo); var b = new Vector2(lo, hi); var tip = new Vector2(hi, n / 2f);
+                // (a -> tip -> b goes anticlockwise, so each edge's left-hand normal points inside)
+                var e1 = new Vector2(-(tip.y - a.y), tip.x - a.x).normalized; // the lower edge, a -> tip
+                var e2 = new Vector2(-(b.y - tip.y), b.x - tip.x).normalized; // the upper edge, tip -> b
+                for (var y = 0; y < n; y++)
+                for (var x = 0; x < n; x++)
+                {
+                    var p = new Vector2(x + 0.5f, y + 0.5f);
+                    var d = Mathf.Min(p.x - lo, Mathf.Min(Vector2.Dot(p - a, e1), Vector2.Dot(p - tip, e2)));
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(d + 0.5f)));
+                }
+                _arrow.SetPixels32(px);
+                _arrow.Apply(true);
+            }
+            var old = GUI.color;
+            GUI.color = c;
+            if (dir < 0) GUI.DrawTextureWithTexCoords(r, _arrow, new Rect(1f, 0f, -1f, 1f));
+            else GUI.DrawTexture(r, _arrow);
+            GUI.color = old;
+        }
+
+        /// <summary>Size of the stepper arrows (<see cref="StepArrows"/>): width, height, and the gap to the edge.</summary>
+        public const float ArrowW = 13f, ArrowH = 20f, ArrowInset = 16f;
+
+        /// <summary>
+        /// A value stepper's two arrows: solid triangles just inside the left and right edges of <paramref name="r"/>
+        /// (the value goes centred between them).
+        /// </summary>
+        public static void StepArrows(Rect r, Color c, float scale = 1f)
+        {
+            float aw = ArrowW * scale, ah = ArrowH * scale, inset = ArrowInset * scale;
+            var y = r.center.y - ah / 2f;
+            Arrow(new Rect(r.x + inset, y, aw, ah), -1, c);
+            Arrow(new Rect(r.xMax - inset - aw, y, aw, ah), 1, c);
+        }
+
         // ------------------------------------------------------------------ text
 
         /// <summary>While set (the players screens): every label is bold and has no drop shadow.</summary>

@@ -95,6 +95,98 @@ namespace UltraPuck.Editor
             if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
         }
 
+        private const string AndroidOutput = "Builds/Android/UltraPuck.apk";
+        private const string AndroidListFile = "files.txt"; // GamePaths.ListFile (internal to the game)
+
+        /// <summary>
+        /// Ultra Puck > Build Android, or -executeMethod UltraPuck.Editor.BuildScript.BuildAndroid (Tools/build-android.ps1).
+        /// Only on request: the release (Tools/release.ps1) doesn't build it. Puts an installable APK in
+        /// Builds/Android/UltraPuck.apk (or env var ULTRAPUCK_ANDROID_OUT, a folder), signed with this PC's debug key
+        /// (so updates install over each other only when built on the same PC). IL2CPP + ARM64 (Mono can't do 64-bit
+        /// Android), landscape only. Needs Unity's Android Build Support module (with the SDK, NDK and OpenJDK).
+        /// Leaves the editor switched back to Windows afterwards.
+        /// </summary>
+        [MenuItem("Ultra Puck/Build Android (APK)")]
+        public static void BuildAndroid()
+        {
+            Prepare();
+            var version = File.Exists("version.txt") ? File.ReadAllText("version.txt").Trim() : "0.0.0";
+            PlayerSettings.bundleVersion = version;
+            PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.ultrapuck.game");
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Minimal);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+            PlayerSettings.Android.bundleVersionCode = VersionCode(version);
+            PlayerSettings.Android.forceInternetPermission = true; // online by IP
+            PlayerSettings.Android.useCustomKeystore = false;      // the debug key: an APK to sideload
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            EditorUserBuildSettings.buildAppBundle = false;
+
+            var output = AndroidOutput;
+            var dir = System.Environment.GetEnvironmentVariable("ULTRAPUCK_ANDROID_OUT");
+            if (!string.IsNullOrEmpty(dir)) output = Path.Combine(dir, "UltraPuck.apk");
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+
+            // the list of StreamingAssets files, packed with them: the game copies them out of the APK at first start
+            // (GamePaths.Unpack), since Android can't list or read files inside the APK with System.IO
+            var list = Path.Combine("Assets/StreamingAssets", AndroidListFile);
+            WriteFileList(list, version);
+            BuildReport report;
+            try
+            {
+                report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = new[] { ScenePath },
+                    locationPathName = output,
+                    target = BuildTarget.Android,
+                    targetGroup = BuildTargetGroup.Android,
+                    options = BuildOptions.None,
+                });
+            }
+            finally
+            {
+                File.Delete(list);
+                if (File.Exists(list + ".meta")) File.Delete(list + ".meta");
+            }
+            var ok = report.summary.result == BuildResult.Succeeded;
+            Debug.Log("Ultra Puck Android build: " + report.summary.result + " (" + report.summary.totalErrors + " errors) -> " + Path.GetFullPath(output));
+            // back to Windows, so the next ordinary build (and opening the editor) doesn't have to switch first
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64);
+            if (Application.isBatchMode) EditorApplication.Exit(ok ? 0 : 1);
+        }
+
+        /// <summary>0.1.98 -> 10098: Android wants a whole number that goes up with every version.</summary>
+        private static int VersionCode(string version)
+        {
+            var parts = version.Split('.');
+            int a = 0, b = 0, c = 0;
+            if (parts.Length > 0) int.TryParse(parts[0], out a);
+            if (parts.Length > 1) int.TryParse(parts[1], out b);
+            if (parts.Length > 2) int.TryParse(parts[2], out c);
+            return System.Math.Max(1, a * 1000000 + b * 10000 + c);
+        }
+
+        private static void WriteFileList(string list, string version)
+        {
+            var root = "Assets/StreamingAssets";
+            var sb = new System.Text.StringBuilder();
+            sb.Append(version).Append(' ').Append(System.DateTime.UtcNow.Ticks).Append('\n'); // the stamp: a new build unpacks again
+            var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
+            System.Array.Sort(files, System.StringComparer.Ordinal);
+            foreach (var f in files)
+            {
+                if (f.EndsWith(".meta") || Path.GetFileName(f) == AndroidListFile) continue;
+                sb.Append(f.Substring(root.Length + 1).Replace('\\', '/')).Append('\n');
+            }
+            File.WriteAllText(list, sb.ToString());
+        }
+
         /// <summary>Makes sure the scene, the flat material and the player settings exist (safe to run any time).</summary>
         [MenuItem("Ultra Puck/Set Up Project")]
         public static void Prepare()

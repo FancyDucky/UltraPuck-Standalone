@@ -393,7 +393,7 @@ namespace UltraPuck.Game
         private static string SongFile(string song)
         {
             if (string.IsNullOrEmpty(song)) return null;
-            var dir = System.IO.Path.Combine(UnityEngine.Application.streamingAssetsPath, "ClipMusic");
+            var dir = System.IO.Path.Combine(GamePaths.Streaming, "ClipMusic");
             foreach (var ext in new[] { ".mp3", ".wav", ".m4a" })
             {
                 var f = System.IO.Path.Combine(dir, song + ext);

@@ -184,7 +184,7 @@ namespace UltraPuck.Game
         // ------------------------------------------------------------------ the folder
 
         /// <summary>Custom_Arenas, next to the game (the project folder in the editor).</summary>
-        public static string Folder { get { return Path.Combine(Path.GetDirectoryName(Application.dataPath), "Custom_Arenas"); } }
+        public static string Folder { get { return Path.Combine(GamePaths.Beside, "Custom_Arenas"); } }
         /// <summary>Arenas downloaded from hosts (kept so the next game with them starts straight away; not offered to pick).</summary>
         public static string Downloads { get { return Path.Combine(Folder, "_downloaded"); } }
 

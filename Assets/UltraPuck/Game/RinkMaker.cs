@@ -17,7 +17,7 @@ namespace UltraPuck.Game
             {
                 // (screenshot runs use their own folder: ULTRAPUCK_RINK_DIR)
                 var dir = Environment.GetEnvironmentVariable("ULTRAPUCK_RINK_DIR");
-                return !string.IsNullOrEmpty(dir) ? dir : Path.Combine(Path.GetDirectoryName(Application.dataPath), "Custom_Rinks");
+                return !string.IsNullOrEmpty(dir) ? dir : Path.Combine(GamePaths.Beside, "Custom_Rinks");
             }
         }
 

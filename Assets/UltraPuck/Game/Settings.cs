@@ -100,6 +100,14 @@ namespace UltraPuck.Game
         {
             QualitySettings.vSyncCount = VSync ? 1 : 0;
             Application.targetFrameRate = VSync || FpsCap <= 0 ? -1 : FpsCap;
+            if (Application.isMobilePlatform)
+            {
+                // phones: -1 means 30 fps there, and V-Sync is always on: run at the screen's own rate; no windows
+                if (Application.targetFrameRate <= 0) Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));
+                var phone = Resolution;
+                if (phone.x > 0 && phone.y > 0 && (Screen.width != phone.x || Screen.height != phone.y)) Screen.SetResolution(phone.x, phone.y, FullScreenMode.FullScreenWindow);
+                return;
+            }
             var mode = WindowMode == Window.Fullscreen ? FullScreenMode.ExclusiveFullScreen
                 : WindowMode == Window.Borderless ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
             var want = Resolution;
@@ -222,6 +230,17 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("keep_mouse_in", Mathf.Clamp(value, 0, 2)); }
         }
 
+        /// <summary>
+        /// On-screen touch controls (phones and handhelds, <see cref="TouchControls"/>): 0 off, 1 auto (hidden while a
+        /// controller is connected, like a handheld's own buttons), 2 always on.
+        /// </summary>
+        public static readonly string[] TouchNames = { "Off", "Auto", "On" };
+        public static int TouchControls
+        {
+            get { return Mathf.Clamp(PlayerPrefs.GetInt("touch_controls", 1), 0, 2); }
+            set { PlayerPrefs.SetInt("touch_controls", Mathf.Clamp(value, 0, 2)); }
+        }
+
         /// <summary>The mouse pointer's size in percent: 50 .. 400 (100 is the normal size).</summary>
         public const int CursorMin = 50, CursorMax = 400;
         public static int CursorSize
@@ -285,10 +304,10 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("shared_controls", value ? 1 : 0); }
         }
 
-        /// <summary>A bot teammate that picks up the puck hands you over to them (true, the default).</summary>
+        /// <summary>A bot teammate that picks up the puck hands you over to them (off by default).</summary>
         public static bool AutoSwapBots
         {
-            get { return PlayerPrefs.GetInt("auto_swap_bots", 1) != 0; }
+            get { return PlayerPrefs.GetInt("auto_swap_bots", 0) != 0; }
             set { PlayerPrefs.SetInt("auto_swap_bots", value ? 1 : 0); }
         }
 
@@ -438,17 +457,17 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("wavedash_all", value ? 1 : 0); }
         }
 
-        /// <summary>Uncapped hits: the faster a check, the harder it lands, with no top limit. On by default.</summary>
+        /// <summary>Uncapped hits: the faster a check, the harder it lands, with no top limit. Off by default.</summary>
         public static bool NoSpeedCap
         {
-            get { return PlayerPrefs.GetInt("no_speed_cap", 1) != 0; }
+            get { return PlayerPrefs.GetInt("no_speed_cap", 0) != 0; }
             set { PlayerPrefs.SetInt("no_speed_cap", value ? 1 : 0); }
         }
 
-        /// <summary>Knocked flying: any knockback from the other team sends you flying (no puck, you bounce off them). On by default.</summary>
+        /// <summary>Knocked flying: any knockback from the other team sends you flying (no puck, you bounce off them). Off by default.</summary>
         public static bool KnockedFlying
         {
-            get { return PlayerPrefs.GetInt("knocked_flying", 1) != 0; }
+            get { return PlayerPrefs.GetInt("knocked_flying", 0) != 0; }
             set { PlayerPrefs.SetInt("knocked_flying", value ? 1 : 0); }
         }
 
@@ -591,7 +610,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class RulesView
     {
-        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal, WedgeOnly, NoSpeedCap = true, KnockedFlying = true;
+        public bool Rounds, Replays, MultiUtility, Carry, MultiChaos, WavedashForAll, RinkEveryGoal, WedgeOnly, NoSpeedCap, KnockedFlying;
         /// <summary>The host's random rink seed (0: none).</summary>
         public int RinkSeed;
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;

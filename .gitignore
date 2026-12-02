@@ -35,3 +35,6 @@ diag.xml
 
 # custom arena zips (the game makes this folder next to it; in the editor, here)
 /Custom_Arenas/
+
+# IL2CPP scratch folder from Android builds
+/.utmp/

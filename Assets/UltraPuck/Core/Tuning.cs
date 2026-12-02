@@ -328,12 +328,12 @@ namespace UltraPuck.Core
         /// Uncapped hits: how hard a check lands keeps growing with the checker's speed into the other player (twice as fast,
         /// twice as hard). Off: no harder past 1.5 dashes' speed (as before 0.1.98). Bit 16 of the rules byte after Knock-away.
         /// </summary>
-        public bool NoSpeedCap = true;
+        public bool NoSpeedCap; // (off by default)
         /// <summary>
         /// Knocked flying: any knockback from the other team (check, Puck Gun, Shockwave, Counter) sends you flying: no puck,
         /// and you bounce off that team, who don't move. Off: only RAGE's checks do. Bit 32 of the rules byte after Knock-away.
         /// </summary>
-        public bool KnockedFlying = true;
+        public bool KnockedFlying; // (off by default)
         /// <summary>The count before a face-off: 3, 2, 1, go.</summary>
         public Fix CountdownTime = Fix.FromInt(3);
         /// <summary>After a card pick: this long before the countdown starts, so the cards finish flying off first.</summary>

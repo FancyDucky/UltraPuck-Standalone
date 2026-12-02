@@ -2322,7 +2322,7 @@ namespace UltraPuck.Game
             {
                 try
                 {
-                    var path = System.IO.Path.Combine(Application.streamingAssetsPath, "Cards", "Slot", Names[n] + ".png");
+                    var path = System.IO.Path.Combine(GamePaths.Streaming, "Cards", "Slot", Names[n] + ".png");
                     if (!System.IO.File.Exists(path)) continue;
                     var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
                     if (!tex.LoadImage(System.IO.File.ReadAllBytes(path))) continue;

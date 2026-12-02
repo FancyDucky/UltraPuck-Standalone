@@ -59,7 +59,7 @@ namespace UltraPuck.Game
             if (Local.SettingsPressed()) { Sound.Select(); Runner.OpenMatchSettings(); return; }
             Runner.StepLobbyRink(Local.RinkPressed());
             Local.LobbyUpdate();
-            if (Local.LeaveLobbyHeld()) { Sound.Back(); Runner.GoMainMenu(); return; }
+            if (Local.LeaveLobbyHeld() || TakeBackClick()) { Sound.Back(); Runner.GoMainMenu(); return; }
             if (Local.HumanCount > 0 && Local.StartPressed()) Continue();
         }
 
@@ -262,7 +262,7 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(0, 0, w, h), Palette.Background, 0f); // a plain backdrop: the rink moving behind is too busy here
             VersusBackdrop(w, h, appear);
             Title(w, "LOCAL MATCH", "Up to " + LocalPlayers.MaxPlayers + " players, red against blue", appear);
-            BackHint(Local.NobodyLeaving, appear);
+            BackHint(Local.NobodyLeaving, appear, !Runner.MenusOpen);
 
             var tiles = new List<Tile>();
             var person = 0;
@@ -274,7 +274,7 @@ namespace UltraPuck.Game
                 tiles.Add(new Tile
                 {
                     Team = (s.Colour & 7) == 1 ? 1 : 0, Symbol = s.Symbol, Name = string.IsNullOrEmpty(s.Name) ? (s.Demo ? "Bot" : "P" + person) : s.Name,
-                    Tag = tag, Mine = !s.Demo, Ready = s.Demo || s.Ready, Bot = s.Demo, Device = s.Device, BotIndex = s.Demo ? bot++ : -1,
+                    Tag = tag, Mine = !s.Demo, Ready = s.Demo || s.Ready, Bot = s.Demo, Device = s.Device, BotIndex = s.Demo ? bot++ : -1, Place = s.Demo ? s.Place : 0,
                 });
             }
             var live = !Runner.MenusOpen;
@@ -288,10 +288,13 @@ namespace UltraPuck.Game
             if (Chip(new Rect(w / 2f + 10f, fy, 280f, 46f), ready ? "{start} Start match" : Local.HumanCount == 0 ? "Press {join} to join" : "Press {join} when ready", ready, true, live) && ready) Continue();
         }
 
-        /// <summary>Top left of the players screens: "Hold B to go back", with how far the hold has got.</summary>
-        public static void BackHint(float leaving, float appear)
+        /// <summary>
+        /// Top left of the players screens: "Hold B to go back", with how far the hold has got. Clicking it goes back
+        /// too (<paramref name="live"/>: not while a menu is open over the screen); read with <see cref="TakeBackClick"/>.
+        /// </summary>
+        public static void BackHint(float leaving, float appear, bool live)
         {
-            Glyphs.Hint(new Rect(28f, 22f, 420f, 30f), "Hold {back} to go back", 17, new Color(1f, 1f, 1f, 0.7f * appear), TextAnchor.MiddleLeft);
+            if (HintButton(new Rect(28f, 22f, 420f, 30f), "Hold {back} to go back", 17, appear, TextAnchor.MiddleLeft, live)) _backClicked = true;
             leaving = Mathf.Max(leaving, Hud.ShotLeaving);
             if (leaving <= 0.02f) return;
             var bar = new Rect(28f, 56f, 220f, 6f);
@@ -299,12 +302,32 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(bar.x, bar.y, bar.width * Mathf.Clamp01(leaving), bar.height), new Color(0.9f, 0.3f, 0.3f, 0.9f), 3f);
         }
 
+        private static bool _backClicked;
+
+        /// <summary>The back hint was clicked since the last call (the players screen's update leaves then).</summary>
+        public static bool TakeBackClick() { var b = _backClicked; _backClicked = false; return b; }
+
+        /// <summary>
+        /// A button hint (like "{invite} Invite friends") that can be clicked: brighter under the mouse. Returns true
+        /// when it's clicked (and <paramref name="live"/>).
+        /// </summary>
+        public static bool HintButton(Rect r, string text, int size, float appear, TextAnchor align, bool live)
+        {
+            var tw = Glyphs.Width(text, size) + 16f;
+            var x = align == TextAnchor.MiddleLeft ? r.x - 8f : align == TextAnchor.MiddleRight ? r.xMax - tw + 8f : r.center.x - tw / 2f;
+            var hit = new Rect(x, r.y - 4f, tw, r.height + 8f);
+            var over = live && hit.Contains(Ui.Mouse);
+            if (over) Ui.Box(hit, new Color(1f, 1f, 1f, 0.12f * appear), 10f);
+            Glyphs.Hint(r, text, size, new Color(1f, 1f, 1f, (over ? 1f : 0.7f) * appear), align);
+            return over && Ui.TakeClick();
+        }
+
         /// <summary>What the mouse did on the players screen: a left click on an empty place adds a bot there, a right click on a bot removes it.</summary>
         public static void BotClicks(LocalPlayers local, LobbyClick click)
         {
             var bots = local.Bots;
             if (bots == null) return;
-            if (click.AddTo >= 0) { if (bots.AddTo(click.AddTo)) Sound.Select(); else Sound.Deny(); }
+            if (click.AddTo >= 0) { if (bots.AddTo(click.AddTo, click.AddAt)) Sound.Select(); else Sound.Deny(); }
             if (click.RemoveBot >= 0 && click.RemoveBot < bots.Count) { bots.Remove(click.RemoveBot); Sound.Back(); }
         }
 
@@ -319,6 +342,20 @@ namespace UltraPuck.Game
             var pick = runner.CanPickLobbyRink && !runner.MenusOpen && pic.Contains(Ui.Mouse);
             if (pick && Ui.TakeClick()) runner.StepLobbyRink(1);
             else if (pick && TakeRightClick()) runner.StepLobbyRink(-1);
+            // a triangle either side of the picture (like the value steppers): click for the rink before / after
+            if (runner.CanPickLobbyRink)
+            {
+                const float scale = 1.6f;
+                float aw = Ui.ArrowW * scale, ah = Ui.ArrowH * scale, gapA = 10f; // (from the picture's white frame, 4 out)
+                for (var d = -1; d <= 1; d += 2)
+                {
+                    var ar = new Rect(d < 0 ? pic.x - 4f - gapA - aw : pic.xMax + 4f + gapA, pic.center.y - ah / 2f, aw, ah);
+                    var hit = new Rect(ar.x - 12f, ar.y - 16f, ar.width + 24f, ar.height + 32f);
+                    var over = !runner.MenusOpen && hit.Contains(Ui.Mouse);
+                    if (over && Ui.TakeClick()) runner.StepLobbyRink(d);
+                    Ui.Arrow(ar, d, new Color(1f, 1f, 1f, (over ? 1f : 0.8f) * appear));
+                }
+            }
             Ui.Box(new Rect(pic.x - 4f, pic.y - 4f, pic.width + 8f, pic.height + 8f), new Color(1f, 1f, 1f, (pick ? 1f : 0.85f) * appear), 16f);
             Ui.Box(pic, new Color(0.08f, 0.08f, 0.09f, 1f), 13f);
             var teams = new int[tiles.Count];
@@ -341,10 +378,16 @@ namespace UltraPuck.Game
             public InputDevice Device;
             /// <summary>Bots: which bot this is (a right click removes it), else -1.</summary>
             public int BotIndex;
+            /// <summary>The place on its side this player was put in (1 = the top one), or 0: the first free place.</summary>
+            public int Place;
         }
 
         /// <summary>What the mouse did to the teams this frame (-1: nothing).</summary>
-        public struct LobbyClick { public int AddTo, RemoveBot; }
+        public struct LobbyClick
+        {
+            /// <summary>A bot for this team (0 red, 1 blue), in place <see cref="AddAt"/> on that side (0 = the top).</summary>
+            public int AddTo, AddAt, RemoveBot;
+        }
 
         /// <summary>
         /// The players screen's backdrop: red on the left, blue on the right, split by a jagged line down the middle,
@@ -430,7 +473,7 @@ namespace UltraPuck.Game
         /// </summary>
         public static LobbyClick TeamsView(float w, float top, float bottom, List<Tile> tiles, bool canJoin, float appear, bool botHint, bool mouseBots, System.Action<Rect> centre)
         {
-            var click = new LobbyClick { AddTo = -1, RemoveBot = -1 };
+            var click = new LobbyClick { AddTo = -1, AddAt = -1, RemoveBot = -1 };
             var red = new List<Tile>();
             var blue = new List<Tile>();
             foreach (var t in tiles) (t.Team == 1 ? blue : red).Add(t);
@@ -473,25 +516,41 @@ namespace UltraPuck.Game
             var ph = Mathf.Min(86f, (bottom - area - gap * (rows - 1)) / rows);
             var slide = (1f - appear) * pw;
             var mouse = Ui.Mouse;
+            // who goes where: anyone put in a place (a bot added by clicking that place) keeps it, the rest fill the
+            // free places from the top
+            var at = new int[rows];
+            for (var i = 0; i < rows; i++) at[i] = -1;
+            for (var k = 0; k < tiles.Count; k++)
+            {
+                var p = tiles[k].Place - 1;
+                if (p >= 0 && p < rows && at[p] < 0) at[p] = k;
+            }
+            for (var k = 0; k < tiles.Count; k++)
+            {
+                if (System.Array.IndexOf(at, k) >= 0) continue;
+                for (var i = 0; i < rows; i++) if (at[i] < 0) { at[i] = k; break; }
+            }
+            var firstOpen = System.Array.IndexOf(at, -1);
             for (var i = 0; i < rows; i++)
             {
                 // from beyond the screen's edge to pw in (sliding in as the screen opens)
                 var y = area + i * (ph + gap);
                 var r = left ? new Rect(-60f - slide, y, pw + 60f, ph) : new Rect(w - pw + slide, y, pw + 60f, ph);
-                if (i < tiles.Count)
+                if (at[i] >= 0)
                 {
-                    Plate(r, team, tiles[i], left);
-                    if (mouseBots && tiles[i].Bot && r.Contains(mouse) && TakeRightClick()) click.RemoveBot = tiles[i].BotIndex;
+                    var t = tiles[at[i]];
+                    Plate(r, team, t, left);
+                    if (mouseBots && t.Bot && r.Contains(mouse) && TakeRightClick()) click.RemoveBot = t.BotIndex;
                     continue;
                 }
                 // an open place: the first says how to join (or add a bot); the mouse adds a bot to any
                 var hover = mouseBots && r.Contains(mouse);
                 Leaning(new Rect(r.x - 2f, r.y - 2f, r.width + 4f, r.height + 4f), new Color(1f, 1f, 1f, hover ? 0.4f : 0.16f), 10f);
                 Leaning(r, Palette.Darker(colour, 0.22f), 9f);
-                if (hover && Ui.TakeClick()) click.AddTo = team;
+                if (hover && Ui.TakeClick()) { click.AddTo = team; click.AddAt = i; }
                 var inner = left ? new Rect(r.x + 90f, r.y, r.width - 150f, r.height) : new Rect(r.x + 60f, r.y, r.width - 150f, r.height);
                 var anchor = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight;
-                if (i == tiles.Count && (botHint || canJoin))
+                if (i == firstOpen && (botHint || canJoin))
                 {
                     var text = botHint ? (InputMode.Pad ? "Press {addbot} to add a bot" : "Click to add a bot") : "Press {join} to join";
                     Glyphs.Hint(inner, text, 19, new Color(1f, 1f, 1f, Pulse(team)), anchor);
@@ -551,7 +610,7 @@ namespace UltraPuck.Game
         }
 
         /// <summary>A right click this frame (once a frame, like Ui.TakeClick).</summary>
-        private static bool TakeRightClick()
+        public static bool TakeRightClick()
         {
             var m = UnityEngine.InputSystem.Mouse.current;
             if (m == null || !m.rightButton.wasPressedThisFrame || _rightFrame == Time.frameCount) return false;

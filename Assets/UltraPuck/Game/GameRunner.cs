@@ -76,8 +76,8 @@ namespace UltraPuck.Game
         private struct Ripple { public Vector2 At; public Color Colour; public float When, Size, Life; }
         private readonly List<Ripple> _ripples = new List<Ripple>();
 
-        public static string MapsFolder { get { return Path.Combine(Application.streamingAssetsPath, "Maps"); } }
-        public static string CardsFolder { get { return Path.Combine(Application.streamingAssetsPath, "Cards"); } }
+        public static string MapsFolder { get { return Path.Combine(GamePaths.Streaming, "Maps"); } }
+        public static string CardsFolder { get { return Path.Combine(GamePaths.Streaming, "Cards"); } }
 
         private void Awake()
         {
@@ -276,6 +276,7 @@ namespace UltraPuck.Game
         /// </summary>
         private System.Collections.IEnumerator Boot()
         {
+            Sound.HoldMusic = true; // (before any Update, so not even a frame of music)
             _mainMenu.Show(MainMenu.Page.Loading);
             var started = Time.realtimeSinceStartup;
             yield return null; // (the loading screen on screen first)
@@ -613,6 +614,10 @@ namespace UltraPuck.Game
                 _local.UnreadyAll();
                 yield return new WaitForSecondsRealtime(0.2f);
                 yield return Shot("players-not-ready");
+                // a bot put in the bottom red place (as clicking that empty place does), not the next free one
+                if (_local.Bots != null) _local.Bots.AddTo(0, 3);
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("players-bot-in-place");
                 GoMainMenu();
             }
 
@@ -810,6 +815,27 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(1.7f);
                 yield return Shot("countdown-1");
                 GoMainMenu();
+            }
+
+            if (want("touch") && TouchControls.Pad != null)
+            {
+                // phones (run with ULTRAPUCK_TOUCH=1): the on-screen stick and buttons in a match, then in the menus
+                _local.Slots.Add(new LocalPlayers.Slot { Device = TouchControls.Pad, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return new WaitForSecondsRealtime(4.5f);
+                yield return Shot("touch-match-0");
+                TouchControls.ShotStick = new Vector2(0.7f, -0.45f); // the stick pushed up and right, Shoot held
+                TouchControls.ShotHeld = 1;
+                yield return new WaitForSecondsRealtime(0.1f);
+                yield return Shot("touch-match-1");
+                TouchControls.ShotStick = null;
+                TouchControls.ShotHeld = 0;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("touch-menu");
             }
 
             if (want("goal"))
@@ -2443,6 +2469,7 @@ namespace UltraPuck.Game
         {
             if (_sim == null) return;
             SteamNet.Update();
+            TouchControls.Playing = InMatch && !_menus.IsOpen && !_cardScreen.Showing; // (the on-screen stick and buttons only show while you play)
             if (_mode == Mode.Online) OnlineColours();
             RinkColours();
             // the now-playing pop-up and the playlists window (menus, lobbies and the pause menu); while the window is
@@ -2514,6 +2541,7 @@ namespace UltraPuck.Game
             // (a rink's own song: first in a match there, and the theme while it's the main menu's rink)
             // (free play isn't a match for the music: whatever the menu was playing carries on)
             Sound.Music(InMatch && !_free, _map != null && (InMatch || _mode == Mode.Menu) ? _map.Music : "");
+            Sound.HoldMusic = _mainMenu.Current == MainMenu.Page.Loading; // no music until loading is done
             Sound.QuietMusic = _menus.IsOpen; // pause menu (and settings from it): music at half volume
             Sound.HearingMusic = _menus.HearingMusic; // unless you're on the Music slider
             // free play: match settings changed from the pause menu take effect as it closes (no restart needed)
@@ -2709,8 +2737,9 @@ namespace UltraPuck.Game
         public string MapName(int i)
         {
             if (i < 0 || i >= _maps.Count) return "?";
-            var name = string.IsNullOrEmpty(_maps[i].Name) ? _mapFiles[i] : _maps[i].Name;
-            return string.IsNullOrEmpty(_maps[i].Variant) ? name : name + " (" + _maps[i].Variant + ")";
+            // a look of a rink goes by the look's own name ("Underwater"), the owner's pick
+            if (!string.IsNullOrEmpty(_maps[i].Variant)) return _maps[i].Variant;
+            return string.IsNullOrEmpty(_maps[i].Name) ? _mapFiles[i] : _maps[i].Name;
         }
 
         /// <summary>A rink's name without its look ("Hockey Rink"), and the look's ("Underwater", or "Classic").</summary>
@@ -3439,17 +3468,32 @@ namespace UltraPuck.Game
             private readonly NetSession _s;
             public SessionBots(NetSession s) { _s = s; }
             public int Count { get { return _s.Bots; } }
-            public void SwitchTeam(int i) { var l = _s.BotLook(i); _s.SetBot(i, (l & 7) == 1 ? 0 : 1, (l >> 3) & 7); }
+            public void SwitchTeam(int i) { var l = _s.BotLook(i); _s.SetBot(i, (l & 7) == 1 ? 0 : 1, (l >> 3) & 7); SetPlace(i, 0); }
             public void NextSymbol(int i) { var l = _s.BotLook(i); _s.SetBot(i, l & 7, (((l >> 3) & 7) + 1) % Symbols.Count); }
             public bool Add() { if (_s.Seats.Count >= NetSession.MaxPlayers) return false; _s.Bots = _s.Bots + 1; return true; }
-            public bool AddTo(int team)
+            public bool AddTo(int team, int place)
             {
                 if (!Add()) return false;
                 var i = _s.Bots - 1;
                 _s.SetBot(i, _s.TeamColours[team & 1], (_s.BotLook(i) >> 3) & 7);
+                SetPlace(i, place + 1);
                 return true;
             }
-            public void Remove(int i) { _s.RemoveBot(i); }
+            public void Remove(int i) { _s.RemoveBot(i); if (i < _places.Count) _places.RemoveAt(i); }
+
+            // where each bot was put on the host's players screen (only the host's screen: the others fill from the top)
+            private readonly List<int> _places = new List<int>();
+            public int PlaceOf(int i)
+            {
+                if (_places.Count > _s.Bots) _places.RemoveRange(_s.Bots, _places.Count - _s.Bots); // (bots taken away elsewhere)
+                return i >= 0 && i < _places.Count ? _places[i] : 0;
+            }
+            private void SetPlace(int i, int place)
+            {
+                if (_places.Count > _s.Bots) _places.RemoveRange(_s.Bots, _places.Count - _s.Bots);
+                while (_places.Count <= i) _places.Add(0);
+                _places[i] = place;
+            }
         }
 
         private int _onlineMatchId = -1;
@@ -3479,7 +3523,7 @@ namespace UltraPuck.Game
                 if (!busy)
                 {
                     _local.LobbyUpdate();
-                    if (_local.LeaveLobbyHeld()) { Sound.Back(); LeaveOnline(null); return; }
+                    if (_local.LeaveLobbyHeld() || PlayScreens.TakeBackClick()) { Sound.Back(); LeaveOnline(null); return; }
                     if (_local.InvitePressed()) _mainMenu.InviteFriends();
                     StepLobbyRink(_local.RinkPressed());
                 }
@@ -5198,7 +5242,10 @@ namespace UltraPuck.Game
         private static void Start()
         {
             if (Object.FindAnyObjectByType<GameRunner>() != null) return;
-            new GameObject("UltraPuck").AddComponent<GameRunner>();
+            GamePaths.Unpack(); // Android: the game's files out of the APK first
+            var go = new GameObject("UltraPuck");
+            TouchControls.Attach(go); // phones and handhelds: on-screen stick and buttons (Settings > Controls)
+            go.AddComponent<GameRunner>();
         }
     }
 }

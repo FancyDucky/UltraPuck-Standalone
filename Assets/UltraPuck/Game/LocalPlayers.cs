@@ -61,6 +61,8 @@ namespace UltraPuck.Game
             public bool PrevLeft, PrevRight, PrevUp, PrevDown;
             /// <summary>A computer player (free play bots, or the ULTRAPUCK_DEMO players).</summary>
             public bool Demo;
+            /// <summary>A bot added by clicking a place on the players screen: that place on its side (1 = the top), else 0.</summary>
+            public int Place;
             /// <summary>How long B / Escape has been held (holding it long enough leaves).</summary>
             public float BackHeld;
             /// <summary>Readied up on the players screen: from then on their controls work the bots instead.</summary>
@@ -221,8 +223,10 @@ namespace UltraPuck.Game
             void SwitchTeam(int i);
             void NextSymbol(int i);
             bool Add();
-            /// <summary>A bot on <paramref name="team"/> (0 red, 1 blue): clicking an empty place on that side.</summary>
-            bool AddTo(int team);
+            /// <summary>A bot on <paramref name="team"/> (0 red, 1 blue) in place <paramref name="place"/> (0 = the top): clicking that empty place.</summary>
+            bool AddTo(int team, int place);
+            /// <summary>Where bot <paramref name="i"/> was put on the players screen (1 = the top place), or 0: the first free place.</summary>
+            int PlaceOf(int i);
             void Remove(int i);
         }
 
@@ -235,18 +239,20 @@ namespace UltraPuck.Game
             public SlotBots(LocalPlayers l) { _l = l; }
             private int Index(int i) { for (var k = 0; k < _l.Slots.Count; k++) if (_l.Slots[k].Demo && i-- == 0) return k; return -1; }
             public int Count { get { return _l.BotCount; } }
-            public void SwitchTeam(int i) { var k = Index(i); if (k < 0) return; var s = _l.Slots[k]; s.Colour = s.Colour == 1 ? 0 : 1; _l.AssignTeams(); }
+            public void SwitchTeam(int i) { var k = Index(i); if (k < 0) return; var s = _l.Slots[k]; s.Colour = s.Colour == 1 ? 0 : 1; s.Place = 0; _l.AssignTeams(); }
             public void NextSymbol(int i) { var k = Index(i); if (k < 0) return; _l.Slots[k].Symbol = (_l.Slots[k].Symbol + 1) % Symbols.Count; }
             public bool Add() { return _l.AddBot(); }
-            public bool AddTo(int team)
+            public bool AddTo(int team, int place)
             {
                 if (!_l.AddBot()) return false;
                 var bot = _l.Slots[_l.Slots.Count - 1];
                 bot.Colour = _l.SideColours()[team & 1];
+                bot.Place = place + 1;
                 _l.AssignTeams();
                 return true;
             }
             public void Remove(int i) { var k = Index(i); if (k < 0) return; _l.Slots.RemoveAt(k); _l.AssignTeams(); }
+            public int PlaceOf(int i) { var k = Index(i); return k < 0 ? 0 : _l.Slots[k].Place; }
         }
 
         /// <summary>The first person here has readied up (empty places then say how to add a bot).</summary>

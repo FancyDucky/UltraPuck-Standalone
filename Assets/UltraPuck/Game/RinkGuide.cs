@@ -53,7 +53,7 @@ namespace UltraPuck.Game
             Clear();
             _built = Map; _builtColour = Colour; _builtWidth = Width; _builtRink = ShowRink;
             MapDef map;
-            try { map = MapDef.FromJson(System.IO.File.ReadAllText(System.IO.Path.Combine(Application.streamingAssetsPath, "Maps", Map))); }
+            try { map = MapDef.FromJson(System.IO.File.ReadAllText(System.IO.Path.Combine(GamePaths.Streaming, "Maps", Map))); }
             catch (System.Exception ex) { Debug.LogWarning("Rink Guide: couldn't load " + Map + ": " + ex.Message); return; }
 
             // hidden and never saved with the prefab or the scene

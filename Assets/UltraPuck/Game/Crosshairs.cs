@@ -29,7 +29,7 @@ namespace UltraPuck.Game
             if (i < 0 || i >= Ids.Length) i = 0;
             if (_tried[i] || Ids[i] == Original) return _tex[i];
             _tried[i] = true;
-            _tex[i] = Load(Path.Combine(Application.streamingAssetsPath, Path.Combine("Crosshairs", "crosshair-" + Ids[i] + ".png")), true);
+            _tex[i] = Load(Path.Combine(GamePaths.Streaming, Path.Combine("Crosshairs", "crosshair-" + Ids[i] + ".png")), true);
             return _tex[i];
         }
 
@@ -50,7 +50,7 @@ namespace UltraPuck.Game
             {
                 _pointerTried = true;
                 // the 64 x 64 one (twice the normal size), so bigger sizes stay sharp
-                _pointer = Load(Path.Combine(Application.streamingAssetsPath, Path.Combine("Cursors", "pointer-2x.png")), true);
+                _pointer = Load(Path.Combine(GamePaths.Streaming, Path.Combine("Cursors", "pointer-2x.png")), true);
             }
             if (_pointer == null) return;
             var size = Mathf.Max(8, Mathf.RoundToInt(32f * pct / 100f));

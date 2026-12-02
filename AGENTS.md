@@ -89,6 +89,51 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.1.100 (Claude, 1 Dec 2026): **Stepper triangles, rink arrows, bots in the clicked place (no protocol change).**
+  `Ui.Arrow` / `Ui.StepArrows` draw solid triangles (one soft texture) just inside a stepper's ends, value centred
+  between: the pause menu's Bots / Rink rows, Settings value rows (value half of the row) and the Profile's Cycle
+  rows (`MainMenu`, right half). The players screens (`PlayScreens.LobbyCentre`) have bigger triangles either side of
+  the rink picture, clickable, for whoever picks the rink. A rink's look goes by the look's name alone
+  (`GameRunner.MapName`: "Underwater", not "Hockey Rink (Underwater)"; replays still find rinks by file). Clicking
+  an empty place puts the bot in that place: `Tile.Place` / `Slot.Place` (1-based, 0 = first free),
+  `IBotEditor.AddTo(team, place)` + `PlaceOf`, and `TeamPlates` seats placed tiles first. Online the places live on
+  the host only (`SessionBots._places`); other PCs still fill from the top. Screenshot `players-bot-in-place`.
+  A right click on any stepper row steps back (Menus.DrawRow, MainMenu rows). The players screens' "Hold B to go
+  back" and "Invite friends" hints are clickable (`PlayScreens.HintButton`; the back click is read with
+  `PlayScreens.TakeBackClick()` where the hold is checked). Swapping Settings <-> Match settings (Y / Tab,
+  `Menus.SwapWindows`) no longer replays the pop-in (it bounced); only the panel height eases (0.18 s) if it differs.
+  Back from Settings reached by swapping from Match settings leaves both (pause menu, or the lobby), not back to
+  Match settings. Closing free play's card editor (or the main menu's card list): the dim lifts at once (~0.17 s)
+  instead of after the cards fall, the fall ripple is 0.012 s a card and the stage ends after 0.6 s (was 1.1 s).
+- unreleased (Claude, 1 Dec 2026): **Uncapped hits, Knocked flying and Auto swap to bots are off by default** (the
+  owner's call; no protocol change: online sends the rules' bits). `Settings.NoSpeedCap` / `KnockedFlying` /
+  `AutoSwapBots` default to 0 (someone who switched one on keeps it), `Tuning.NoSpeedCap` / `KnockedFlying` default
+  false, and so do the lobby rules read back (`Settings` rules view). The two tests of those rules switch them on.
+- unreleased (Claude, 1 Dec 2026): **Android port, built only on request (no protocol change).** `Build Android.bat`
+  / `powershell -File Tools/build-android.ps1` (-> `BuildScript.BuildAndroid`) makes `Builds/Android/UltraPuck.apk`
+  (env `ULTRAPUCK_ANDROID_OUT` for another folder; log `build-android.log`): IL2CPP + ARM64, minimal stripping, package
+  `com.ultrapuck.game`, landscape only, min API 26, version code from version.txt (0.1.98 -> 10098), signed with this
+  PC's debug key (sideload; a Play Store AAB would need a real key). It switches the editor back to Windows at the
+  end. `Tools/release.ps1` does NOT build it and wasn't changed; Windows / Linux stay Mono. Unity's Android module (SDK,
+  NDK r27c, OpenJDK) is installed. Android pieces: `Game/GamePaths.cs`: `GamePaths.Streaming` replaces
+  `Application.streamingAssetsPath` everywhere the game reads with System.IO (use it for new files too). On Android
+  StreamingAssets is inside the APK, so the build packs a list (`StreamingAssets/files.txt`, written just for the build
+  and deleted after) and `GamePaths.Unpack()` (in `Boot`) copies the files to `persistentDataPath/StreamingAssets` on
+  the first start of each build. `GamePaths.Beside` is where Custom_Rinks / Custom_Arenas live (persistentDataPath on
+  Android). Steam: `SteamNet.Init` stops on Android (Problem text says use IP); the Steam rows are hidden there;
+  online is Host / Join by IP with the same protocol, so phones and PCs can play together. The updater already skips
+  Android. Settings: no Window row or Keep mouse in window on phones; `ApplyGraphics` runs phones at the screen's
+  refresh rate (Android's default is 30 fps). Touch: `Game/TouchControls.cs` (made in `Boot` on phones/tablets, or
+  any platform with env `ULTRAPUCK_TOUCH=1`) is a pretend Input System `Gamepad` ("Touch controls") plus, on phones,
+  a pretend `Mouse` (Android gives the Input System no mouse for touches and all menus read `Mouse.current`). In a
+  match (`TouchControls.Playing`, set in GameRunner.Update): a move stick wherever the left thumb lands (aim = move
+  direction, the owner's pick), SHOOT / CHARGE / USE / SWAP on the right (pressing the controller binding of
+  Shoot / Charge / Utility / Swap) and II (Start) top left; elsewhere taps are the mouse plus OK (A) and BACK (B) on
+  the right edge for the players screen / lobbies. Settings > Controls "Touch controls" Off / Auto / On
+  (`Settings.TouchControls`, PlayerPrefs `touch_controls`, default Auto = hidden while a real controller is connected,
+  for the owner's AYN Thor; the pretend pad is removed then, so it can't join). Bluetooth controllers work as on PC.
+  Screenshot scene `touch` (needs ULTRAPUCK_TOUCH=1). Not tried on a real device yet (no phone here): first things
+  to check on the Thor are the unpack time, touch taps in the menus / card pick, and the IP lobby.
 - 0.1.99 (Claude, 1 Dec 2026): **Loading screen at launch; ULTRAPUCK_PERF frame timing (no protocol change).**
   A normal start now opens on `MainMenu.Page.Loading` ("Loading" and a bar filling with one red-to-blue gradient across its length, `MainMenu.BarColour`, the version bottom right):
   `GameRunner.Boot()` loads every card picture (`CardScreen.Art`) and rink picture (`MapPreview`), ~30 ms of work a

@@ -245,8 +245,8 @@ namespace UltraPuck.Game
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Replays) });
                     break;
                 case Page.Online:
-                    _rows.Add(new Row { Label = "Host on Steam", Detail = "Friends join through Steam, no setup", Press = () => Runner.HostSteam(), Enabled = () => SteamNet.Ready });
-                    _rows.Add(new Row { Label = "Find games on Steam", Press = () => { Show(Page.Browse); SteamNet.Search(); }, Enabled = () => SteamNet.Ready });
+                    if (!GamePaths.Android) _rows.Add(new Row { Label = "Host on Steam", Detail = "Friends join through Steam, no setup", Press = () => Runner.HostSteam(), Enabled = () => SteamNet.Ready });
+                    if (!GamePaths.Android) _rows.Add(new Row { Label = "Find games on Steam", Press = () => { Show(Page.Browse); SteamNet.Search(); }, Enabled = () => SteamNet.Ready });
                     _rows.Add(new Row { Label = "Host by IP", Detail = "Same PC, home network, or Tailscale / ZeroTier", Press = () => Runner.HostIp() });
                     _rows.Add(new Row { Label = "Join by IP", Press = () => Show(Page.JoinIp) });
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Main) });
@@ -459,8 +459,8 @@ namespace UltraPuck.Game
             var appear = Ui.EaseOut(t / 0.3f);
             PlayScreens.VersusBackdrop(w, h, appear);
             PlayScreens.Title(w, "ONLINE MATCH", Subtitle(), appear);
-            PlayScreens.BackHint(Local.NobodyLeaving, appear);
-            if (SteamNet.InLobby) Glyphs.Hint(new Rect(w - 448f, 22f, 420f, 30f), "{invite} Invite friends", 17, new Color(1f, 1f, 1f, 0.7f * appear), TextAnchor.MiddleRight);
+            PlayScreens.BackHint(Local.NobodyLeaving, appear, !Runner.MenusOpen);
+            if (SteamNet.InLobby && PlayScreens.HintButton(new Rect(w - 448f, 22f, 420f, 30f), "{invite} Invite friends", 17, appear, TextAnchor.MiddleRight, !Runner.MenusOpen)) InviteFriends();
 
             var tiles = new List<PlayScreens.Tile>();
             var host = s != null && s.IsHost;
@@ -477,6 +477,7 @@ namespace UltraPuck.Game
                         Team = (seat.Colour & 7) == 1 ? 1 : 0, Symbol = seat.Symbol, Name = string.IsNullOrEmpty(seat.Name) ? (seat.Bot ? "Bot" : "Player") : seat.Name,
                         Tag = seat.Bot ? "Bot" : mine ? (seat.Peer == 0 ? "You  ·  host" : "You") : seat.Peer == 0 ? "Host" : "Online",
                         Mine = mine, Ready = seat.Bot || seat.Ready, Bot = seat.Bot, Device = device, BotIndex = index,
+                        Place = seat.Bot && Local.Bots != null ? Local.Bots.PlaceOf(index) : 0,
                     });
                 }
             }
@@ -566,7 +567,13 @@ namespace UltraPuck.Game
                 col.a *= appear;
                 if (row.TextField) { AddressField(r, i == _focus); continue; }
                 var label = row.LabelNow != null ? row.LabelNow() : row.Label;
-                if (row.Value != null) label += ":   ‹  " + row.Value() + "  ›";
+                if (row.Value != null)
+                {
+                    // a stepper: the value centred in the row's right half, between triangles just inside its ends
+                    var half = new Rect(r.x + r.width * 0.45f, r.y, r.width * 0.55f, r.height);
+                    Ui.StepArrows(half, new Color(col.r, col.g, col.b, col.a * 0.75f));
+                    Ui.Label(half, row.Value(), Ui.Font(font, i == _focus, TextAnchor.MiddleCenter), col);
+                }
                 else if (row.Shown != null) { label += ":   " + row.Shown(); col.a *= 0.8f; }
                 var detail = row.Detail != null && rowH >= 60f;
                 var pad = rowH >= 60f ? 26f : 16f;
@@ -574,6 +581,8 @@ namespace UltraPuck.Game
                 if (detail) Ui.Label(new Rect(r.x + pad + 1f, r.y + 36f, r.width - 40f, 22f), row.Detail, Ui.Font(14), new Color(1f, 1f, 1f, 0.5f * appear));
                 if (row.Detail2 != null && rowH >= 84f) Ui.Label(new Rect(r.x + pad + 1f, r.y + 60f, r.width - 40f, 22f), row.Detail2, Ui.Font(14), new Color(1f, 1f, 1f, 0.72f * appear));
                 if (row.Saved) Ui.Label(new Rect(r.x, r.y + 8f, r.width - 16f, 26f), "Saved", Ui.Font(13, true, TextAnchor.MiddleRight), new Color(1f, 0.85f, 0.3f, 0.85f * appear));
+                // a right click on a stepper: the one before
+                if (on && row.Step != null && r.Contains(mouse) && Time.frameCount != _openedFrame && PlayScreens.TakeRightClick()) { row.Step(-1); Sound.Step(-1); }
                 if (on && r.Contains(mouse) && Time.frameCount != _openedFrame && Ui.TakeClick())
                 {
                     if (row.Step != null) { var d = mouse.x < r.center.x ? -1 : 1; row.Step(d); Sound.Step(d); }

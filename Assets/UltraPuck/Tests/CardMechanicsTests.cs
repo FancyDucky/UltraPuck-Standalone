@@ -932,6 +932,7 @@ namespace UltraPuck.Tests
         [Test]
         public void FasterChecksKnockHarderWithNoCap()
         {
+            _sim.T.NoSpeedCap = true; // (a match setting, off by default)
             GameState s;
             var usual = CheckedAt(12, out s);
             var fast = CheckedAt(60, out s);
@@ -950,6 +951,7 @@ namespace UltraPuck.Tests
         [Test]
         public void AnyCheckSendsPeopleFlying()
         {
+            _sim.T.KnockedFlying = true; // (a match setting, off by default)
             GameState s;
             CheckedAt(30, out s);
             Assert.Greater(s.Players[1].Flung.ToDouble(), 0.0, "flying");
@@ -997,7 +999,7 @@ namespace UltraPuck.Tests
                 for (var t = 0; t < 60 && !flew; t++) { _sim.Step(r, new PlayerInput[2]); flew = r.Players[1].Flung > Fix.Zero; }
                 Assert.IsTrue(flew, "a raging check still sends them flying");
             }
-            finally { _sim.T.NoSpeedCap = true; _sim.T.KnockedFlying = true; }
+            finally { _sim.T.NoSpeedCap = false; _sim.T.KnockedFlying = false; }
         }
 
         /// <summary>Smash damage stays through a goal's face-off; a knock-out puts it back to 0.</summary>

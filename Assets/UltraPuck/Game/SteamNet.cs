@@ -68,6 +68,7 @@ namespace UltraPuck.Game
             if (_tried) return;
             _tried = true;
             if (Environment.GetEnvironmentVariable("ULTRAPUCK_NOSTEAM") == "1") { Problem = "Steam is turned off (ULTRAPUCK_NOSTEAM)."; return; }
+            if (UnityEngine.Application.platform == UnityEngine.RuntimePlatform.Android) { Problem = "Steam isn't on Android: host or join by IP address."; return; }
             try
             {
                 if (!Packsize.Test() || !DllCheck.Test()) { Problem = "Steam files are missing from the game folder."; return; }

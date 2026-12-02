@@ -798,6 +798,9 @@ namespace UltraPuck.Game
         /// <summary>The Music slider has focus: don't quiet the music for the pause menu.</summary>
         public static bool HearingMusic;
 
+        /// <summary>No music yet (the loading screen at launch): nothing starts until this is cleared.</summary>
+        public static bool HoldMusic;
+
         /// <summary>Screenshot mode: the volume to use instead of the player's own setting (0 = silent), or -1 normally.</summary>
         private float _fixedVolume = -1f;
         private float Master { get { return _fixedVolume >= 0f ? _fixedVolume : Settings.Volume; } }
@@ -1199,7 +1202,7 @@ namespace UltraPuck.Game
 
             foreach (var t in _tracks)
             {
-                var want = t == _wanted ? 1f : 0f;
+                var want = t == _wanted && !HoldMusic ? 1f : 0f;
                 t.Level = Mathf.MoveTowards(t.Level, want, dt / (want <= t.Level ? FadeOut : t.Song ? SongIn : FadeIn));
                 t.Source.volume = t.Level * MusicLevel * Settings.MusicVolume * quiet;
                 if (t.Level > 0f && !hold)

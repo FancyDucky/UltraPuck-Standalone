@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Versus player screens</title>
+<style>
+body{background:#0b0b0c;color:#fff;font-family:system-ui,Segoe UI,sans-serif;margin:0;padding:24px 16px}
+main{max-width:920px;margin:0 auto}
+h1{font-size:22px;font-weight:500}
+.l{font-size:15px;color:#bbb;margin:2.2rem 0 4px}
+.s{font-size:13px;color:#888;margin:0 0 8px}
+.f{border-radius:12px;position:relative;overflow:hidden;aspect-ratio:16/9;background:#111;border:1px solid #2a2a2e}
+.abs{position:absolute}
+.d{border-radius:50%;border:3px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:700;box-sizing:border-box}
+.rd{background:#e24b4a}.bd{background:#378add}
+.h{font-size:12px;color:#ffffffa0}
+.c{background:#000b;border:1px solid #ffffff30;border-radius:8px;padding:7px 14px;font-size:13px}
+.k{aspect-ratio:16/9;border:2px solid #ffffffd0;border-radius:8px;background:#1d1d1f;position:relative;box-sizing:border-box}
+.k i{position:absolute;inset:14% 6%;border:2px solid #777;border-radius:20px}
+.dot{position:absolute;width:9px;height:9px;border-radius:50%;border:1.5px solid #fff}
+.rdy{color:#7de38e;font-weight:700;font-size:12px;letter-spacing:1px}
+.vs{font-size:44px;font-weight:900;font-style:italic;letter-spacing:-2px;text-shadow:0 0 0 #000}
+</style></head><body><main>
+<h1>Ultra Puck: versus-style players screens</h1>
+
+<!-- C1 -->
+<div class="l">C1. Tall portrait cards (fighting-game character select)</div>
+<div class="s">Each player is a tall card leaning toward the middle. Ready = green bar along the bottom of the card. Empty spots are dashed "+" cards.</div>
+<div class="f" style="background:linear-gradient(90deg,#3d1214 0 50%,#0f2440 50%)">
+<div class="abs" style="left:0;top:0;bottom:0;width:6px;background:#e24b4a"></div><div class="abs" style="right:0;top:0;bottom:0;width:6px;background:#378add"></div>
+<div class="abs h" style="left:16px;top:12px">Hold ◯ to go back</div><div class="abs h" style="right:16px;top:12px">△ Invite friends</div>
+<div class="abs" style="left:3%;top:18%;display:flex;gap:8px;transform:skewX(-8deg)">
+ <div style="width:86px;height:150px;background:#7a2426;border-radius:6px;position:relative;display:flex;flex-direction:column;align-items:center;padding-top:16px;box-sizing:border-box"><div class="d rd" style="width:54px;height:54px;transform:skewX(8deg)">▲</div><div style="font-size:12px;margin-top:8px;transform:skewX(8deg)">FancyDuck</div><div class="abs" style="bottom:0;left:0;right:0;height:16px;background:#3b9b4f;border-radius:0 0 6px 6px;font-size:10px;text-align:center;font-weight:700">READY</div></div>
+ <div style="width:86px;height:150px;background:#7a2426;border-radius:6px;position:relative;display:flex;flex-direction:column;align-items:center;padding-top:16px;box-sizing:border-box"><div class="d rd" style="width:54px;height:54px;transform:skewX(8deg)">●</div><div style="font-size:12px;margin-top:8px;transform:skewX(8deg)">Bot</div><div class="abs" style="bottom:0;left:0;right:0;height:16px;background:#3b9b4f;border-radius:0 0 6px 6px;font-size:10px;text-align:center;font-weight:700">READY</div></div>
+ <div style="width:86px;height:150px;border:2px dashed #ffffff40;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#ffffff80;text-align:center;box-sizing:border-box">R1<br>add bot</div>
+</div>
+<div class="abs" style="right:3%;top:18%;display:flex;gap:8px;transform:skewX(8deg)">
+ <div style="width:86px;height:150px;border:2px dashed #ffffff40;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#ffffff80;text-align:center;box-sizing:border-box">R1<br>add bot</div>
+ <div style="width:86px;height:150px;background:#1d4675;border-radius:6px;position:relative;display:flex;flex-direction:column;align-items:center;padding-top:16px;box-sizing:border-box;outline:3px solid #fff"><div class="d bd" style="width:54px;height:54px;transform:skewX(-8deg)">◆</div><div style="font-size:12px;margin-top:8px;transform:skewX(-8deg)">Bot · P1</div><div class="abs" style="bottom:0;left:0;right:0;height:16px;background:#3b9b4f;border-radius:0 0 6px 6px;font-size:10px;text-align:center;font-weight:700">READY</div></div>
+</div>
+<div class="abs" style="left:50%;top:14%;transform:translateX(-50%);text-align:center"><div style="font-size:15px;font-weight:700;letter-spacing:3px">ONLINE MATCH</div><div class="vs" style="margin-top:8px">VS</div><div class="k" style="width:150px;margin:6px auto 0"><i></i></div><div style="font-size:12px;margin-top:4px">Hockey Rink · First to 3</div></div>
+<div class="abs" style="bottom:12px;left:0;right:0;display:flex;gap:10px;justify-content:center"><span class="c">Start match</span><span class="c">Match settings</span></div>
+</div>
+
+<!-- C2 -->
+<div class="l">C2. Lightning split with team banners</div>
+<div class="s">A jagged line splits the screen. Big team names fade behind the players. Players are rows of plates that slide in from the edges; the rink sits on the split.</div>
+<div class="f" style="background:#3d1214">
+<div class="abs" style="inset:0;background:#0f2440;clip-path:polygon(56% 0,100% 0,100% 100%,44% 100%,52% 55%,47% 50%)"></div>
+<div class="abs" style="left:2%;top:4%;font-size:90px;font-weight:900;font-style:italic;color:#ffffff10">RED</div>
+<div class="abs" style="right:2%;bottom:4%;font-size:90px;font-weight:900;font-style:italic;color:#ffffff10">BLUE</div>
+<div class="abs h" style="left:16px;top:12px">Hold ◯ to go back</div>
+<div class="abs" style="left:0;top:30%;width:36%">
+ <div style="background:#e24b4a;margin-bottom:8px;padding:8px 12px;display:flex;align-items:center;gap:10px;clip-path:polygon(0 0,100% 0,94% 100%,0 100%)"><div class="d rd" style="width:32px;height:32px;border-color:#fff">▲</div><b>FancyDuck</b><span class="rdy" style="margin-left:auto;margin-right:18px;color:#fff">READY ✓</span></div>
+ <div style="background:#e24b4a;margin-bottom:8px;padding:8px 12px;display:flex;align-items:center;gap:10px;clip-path:polygon(0 0,100% 0,94% 100%,0 100%)"><div class="d rd" style="width:32px;height:32px">●</div><b>Bot</b><span class="rdy" style="margin-left:auto;margin-right:18px;color:#fff">READY ✓</span></div>
+ <div style="border:2px dashed #ffffff40;border-left:none;padding:10px 12px;font-size:12px;color:#ffffff80">Press R1 to add a bot</div>
+</div>
+<div class="abs" style="right:0;top:30%;width:36%">
+ <div style="background:#378add;margin-bottom:8px;padding:8px 12px;display:flex;align-items:center;gap:10px;flex-direction:row-reverse;clip-path:polygon(6% 0,100% 0,100% 100%,0 100%);outline:3px solid #fff"><div class="d bd" style="width:32px;height:32px">◆</div><b>Bot · P1</b><span class="rdy" style="margin-right:auto;margin-left:18px;color:#fff">READY ✓</span></div>
+ <div style="border:2px dashed #ffffff40;border-right:none;padding:10px 12px;font-size:12px;color:#ffffff80;text-align:right">Press R1 to add a bot</div>
+</div>
+<div class="abs" style="left:50%;top:6%;transform:translateX(-50%);text-align:center"><div style="font-size:15px;font-weight:700;letter-spacing:3px">ONLINE MATCH</div><div class="h">Hosting on Steam · 32 ms</div></div>
+<div class="abs" style="left:50%;top:52%;transform:translate(-50%,-50%);text-align:center"><div class="vs" style="font-size:54px">VS</div></div>
+<div class="abs" style="left:50%;bottom:16%;transform:translateX(-50%);text-align:center"><div class="k" style="width:170px"><i></i><span class="dot rd" style="left:20%;top:45%"></span><span class="dot bd" style="left:76%;top:45%"></span></div><div style="font-size:12px;margin-top:4px">Hockey Rink · First to 3</div></div>
+<div class="abs" style="bottom:12px;right:16px;display:flex;gap:10px"><span class="c">Match settings</span><span class="c" style="background:#fff;color:#000;font-weight:700">Start match</span></div>
+</div>
+
+<!-- C3 -->
+<div class="l">C3. Face-off circle: teams around a big rink</div>
+<div class="s">The rink is the hero in the middle with players drawn on their spawns. Each team is an arc of big pucks curving round its own side, like lining up for a face-off.</div>
+<div class="f" style="background:radial-gradient(circle at 50% 55%,#1c1c20 0 30%,#111 60%)">
+<div class="abs" style="left:0;top:0;bottom:0;width:30%;background:linear-gradient(90deg,#4a1416,#0000)"></div>
+<div class="abs" style="right:0;top:0;bottom:0;width:30%;background:linear-gradient(270deg,#123158,#0000)"></div>
+<div class="abs h" style="left:16px;top:12px">Hold ◯ to go back</div><div class="abs h" style="right:16px;top:12px">△ Invite friends</div>
+<div class="abs" style="left:50%;top:5%;transform:translateX(-50%);font-size:16px;font-weight:700;letter-spacing:3px">ONLINE MATCH</div>
+<div class="abs" style="left:50%;top:52%;transform:translate(-50%,-50%);width:42%"><div class="k" style="width:100%"><i></i><span class="dot rd" style="left:20%;top:40%"></span><span class="dot rd" style="left:24%;top:58%"></span><span class="dot bd" style="left:76%;top:48%"></span></div><div style="text-align:center;font-size:13px;margin-top:6px">Hockey Rink · First to 3</div></div>
+<div class="abs" style="left:6%;top:16%;text-align:center;font-size:12px"><div class="d rd" style="width:62px;height:62px;outline:3px solid #5dca75;outline-offset:3px;margin:auto">▲</div>FancyDuck<div class="rdy">READY</div></div>
+<div class="abs" style="left:13%;top:43%;text-align:center;font-size:12px"><div class="d rd" style="width:62px;height:62px;outline:3px solid #5dca75;outline-offset:3px;margin:auto">●</div>Bot<div class="rdy">READY</div></div>
+<div class="abs" style="left:6%;top:70%;text-align:center;font-size:11px;color:#ffffff80"><div class="d" style="width:62px;height:62px;border-style:dashed;border-color:#ffffff50;margin:auto">+</div>R1 add bot</div>
+<div class="abs" style="right:6%;top:16%;text-align:center;font-size:12px"><div class="d bd" style="width:62px;height:62px;outline:3px solid #fff;outline-offset:3px;margin:auto">◆</div>Bot · P1<div class="rdy">READY</div></div>
+<div class="abs" style="right:13%;top:43%;text-align:center;font-size:11px;color:#ffffff80"><div class="d" style="width:62px;height:62px;border-style:dashed;border-color:#ffffff50;margin:auto">+</div>R1 add bot</div>
+<div class="abs" style="left:3%;bottom:5%;font-size:34px;font-weight:900;font-style:italic;color:#f09595">RED</div>
+<div class="abs" style="right:3%;bottom:5%;font-size:34px;font-weight:900;font-style:italic;color:#85b7eb">BLUE</div>
+<div class="abs" style="bottom:12px;left:0;right:0;display:flex;gap:10px;justify-content:center"><span class="c">Start match</span><span class="c">Match settings</span></div>
+</div>
+
+<!-- C4 -->
+<div class="l">C4. Scoreboard versus: arena jumbotron header</div>
+<div class="s">A jumbotron-style bar at the top with team names, player counts and a VS badge over the rink. Below, each side lists its players as slanted name plates, mirrored.</div>
+<div class="f" style="background:#121214">
+<div class="abs h" style="left:16px;top:10px">Hold ◯ to go back</div><div class="abs h" style="right:16px;top:10px">△ Invite friends</div>
+<div class="abs" style="left:6%;right:6%;top:9%;height:20%;display:grid;grid-template-columns:1fr 150px 1fr;background:#000;border:2px solid #333;border-radius:10px;overflow:hidden">
+ <div style="background:#e24b4a;display:flex;align-items:center;padding:0 16px;font-size:32px;font-weight:900;font-style:italic">RED<span style="margin-left:auto;font-size:14px;font-style:normal">2 players</span></div>
+ <div style="display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:11px;letter-spacing:2px;color:#aaa">ONLINE MATCH</div><div class="vs" style="font-size:34px">VS</div></div>
+ <div style="background:#378add;display:flex;align-items:center;padding:0 16px;font-size:32px;font-weight:900;font-style:italic;flex-direction:row-reverse">BLUE<span style="margin-right:auto;font-size:14px;font-style:normal">1 player</span></div>
+</div>
+<div class="abs" style="left:6%;width:32%;top:36%">
+ <div style="display:flex;align-items:center;gap:10px;background:#5a1c1e;padding:8px 12px;margin-bottom:8px;transform:skewX(-10deg);border-left:5px solid #5dca75"><div class="d rd" style="width:34px;height:34px;transform:skewX(10deg)">▲</div><b style="transform:skewX(10deg)">FancyDuck</b><span class="rdy" style="margin-left:auto">READY</span></div>
+ <div style="display:flex;align-items:center;gap:10px;background:#5a1c1e;padding:8px 12px;margin-bottom:8px;transform:skewX(-10deg);border-left:5px solid #5dca75"><div class="d rd" style="width:34px;height:34px;transform:skewX(10deg)">●</div><b style="transform:skewX(10deg)">Bot</b><span class="rdy" style="margin-left:auto">READY</span></div>
+ <div style="padding:10px 12px;margin-bottom:8px;transform:skewX(-10deg);border:2px dashed #ffffff30;font-size:12px;color:#ffffff80">Press R1 to add a bot</div>
+</div>
+<div class="abs" style="right:6%;width:32%;top:36%">
+ <div style="display:flex;align-items:center;gap:10px;background:#173a63;padding:8px 12px;margin-bottom:8px;transform:skewX(10deg);border-right:5px solid #5dca75;flex-direction:row-reverse;outline:2px solid #fff"><div class="d bd" style="width:34px;height:34px;transform:skewX(-10deg)">◆</div><b style="transform:skewX(-10deg)">Bot · P1</b><span class="rdy" style="margin-right:auto">READY</span></div>
+ <div style="padding:10px 12px;margin-bottom:8px;transform:skewX(10deg);border:2px dashed #ffffff30;font-size:12px;color:#ffffff80;text-align:right">Press R1 to add a bot</div>
+</div>
+<div class="abs" style="left:50%;top:36%;transform:translateX(-50%);width:22%;text-align:center"><div class="k" style="width:100%"><i></i><span class="dot rd" style="left:20%;top:45%"></span><span class="dot bd" style="left:76%;top:45%"></span></div><div style="font-size:12px;margin-top:5px">Hockey Rink</div><div class="h">First to 3</div></div>
+<div class="abs" style="bottom:12px;left:0;right:0;display:flex;gap:10px;justify-content:center"><span class="c">Start match</span><span class="c">Match settings</span></div>
+</div>
+
+</main></body></html>

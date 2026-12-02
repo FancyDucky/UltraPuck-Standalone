@@ -19,7 +19,7 @@ namespace UltraPuck.Game
         {
             get
             {
-                if (_root == null) _root = Path.Combine(Application.streamingAssetsPath, "InputPrompts");
+                if (_root == null) _root = Path.Combine(GamePaths.Streaming, "InputPrompts");
                 return _root;
             }
         }

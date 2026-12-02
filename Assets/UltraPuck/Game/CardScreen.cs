@@ -321,8 +321,11 @@ namespace UltraPuck.Game
 
             // the veil lifts as a taken card dives into its player, so the ripple on the rink can be seen
             var diving = _stage == Stage.Leaving && _chosen >= 0 && !_editing && Time.unscaledTime - _stageAt > 0.5f && AbsorbPoint() != null;
-            var want = _stage != Stage.Idle && !diving ? 0.68f : 0f;
-            _dim = Mathf.MoveTowards(_dim, want, Time.unscaledDeltaTime * 2.5f);
+            // leaving free play's card editor: the veil lifts at once (quickly) while the cards drop, so the game
+            // isn't left dim behind them
+            var editLeave = _editing && _stage == Stage.Leaving;
+            var want = _stage != Stage.Idle && !diving && !editLeave ? 0.68f : 0f;
+            _dim = Mathf.MoveTowards(_dim, want, Time.unscaledDeltaTime * (editLeave ? 4f : 2.5f));
             _dimMat.SetFloat("_Alpha", _dim);
             Minis(s, picking);
             _root.gameObject.SetActive(_dim > 0.001f || _cards.Count > 0 || _minis.Count > 0 || _flying.Count > 0);
@@ -333,7 +336,7 @@ namespace UltraPuck.Game
             AnimateFlying();
             AnimateMinis();
             Motes();
-            if (_stage == Stage.Leaving && (Time.unscaledTime - _stageAt > (_editing ? 1.1f : _chosen >= 0 ? 1.25f : 0.85f) || (_absorbed && Time.unscaledTime - _absorbedAt > 0.1f)))
+            if (_stage == Stage.Leaving && (Time.unscaledTime - _stageAt > (_editing ? 0.6f : _chosen >= 0 ? 1.25f : 0.85f) || (_absorbed && Time.unscaledTime - _absorbedAt > 0.1f)))
             {
                 if (_chosen >= 0 && _slot >= 0 && !_watching && !_teamVote && !_heldPick) { _ready[_slot] = (byte)(_chosen + 1); _readyOffer[_slot] = _dealt; }
                 _heldPick = false;
@@ -2197,7 +2200,7 @@ namespace UltraPuck.Game
             for (var k = 0; k < _cards.Count; k++)
             {
                 var row = k / EditCols - _editTop;
-                _cards[k].Delay = row >= 0 && row < EditRows ? 0.03f * (row * EditCols + k % EditCols) : 0f;
+                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + k % EditCols) : 0f;
             }
             _applied = apply;
         }
@@ -2458,7 +2461,7 @@ namespace UltraPuck.Game
             for (var k = 0; k < _cards.Count; k++)
             {
                 var row = k / EditCols - _editTop;
-                _cards[k].Delay = row >= 0 && row < EditRows ? 0.03f * (row * EditCols + k % EditCols) : 0f;
+                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + k % EditCols) : 0f;
             }
         }
 
@@ -3050,7 +3053,7 @@ namespace UltraPuck.Game
             Texture2D tex;
             if (id != null && _art.TryGetValue(id, out tex)) return tex;
             tex = null;
-            var dir = Path.Combine(Application.streamingAssetsPath, Path.Combine("Cards", "Art"));
+            var dir = Path.Combine(GamePaths.Streaming, Path.Combine("Cards", "Art"));
             foreach (var ext in new[] { ".png", ".jpg" })
             {
                 var path = Path.Combine(dir, (id ?? "") + ext);
