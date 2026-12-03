@@ -123,6 +123,8 @@ namespace UltraPuck.Game
         /// </summary>
         /// <summary>Screenshots: take the card in focus (as if confirmed).</summary>
         public bool ShotConfirm;
+        /// <summary>The scoreboard button is held during a pick: the hand shows how many of each card you have (have/max).</summary>
+        public bool ShowCounts;
 
         public static readonly bool TestMode = System.Environment.GetEnvironmentVariable("ULTRAPUCK_CARDTEST") == "1";
 
@@ -1750,6 +1752,20 @@ namespace UltraPuck.Game
 
             if (_teamVote && _stage == Stage.Choosing) DrawVoteCursors(a);
 
+            // how many of each card the chooser has, out of how many they may hold: always on Choose's deck, and on a
+            // hand while the scoreboard button is held
+            if ((_deck || ShowCounts) && _stage == Stage.Choosing && _dealt != null)
+            {
+                var chooser = _state.Players[_slot];
+                CountBadges(k =>
+                {
+                    if (k >= _dealt.Length) return 0;
+                    var n = 0;
+                    foreach (var c in chooser.Cards) if (c == _dealt[k]) n++;
+                    return n;
+                }, k => k < _dealt.Length && _dealt[k] >= 0 && _dealt[k] < Sim.Cards.Cards.Count ? Sim.Cards.Cards[_dealt[k]].MaxPerPlayer : 0, a, _deck);
+            }
+
             var device = Slot >= 0 && Slot < Local.Slots.Count ? Local.Slots[Slot].Device : null;
             var dim = new Color(1f, 1f, 1f, 0.65f);
             if (_watching)
@@ -1764,6 +1780,9 @@ namespace UltraPuck.Game
             if (replace != null)
                 Ui.Label(new Rect(0f, y + 110f, Ui.W, 26f), replace, Ui.Font(16, true, TextAnchor.MiddleCenter), new Color(1f, 0.85f, 0.45f, 0.95f * a)); // above the cards, under the timer line
 
+            // (scoreboard button held: the card lists sit in the bottom corners, so the controls make way)
+            if (ShowCounts) return;
+
             // the controls, down the left side (along the bottom they sat on the raised card)
             var kbm = device is UnityEngine.InputSystem.Keyboard;
             // New Hand: how to re-roll them (while a re-roll is left this pick)
@@ -1776,10 +1795,10 @@ namespace UltraPuck.Game
             var purple = new Color(0.82f, 0.6f, 1f, 0.95f);
             if (kbm)
                 SideHints(device, a, (reroll, cyan), (_deck ? "{look} {nav}   Look" : "{look}   Look", HintColor), (_deck ? "{tabs}   Card size" : null, HintColor),
-                    (chaos, purple), ("Left click or {join}   Take it", HintColor), (MiniHint, HintColor));
+                    (chaos, purple), ("Left click or {join}   Take it", HintColor), ("Hold {settings}   Cards held", HintColor), (MiniHint, HintColor));
             else
                 SideHints(device, a, (reroll, cyan), (_deck ? "{side} {nav}   Look" : "{side}   Look", HintColor), (_deck ? "{tabs}   Card size" : "{aim}   Tilt", HintColor),
-                    (chaos, purple), ("{confirm}   Take it", HintColor), (MiniHint, HintColor));
+                    (chaos, purple), ("{confirm}   Take it", HintColor), ("Hold {settings}   Cards held", HintColor), (MiniHint, HintColor));
         }
 
         /// <summary>New Hand's re-roll, big and centred under the cards, so it's plain when you can re-roll.</summary>
@@ -2236,6 +2255,54 @@ namespace UltraPuck.Game
             return _badgeShow[i];
         }
 
+        /// <summary>
+        /// "have/max" on the top-right corner of each card in the grid (free play's editor, Choose's deck), the focused
+        /// one last since it sits in front; a card you have none of is grey. A max of 0 means no limit (∞).
+        /// </summary>
+        private void CountBadges(System.Func<int, int> have, System.Func<int, int> max, float a, bool grid = true)
+        {
+            var k2 = Screen.height / Ui.H;
+            var font = Ui.Font(17, true, TextAnchor.MiddleCenter);
+            for (var pass = 0; pass < 2; pass++)
+                for (var k = 0; k < _cards.Count; k++)
+                {
+                    if ((k == _focus) != (pass == 1)) continue;
+                    var row = k / EditCols - _editTop;
+                    if (grid && (row < 0 || row >= EditRows)) continue;
+                    var n = have(k);
+                    var m = max(k);
+                    var text = n + "/" + (m > 0 ? m.ToString() : "∞");
+                    // on the card's own top-right corner, turned with it (a fanned hand leans), not its flat bounds; drawn
+                    // over every card, so a raised card never hides a neighbour's count
+                    var cv = _cards[k];
+                    if (Vector3.Dot(cv.Tilt.forward, _cam.transform.forward) <= 0f) continue; // face down
+                    var tl = _cam.WorldToScreenPoint(cv.Tilt.TransformPoint(new Vector3(-1.25f, 1.75f, 0f)));
+                    var tr = _cam.WorldToScreenPoint(cv.Tilt.TransformPoint(new Vector3(1.25f, 1.75f, 0f)));
+                    var tlUi = new Vector2(tl.x / k2, (Screen.height - tl.y) / k2);
+                    var trUi = new Vector2(tr.x / k2, (Screen.height - tr.y) / k2);
+                    var across = trUi - tlUi;
+                    if (across.sqrMagnitude < 1f) continue;
+                    var ux = across.normalized;
+                    var down = new Vector2(-ux.y, ux.x);
+                    var bw = Mathf.Max(46f, font.CalcSize(new GUIContent(text)).x + 18f);
+                    var centre = trUi - ux * (bw * 0.5f - 10f) + down * 7f; // overhanging the corner a little
+                    if (grid) centre.y = Mathf.Max(centre.y, 154f); // a raised card in the grid reaches the titles: slide it down its edge
+                    var badge = new Rect(centre.x - bw * 0.5f, centre.y - 15f, bw, 30f);
+                    var show = a;
+                    if (show <= 0.01f) continue;
+                    var full = m > 0 && n >= m;
+                    var saved = GUI.matrix;
+                    var at = new Vector3(centre.x, centre.y, 0f);
+                    GUI.matrix = saved * Matrix4x4.Translate(at) * Matrix4x4.Rotate(Quaternion.Euler(0f, 0f, Mathf.Atan2(ux.y, ux.x) * Mathf.Rad2Deg)) * Matrix4x4.Translate(-at);
+                    // (a radius of half the height leaves the 9-slice no middle: a seam showed across it)
+                    // none held: solid grey, not see-through (a faded one let the card's glow and the slices show through)
+                    var fill = full ? new Color(1f, 0.85f, 0.35f, show) : n > 0 ? new Color(1f, 1f, 1f, show) : new Color(0.55f, 0.56f, 0.6f, show);
+                    Ui.Box(badge, fill, 12f);
+                    Ui.Label(badge, text, font, n > 0 ? new Color(0.08f, 0.08f, 0.09f, show) : new Color(0.16f, 0.16f, 0.18f, show), false);
+                    GUI.matrix = saved;
+                }
+        }
+
         private void EditGUI()
         {
             var leaving = _stage == Stage.Leaving;
@@ -2255,22 +2322,8 @@ namespace UltraPuck.Game
             Ui.Label(new Rect(0f, y + 42f, w, 26f), sub, Ui.Font(17, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.7f * a));
             if (leaving) return;
 
-            // how many of each you have, on the cards (the focused one last, since it sits in front)
-            var k2 = Screen.height / Ui.H;
-            for (var pass = 0; pass < 2; pass++)
-                for (var k = 0; k < _cards.Count; k++)
-                {
-                    if ((k == _focus) != (pass == 1)) continue;
-                    var n = _counts[_who][EdCard(k)];
-                    var row = k / EditCols - _editTop;
-                    if (n == 0 || row < 0 || row >= EditRows) continue;
-                    var r = ScreenRect(_cards[k]);
-                    var badge = new Rect(r.xMax / k2 - 34f, (Screen.height - r.yMax) / k2 - 10f, 46f, 30f);
-                    var show = BadgeShow(k, 0, badge);
-                    if (show <= 0.01f) continue;
-                    Ui.Box(badge, new Color(1f, 1f, 1f, show), 15f);
-                    Ui.Label(badge, "×" + n, Ui.Font(18, true, TextAnchor.MiddleCenter), new Color(0.08f, 0.08f, 0.09f, show), false);
-                }
+            // how many of each you have, out of how many you may, on the cards
+            CountBadges(k => _counts[_who][EdCard(k)], k => EditMax(EdCard(k)), 1f);
             // scroll position
             if (EditRowCount > EditRows)
             {

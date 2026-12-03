@@ -1015,6 +1015,73 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("pickcounts"))
+            {
+                // cards held, shown as have/max: Choose's deck, the free-play editor, and the card lists held up
+                // over a hand (View / Tab)
+                var choose = _cards != null ? _cards.ById("ultrapuck.choose") : null;
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "One" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 5; // a fanned hand: the badges lean with the cards
+                _sim.T.ChaosPerMille = 0;
+                yield return new WaitForSecondsRealtime(0.8f);
+                var give = new List<int>();
+                foreach (var id in new[] { "ultrapuck.doubledash", "ultrapuck.speedup", "ultrapuck.speedup", "ultrapuck.quickrecharge", "ultrapuck.powershot" })
+                { var c = _cards.ById(id); if (c != null) give.Add(c.Index); }
+                _state.Players[0].Cards = give.ToArray();
+                var theirs = new List<int>();
+                foreach (var id in new[] { "ultrapuck.heavyweight", "ultrapuck.shockwave" }) { var c = _cards.ById(id); if (c != null) theirs.Add(c.Index); }
+                if (_state.Players.Length > 1) _state.Players[1].Cards = theirs.ToArray();
+                _cards.Recompute(_state);
+                _sim.StartPicking(_state, new[] { 0 });
+                if (choose != null)
+                {
+                    var offer = new List<int>(_state.Players[0].Offer);
+                    offer.Remove(choose.Index);
+                    offer[Mathf.Min(1, offer.Count - 1)] = choose.Index;
+                    _state.Players[0].Offer = offer.ToArray();
+                }
+                yield return new WaitForSecondsRealtime(1.2f);
+                yield return Shot("pickcounts-hand");
+                _shotPickBoard = true;
+                yield return new WaitForSecondsRealtime(0.2f);
+                yield return Shot("pickcounts-held");
+                _shotPickBoard = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(1.5f);
+                // Choose's deck, put straight in (the pick itself needs input, which a screenshot run doesn't have)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "One" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.ChaosPerMille = 0;
+                yield return new WaitForSecondsRealtime(0.8f);
+                _state.Players[0].Cards = give.ToArray();
+                _cards.Recompute(_state);
+                _sim.StartPicking(_state, new[] { 0 });
+                _state.Players[0].Offer = _cards.DeckOffer(_state, 0, _sim.T.CardsOff);
+                _state.Players[0].PickKind = 1;
+                _state.Players[0].PickHeld = true;
+                yield return new WaitForSecondsRealtime(2.5f);
+                yield return Shot("pickcounts-deck");
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(1.5f);
+                // free play's editor with the same cards
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "One" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(0.8f);
+                _state.Players[0].Cards = give.ToArray();
+                _cards.Recompute(_state);
+                EditCards();
+                yield return new WaitForSecondsRealtime(1.5f);
+                yield return Shot("pickcounts-editor");
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("coopchoose"))
             {
                 // two people on this PC on one team: the first takes Choose, and their deck comes up before the second's hand
@@ -2662,6 +2729,9 @@ namespace UltraPuck.Game
             _hud.GameOverGuest = _mode == Mode.Online && (_session == null || !_session.IsHost);
             // hold View / Tab in a match: the scoreboard (cards and stats)
             _hud.Board = InMatch && !_free && !_menus.IsOpen && !_cardScreen.Showing && !Menus.Typing && (_local.SettingsHeld() || _shotBoard);
+            // the same button while picking a card: the cards everyone holds, over the hand
+            _hud.PickBoard = InMatch && !_menus.IsOpen && _cardScreen.Showing && !_cardScreen.Editing && !Menus.Typing && (_local.SettingsHeld() || _shotPickBoard);
+            _cardScreen.ShowCounts = _hud.PickBoard;
             _hud.Banner = _mode == Mode.Online && _session != null && OnlinePlaying ? OnlineBanner() : null;
         }
 
@@ -4083,6 +4153,7 @@ namespace UltraPuck.Game
         // online: a bot the host asked for, sent with the host's controls on the next tick (so every PC adds it on the same tick)
         private readonly Queue<byte> _pendingCmds = new Queue<byte>();
         private bool _shotBoard; // screenshots: the scoreboard as if View were held
+        private bool _shotPickBoard; // screenshots: the card lists over the card pick as if View were held
 
         /// <summary>Match settings (the host): kick-off or a score fix. Online it goes with the host's controls, one a tick.</summary>
         // anyone holding the menu button through a card pick ends it (someone stuck, or no time limit)

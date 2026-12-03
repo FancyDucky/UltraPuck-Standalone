@@ -78,6 +78,8 @@ namespace UltraPuck.Game
         private static readonly Color Gold = new Color(1f, 0.85f, 0.25f);
         /// <summary>View / Tab is held in a match: the scoreboard (everyone's cards and stats) is up.</summary>
         public bool Board;
+        /// <summary>View / Tab is held while picking a card: the corner card lists over the card screen.</summary>
+        public bool PickBoard;
 
         private float _fpsTimer;
         private int _fpsFrames, _fpsShown;
@@ -120,9 +122,18 @@ namespace UltraPuck.Game
 
         private void OnGUI()
         {
-            GUI.depth = 10;
+            // over the card screen (depth 5) while it shows the card lists (the hand stays bright: its cards show
+            // how many of each you have meanwhile, see CardScreen.ShowCounts)
+            var pickBoard = PickBoard && _state != null && _sim != null && !_lobby && string.IsNullOrEmpty(_error);
+            GUI.depth = pickBoard ? 2 : 10;
             Ui.Begin();
             float w = Ui.W, h = Ui.H;
+            if (pickBoard)
+            {
+                // everyone's cards down the sides (as in a match)
+                CornerCards(h, true);
+                return;
+            }
             DrawFps();
             if (!string.IsNullOrEmpty(_error)) { Ui.Label(new Rect(0, h / 2 - 40, w, 80), _error, Ui.Font(24, true, TextAnchor.MiddleCenter), Color.white); return; }
             if (_lobby) { if (!_covered) Lobby(w, h); return; }

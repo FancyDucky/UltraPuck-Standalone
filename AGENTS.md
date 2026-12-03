@@ -89,6 +89,14 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.8 (Claude, 3 Dec 2026): **Cards held as have/max; card lists over a hand (no protocol change: 135).**
+  `CardScreen.CountBadges` draws "n/max" on each card's own top-right corner, always on top (no fade under the raised card; projected from `Tilt`, turned with the
+  card; in the grid kept below the titles) (∞ for no limit, grey at 0, gold when full):
+  free play's editor (`EditMax`, so unlimited shows /9) and Choose's deck (`CardDef.MaxPerPlayer`, the chooser's
+  `Cards`). Holding View / Tab during a card pick (not the editor) sets `Hud.PickBoard`: the HUD draws over the card
+  screen (GUI.depth 2) `CornerCards(h, true)` (no dim) and `CardScreen.ShowCounts` puts the have/max badges on the hand
+  too; the pick hints list "Hold {settings}   Cards held".
+  New screenshot scene "pickcounts" (hand, held, deck, editor; `_shotPickBoard`; the deck is put straight in the state).
 - 0.2.7 (Claude, 2 Dec 2026): **Head marker, kick-off rings, Cannon Ball charge sparks (no protocol change: 135).**
   (A Black rink Graphics switch and a Last-touch rim puck switch were tried and dropped: the user disliked both.)
   Head marker now replaces your own name (and coloured tag) in `Hud.NameTags`, tip 2 units below the name spot (clear of the boost bar),
