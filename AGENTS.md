@@ -89,6 +89,9 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.9 (Claude, 3 Dec 2026): **No song pop-up at launch (no protocol change: 135).** `MusicPlayer.Tick` skips the
+  now-playing card for song changes while `Sound.HoldMusic` holds (the loading screen) and for 2 s after
+  (`LaunchQuiet`); N / the right stick still shows it, and later song changes pop up as before.
 - 0.2.8 (Claude, 3 Dec 2026): **Cards held as have/max; card lists over a hand (no protocol change: 135).**
   `CardScreen.CountBadges` draws "n/max" on each card's own top-right corner, always on top (no fade under the raised card; projected from `Tilt`, turned with the
   card; in the grid kept below the titles) (∞ for no limit, grey at 0, gold when full):

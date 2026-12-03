@@ -29,6 +29,10 @@ namespace UltraPuck.Game
         private bool _holdOpened;
         private int _seenChanges = -1, _focus, _closedFrame = -10;
         private float _skippedAt = -100f;
+        /// <summary>When the launch hold on the music (Sound.HoldMusic, the loading screen) let go: -1 while it holds.</summary>
+        private float _heldUntil = -1f;
+        /// <summary>Song changes this soon after the launch hold lets go are the launch song: no pop-up for them.</summary>
+        private const float LaunchQuiet = 2f;
 
         /// <summary>
         /// Each frame: <paramref name="allowed"/> is true in the menus, the lobbies and the pause menu.
@@ -37,11 +41,14 @@ namespace UltraPuck.Game
         public void Tick(bool allowed, bool keyboardN)
         {
             _allowed = allowed;
+            if (Sound.HoldMusic) _heldUntil = -1f;
+            else if (_heldUntil < 0f) _heldUntil = Time.unscaledTime;
             var changes = Sound.SongChanges;
             if (changes != _seenChanges)
             {
-                // a new song: show it (the first one at start-up too)
-                if (allowed) _shownAt = Time.unscaledTime;
+                // a new song: show it, but not the one the game starts with (N or the right stick shows it then)
+                var launch = Sound.HoldMusic || _heldUntil < 0f || Time.unscaledTime - _heldUntil < LaunchQuiet;
+                if (allowed && !launch) _shownAt = Time.unscaledTime;
                 _seenChanges = changes;
             }
             if (!allowed)
