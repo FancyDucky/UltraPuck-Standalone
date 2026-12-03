@@ -211,6 +211,35 @@ namespace UltraPuck.Game
             GUI.color = old;
         }
 
+        private static Texture2D _ring;
+
+        /// <summary>A thin circle of radius <paramref name="r"/> round <paramref name="c"/> (its line about an eighth of the radius).</summary>
+        public static void Ring(Vector2 c, float r, Color col)
+        {
+            if (Event.current.type != EventType.Repaint || r <= 0f) return;
+            if (_ring == null)
+            {
+                const int n = 256;
+                _ring = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, hideFlags = HideFlags.DontSave };
+                var px = new Color32[n * n];
+                const float outer = n / 2f - 1f, inner = outer - 16f;
+                for (var y = 0; y < n; y++)
+                for (var x = 0; x < n; x++)
+                {
+                    var dx = x + 0.5f - n / 2f; var dy = y + 0.5f - n / 2f;
+                    var d = Mathf.Sqrt(dx * dx + dy * dy);
+                    var a = Mathf.Clamp01(outer - d) * Mathf.Clamp01(d - inner);
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * a));
+                }
+                _ring.SetPixels32(px);
+                _ring.Apply(true);
+            }
+            var old = GUI.color;
+            GUI.color = col;
+            GUI.DrawTexture(new Rect(c.x - r, c.y - r, r * 2f, r * 2f), _ring);
+            GUI.color = old;
+        }
+
         public static void Fill(Color c) { Box(new Rect(0f, 0f, W, H), c, 0f); }
 
         private static Texture2D _arrow;

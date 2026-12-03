@@ -2048,7 +2048,19 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.25f);
                 yield return Shot("markers-play-2");
                 yield return new WaitForSecondsRealtime(0.25f);
+                // a used boost, so its bar shows under the head marker
+                if (_state != null && _state.Players.Length > 0) _state.Players[0].DashCharge = Fix.Ratio(1, 3);
+                yield return new WaitForSecondsRealtime(0.1f);
                 yield return Shot("markers-play-3");
+                // Cannon Ball charging: motes drawn into the puck
+                _shotAbsorb = 0.7f;
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("markers-cannon");
+                // full: no more sparks, a soft glow
+                _shotAbsorb = 1f;
+                yield return new WaitForSecondsRealtime(1.0f);
+                yield return Shot("markers-cannon-full");
+                _shotAbsorb = 0f;
                 Settings.ShotMarkers = false;
                 _shotNoInput = false;
                 GoMainMenu();
@@ -2647,6 +2659,7 @@ namespace UltraPuck.Game
             _hud.SpeedPlayer = _mode == Mode.Replay ? _viewer.Following : _mode == Mode.Online ? (_session != null ? _session.PlayerOf(0) : -1) : _mode == Mode.Match && _local.Slots.Count > 0 ? 0 : -1;
             _hud.Show(false, _free, _local, _state, _sim, _error, _menus.IsOpen || _cardScreen.Showing || (!playing && _mode != Mode.Replay));
             _hud.ReplaySave = _finished == null || _mode == Mode.Replay ? 0 : _finishedSaved ? 2 : 1;
+            _hud.GameOverGuest = _mode == Mode.Online && (_session == null || !_session.IsHost);
             // hold View / Tab in a match: the scoreboard (cards and stats)
             _hud.Board = InMatch && !_free && !_menus.IsOpen && !_cardScreen.Showing && !Menus.Typing && (_local.SettingsHeld() || _shotBoard);
             _hud.Banner = _mode == Mode.Online && _session != null && OnlinePlaying ? OnlineBanner() : null;
@@ -5006,6 +5019,8 @@ namespace UltraPuck.Game
         }
 
         private int _rinkColours = -1;
+        /// <summary>Screenshot scenes only: Cannon Ball motes round the puck at this charge (0 = as in the game).</summary>
+        private float _shotAbsorb;
 
         /// <summary>The rink's goals are drawn in team colours: build it again when they change.</summary>
         private void RinkColours()
@@ -5319,6 +5334,20 @@ namespace UltraPuck.Game
                 ghost = theirs && !mine && !_hud.Replay ? 2 : 1;
             }
             _puck.Ghost(ghost);
+            // Cannon Ball: energy drawn into the puck while its carrier charges
+            var absorb = 0f; var absorbFull = false; var absorbColour = Color.white;
+            if (b.Carrier >= 0 && b.Carrier < b.Players.Length)
+            {
+                var cp = b.Players[b.Carrier];
+                if (cp.Stats.CannonBall > 0 && cp.Charge > Fix.Zero)
+                {
+                    // full is 1 plus Over Charge (as the sim has it)
+                    var top = Fix.One + Fix.Clamp(cp.Stats.OverCharge, Fix.Zero, Fix.FromInt(5));
+                    absorb = (cp.Charge / top).ToFloat(); absorbFull = cp.Charge >= top; absorbColour = Palette.Team(cp.Team);
+                }
+            }
+            if (_shotAbsorb > 0f) { absorb = Mathf.Min(1f, _shotAbsorb); absorbFull = _shotAbsorb >= 1f; absorbColour = Palette.Team(0); }
+            _puck.Absorb(absorb, absorbFull, absorbColour);
             var puckAt = (pb2 - pa2).sqrMagnitude > 4f ? pb2 : Vector2.Lerp(pa2, pb2, t);
             _puck.Look(_rink != null ? _rink.Dress : null);
             RinkNets(b);

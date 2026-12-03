@@ -89,6 +89,16 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.7 (Claude, 2 Dec 2026): **Head marker, kick-off rings, Cannon Ball charge sparks (no protocol change: 135).**
+  (A Black rink Graphics switch and a Last-touch rim puck switch were tried and dropped: the user disliked both.)
+  Head marker now replaces your own name (and coloured tag) in `Hud.NameTags`, tip 2 units below the name spot (clear of the boost bar),
+  no bob ("markers-play-3" shows a used boost).
+  Kick-off: the name pulse is gone; `Hud.KickOffRings` draws 3 rings (`Ui.Ring`, a new ring texture) closing in on your
+  own player over the first 1.4 s of the countdown. Game-over hint says "Back to lobby" (it always went there), or
+  "Leave game" for an online guest (`Hud.GameOverGuest`). Cannon Ball: `PuckView.Absorb` draws bump-style spark streaks
+  (team colour and white) into a carried puck while its holder charges (more as the charge grows); at full charge (1 +
+  Over Charge) no new ones come and a soft breathing team-tinted glow shows instead. "markers" scene adds shots
+  "markers-cannon" and "markers-cannon-full" (`_shotAbsorb`: below 1 charging, 1 full).
 - 0.2.6 (Claude, 2 Dec 2026): **Both window titles in the header, Card effects setting gone, RAGE 9.33 s (protocol 135).**
   Menus header (when `CanSwap`): "Match settings {swapmenu} Settings" centred as one group, the open one in full and the
   other at 32% (click it: `_swapClicked`, swapped in the next update; `ShotSwap` for the "match-settings-swapped" shot).

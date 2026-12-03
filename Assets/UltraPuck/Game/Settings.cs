@@ -84,7 +84,7 @@ namespace UltraPuck.Game
         /// <summary>Screenshots ("markers" scene): head marker, coloured name tag and puck ping shown without touching the saved settings.</summary>
         internal static bool ShotMarkers;
 
-        /// <summary>A small bobbing arrow over your own player (everyone playing on this PC). Off by default.</summary>
+        /// <summary>A small arrow over your own player (everyone playing on this PC). Off by default.</summary>
         public static bool HeadMarker
         {
             get { return ShotMarkers || PlayerPrefs.GetInt("head_marker", 0) != 0; }

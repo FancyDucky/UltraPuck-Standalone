@@ -19,7 +19,7 @@ namespace UltraPuck.Game
         private string _error;
 
         /// <summary>A name floating over a player (filled in by GameRunner each frame).</summary>
-        /// <summary>A name over a player; <see cref="Mine"/>: someone playing on this PC (their name pulses at the kick-off).</summary>
+        /// <summary>A name over a player; <see cref="Mine"/>: someone playing on this PC (rings close in on them at the kick-off).</summary>
         public struct Tag { public Vector3 World; public string Name; public int Team; public int Owner; public bool Mine; }
         public readonly System.Collections.Generic.List<Tag> Tags = new System.Collections.Generic.List<Tag>();
         /// <summary>
@@ -64,6 +64,8 @@ namespace UltraPuck.Game
         public System.Func<string, Texture> CardArt;
         /// <summary>After the match: 0 no replay to save, 1 one to save, 2 saved.</summary>
         public int ReplaySave;
+        /// <summary>The match is someone else's online game: at the end only they can play again, and Back leaves it.</summary>
+        public bool GameOverGuest;
         /// <summary>Draw a mouse reticle (keyboard players aiming with the mouse).</summary>
         public bool Reticle;
         /// <summary>When play last began after a countdown (for the START banner).</summary>
@@ -398,7 +400,7 @@ namespace UltraPuck.Game
             }
             Ui.Label(new Rect(x, ty + 2f, pw, 20f), "Points: goal 3, assist 2, save 2, bump 1", Ui.Font(12, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.35f));
             var save = ReplaySave == 1 ? "      {savereplay} Save replay" : ReplaySave == 2 ? "      Replay saved" : "";
-            Glyphs.Hint(new Rect(x, y + ph - 46f, pw, 34f), "{start} Play again" + save + "      {back} Main menu", 18, Ui.TextDim);
+            Glyphs.Hint(new Rect(x, y + ph - 46f, pw, 34f), GameOverGuest ? "{back} Leave game" + save : "{start} Play again" + save + "      {back} Back to lobby", 18, Ui.TextDim);
         }
 
         private static void Badge(Rect r, string text, Color bg, Color fg)
@@ -901,19 +903,20 @@ namespace UltraPuck.Game
         private void NameTags()
         {
             if (Cam == null || Event.current.type != EventType.Repaint) return;
-            // Settings > Graphics: names for everyone, and for your own player a coloured tag and / or a head marker
-            // (those two show even with Name tags off)
+            // Settings > Graphics: names for everyone, and for your own player a coloured tag or a head marker (those two
+            // show even with Name tags off; the head marker takes the place of your name)
             var names = Settings.NameTags;
             var tagged = Settings.ColouredNameTag;
             var marker = Settings.HeadMarker;
-            if (!names && !tagged && !marker) return;
             var k = Screen.height / 720f * Settings.UiScale;
+            // the kick-off: rings close in on your own player and vanish, so you can see which one you are
+            var into = _sim != null && _state.Phase == Phase.Countdown ? (_sim.T.CountdownTime - _state.PhaseTime).ToFloat() : -1f;
+            KickOffRings(into, k);
+            if (!names && !tagged && !marker) return;
             // small, plain text just above the check and cooldown bars (no box: it shouldn't cover anything)
             var style = Ui.Font(12, true, TextAnchor.LowerCenter);
             var dt = Mathf.Clamp(Clock.Now - _tagsAt, 0f, 0.1f);
             _tagsAt = Clock.Now;
-            // the kick-off: your own name grows and shrinks twice, so you can see which one you are and where you start
-            var into = _sim != null && _state.Phase == Phase.Countdown ? (_sim.T.CountdownTime - _state.PhaseTime).ToFloat() : -1f;
             foreach (var t in Tags)
             {
                 if (string.IsNullOrEmpty(t.Name)) continue;
@@ -921,21 +924,13 @@ namespace UltraPuck.Game
                 var nameOn = names || (t.Mine && tagged);
                 var sp = Cam.WorldToScreenPoint(t.World);
                 var p = new Vector2(sp.x / k, (Screen.height - sp.y) / k);
-                var pulse = t.Mine && into >= 0f && into < 1.6f ? 1f + 0.8f * Mathf.Abs(Mathf.Sin(into / 0.8f * Mathf.PI)) : 1f;
-                if (pulse > 1.01f && nameOn)
+                if (t.Mine && marker)
                 {
-                    var big = Ui.Font(Mathf.RoundToInt(12f * pulse), true, TextAnchor.LowerCenter);
-                    if (t.Mine && tagged) TagBehind(p, big, t.Name, pulse, Palette.Team(t.Team), 1f);
-                    Ui.Label(new Rect(p.x - 200f, p.y - 18f * pulse, 400f, 18f * pulse), t.Name, big, Color.white);
-                    _tagAlpha[t.Owner] = TagFull;
-                    if (t.Mine && marker) HeadMarker(p.x, p.y - 20f * pulse - (tagged ? 3f : 0f), Palette.Team(t.Team));
+                    // just over the bars (clear of the boost bar when it shows), a touch closer than a name would sit
+                    HeadMarker(p.x, p.y - 2f, Palette.Team(t.Team));
                     continue;
                 }
-                if (!nameOn)
-                {
-                    if (marker) HeadMarker(p.x, p.y - 2f, Palette.Team(t.Team));
-                    continue;
-                }
+                if (!nameOn) continue;
                 // fade while another player or the puck is under the text (so a crowd round the puck stays readable)
                 var w = style.CalcSize(new GUIContent(t.Name)).x;
                 var box = new Rect(p.x - w * 0.5f - 2f, p.y - 16f, w + 4f, 16f);
@@ -947,7 +942,40 @@ namespace UltraPuck.Game
                 var own = t.Mine && tagged;
                 if (own) TagBehind(p, style, t.Name, 1f, Palette.Team(t.Team), a / TagFull);
                 Ui.Label(new Rect(p.x - 100f, p.y - 18f, 200f, 18f), t.Name, style, new Color(1f, 1f, 1f, own ? Mathf.Max(a, 0.5f) / TagFull : a));
-                if (t.Mine && marker) HeadMarker(p.x, p.y - 20f - (own ? 3f : 0f), Palette.Team(t.Team));
+            }
+        }
+
+        private const int KickRings = 3;
+        private const float KickRingGap = 0.3f, KickRingLife = 0.8f;
+
+        /// <summary>
+        /// The kick-off: <see cref="KickRings"/> rings in your team's colour, one after another, each closing in from wide
+        /// round your own player to just round them and fading out (<paramref name="into"/>: seconds into the countdown).
+        /// </summary>
+        private void KickOffRings(float into, float k)
+        {
+            if (into < 0f || into >= (KickRings - 1) * KickRingGap + KickRingLife) return;
+            foreach (var t in Tags)
+            {
+                if (!t.Mine) continue;
+                foreach (var u in Under)
+                {
+                    if ((int)u.w != t.Owner) continue;
+                    var c = Cam.WorldToScreenPoint(new Vector3(u.x, u.y, 0f));
+                    var edge = Cam.WorldToScreenPoint(new Vector3(u.x + u.z, u.y, 0f));
+                    var centre = new Vector2(c.x / k, (Screen.height - c.y) / k);
+                    var r = Mathf.Abs(edge.x - c.x) / k;
+                    var col = Color.Lerp(Palette.Team(t.Team), Color.white, 0.3f);
+                    for (var n = 0; n < KickRings; n++)
+                    {
+                        var f = (into - n * KickRingGap) / KickRingLife;
+                        if (f < 0f || f >= 1f) continue;
+                        var left = 1f - f;
+                        col.a = 0.9f * Mathf.Clamp01(f / 0.2f) * Mathf.Clamp01(left / 0.25f);
+                        Ui.Ring(centre, r * (1.25f + 5f * left * left), col);
+                    }
+                    break;
+                }
             }
         }
 
@@ -961,12 +989,11 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(p.x - w * 0.5f, p.y - h - 1f * scale, w, h), c, h * 0.5f);
         }
 
-        /// <summary>Head marker: a small bobbing arrow pointing down at your own player, its tip at (x, y).</summary>
+        /// <summary>Head marker: a small arrow pointing down at your own player, its tip at (x, y).</summary>
         private static void HeadMarker(float x, float y, Color team)
         {
             const float len = 10f, wide = 15f;
-            var bob = Mathf.Sin(Clock.Now * Mathf.PI * 2f) * 2f;
-            var tip = new Vector2(x, y - 3f + bob);
+            var tip = new Vector2(x, y - 3f);
             var saved = GUI.matrix;
             // Ui.Arrow points right: turn it a quarter round about the tip so it points down (in UI units, under the
             // UI scale already in GUI.matrix; RotateAroundPivot works in screen pixels and would miss)

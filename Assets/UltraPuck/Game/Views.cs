@@ -1305,6 +1305,18 @@ namespace UltraPuck.Game
             _pingMesh = Draw.Ring(0.86f, 1f, 1f, Color.clear);
             _ping = Draw.Make("Ping", Root.transform, _pingMesh, 30).gameObject;
             _ping.SetActive(false);
+            // Cannon Ball: sparks drawn in to the puck while its carrier charges (under the puck), streaks like a
+            // bump's (a unit bar with its tip at the origin, scaled), and a soft glow once the charge is full
+            for (var i = 0; i < Motes; i++)
+            {
+                _moteMesh[i] = Draw.Rect(new Vector2(-1f, -0.5f), new Vector2(0f, 0.5f), Color.clear);
+                _mote[i] = Draw.Make("Mote" + i, Root.transform, _moteMesh[i], 30).transform;
+                _mote[i].gameObject.SetActive(false);
+                _moteAge[i] = -1f;
+            }
+            _fullMesh = Draw.SoftDisc(1f, Color.white, Palette.Clear(Color.white));
+            _fullGlow = Draw.Make("FullGlow", Root.transform, _fullMesh, 30).gameObject;
+            _fullGlow.SetActive(false);
             _solid[1] = Draw.Make("Edge", Root.transform, Draw.Disc(radius, Palette.PuckEdge), 32).gameObject;
             _solid[2] = Draw.Make("Fill", Root.transform, Draw.Disc(radius * 0.68f, Palette.Puck), 33).gameObject;
             // Invisible Shot: just an outline (for the shooter's team)
@@ -1359,6 +1371,83 @@ namespace UltraPuck.Game
             var c = Color.Lerp(Color.white, _colour, 0.5f);
             c.a = 0.85f * (1f - u);
             Draw.Recolor(_pingMesh, c);
+        }
+
+        private const int Motes = 18;
+        private const float MoteLife = 0.5f;
+        private readonly Transform[] _mote = new Transform[Motes];
+        private readonly Mesh[] _moteMesh = new Mesh[Motes];
+        private readonly float[] _moteAge = new float[Motes]; // below 0: not in use
+        private readonly Vector2[] _moteFrom = new Vector2[Motes];
+        private readonly float[] _moteLength = new float[Motes];
+        private readonly bool[] _moteWhite = new bool[Motes];
+        private float _moteDue;
+        private readonly GameObject _fullGlow;
+        private readonly Mesh _fullMesh;
+        private float _fullT; // how long the charge has been full (below 0: fading out)
+
+        /// <summary>
+        /// Cannon Ball charging: sparks like a bump's, in the team colour and white, fly in from a short way out and
+        /// vanish into the puck, more of them as the charge grows, like it's taking in energy. Once the charge is
+        /// <paramref name="full"/> no more come and the puck gives off a soft, slowly breathing glow instead.
+        /// <paramref name="charge"/> 0 = not charging (all gone at once).
+        /// </summary>
+        public void Absorb(float charge, bool full, Color team)
+        {
+            var on = charge > 0f && _ghostMode == 0 && Root.activeSelf;
+            var dt = Time.deltaTime;
+            // the full glow: fades in, breathes, and goes with the shot
+            if (on && full) _fullT += dt; else _fullT = 0f;
+            var glow = _fullT > 0f;
+            if (_fullGlow.activeSelf != glow) _fullGlow.SetActive(glow);
+            if (glow)
+            {
+                var breathe = 0.5f + 0.5f * Mathf.Sin(_fullT * 3.2f - Mathf.PI * 0.5f);
+                _fullGlow.transform.localScale = Vector3.one * (_r * (2.6f + 0.5f * breathe));
+                var g = Color.Lerp(team, Color.white, 0.35f);
+                g.a = Mathf.Clamp01(_fullT / 0.3f) * (0.34f + 0.18f * breathe);
+                var cols = _fullMesh.colors;
+                cols[0] = g;
+                for (var k = 1; k < cols.Length; k++) cols[k] = Palette.Clear(g);
+                _fullMesh.colors = cols;
+            }
+            if (!on)
+            {
+                _moteDue = 0f;
+                for (var i = 0; i < Motes; i++) if (_moteAge[i] >= 0f) { _moteAge[i] = -1f; _mote[i].gameObject.SetActive(false); }
+                return;
+            }
+            // full: none new, the ones already on their way finish going in
+            if (!full) _moteDue += dt * Mathf.Lerp(12f, 34f, Mathf.Clamp01(charge));
+            else _moteDue = 0f;
+            for (var i = 0; i < Motes && _moteDue >= 1f; i++)
+            {
+                if (_moteAge[i] >= 0f) continue;
+                _moteDue -= 1f;
+                var ang = Random.value * Mathf.PI * 2f;
+                _moteFrom[i] = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * (_r * Random.Range(3.5f, 5.5f));
+                _moteLength[i] = _r * Random.Range(1.3f, 2.4f);
+                _moteWhite[i] = Random.value < 0.45f;
+                _moteAge[i] = 0f;
+                _mote[i].localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg + 180f); // pointing in
+                _mote[i].gameObject.SetActive(true);
+            }
+            _moteDue = Mathf.Min(_moteDue, 1f);
+            for (var i = 0; i < Motes; i++)
+            {
+                if (_moteAge[i] < 0f) continue;
+                _moteAge[i] += dt;
+                var u = _moteAge[i] / MoteLife;
+                if (u >= 1f) { _moteAge[i] = -1f; _mote[i].gameObject.SetActive(false); continue; }
+                var p = _moteFrom[i] * (1f - u * u); // speeding up as it nears the puck
+                _mote[i].localPosition = new Vector3(p.x, p.y, 0f);
+                // longer as it speeds up, but never poking out the far side
+                var len = Mathf.Min(_moteLength[i] * (0.35f + 0.65f * u), p.magnitude + _r * 0.5f);
+                _mote[i].localScale = new Vector3(Mathf.Max(0.01f, len), _r * Random.Range(0.22f, 0.27f), 1f);
+                var c = _moteWhite[i] ? Color.white : team;
+                c.a = Mathf.Clamp01(u / 0.3f);
+                Draw.Recolor(_moteMesh[i], c);
+            }
         }
 
         /// <summary>The glow and trail colour: the team's light tint, or white for nobody (-1).</summary>
