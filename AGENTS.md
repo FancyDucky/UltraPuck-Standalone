@@ -89,6 +89,21 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.10 (Claude, 3 Dec 2026): **Desyncs after lag fixed, desync files, resync from the host (protocol 136).** The
+  owner saw many "Desync at tick N" online. Cause (found with the new `Tests/DesyncHuntTests.cs`: long card matches over a
+  bad `FakeNetwork` with guests freezing 0.2-0.7 s): the lag coasting from 0.1.98 changed ticks already played and
+  checked. `CheckLag` used to stretch a new lag back over the last one and end a lag at `known + 1` (in the past); now a
+  lag starts at `known + 1` and ends at the next tick to play, and a lag that has ended is kept as it was
+  (`Rollback.PastLag` / `SetPastLag`, sent after the away spans in `WriteAway`). A client also checked ticks before
+  hearing the host had coasted it: the host's `Msg.Checksum` now carries its away list (stamped with its tick: a late
+  older list is ignored, `_awayStamp`), and a client checks a tick only after the host's fingerprint for it came
+  (`_theirNewest` skips one that was lost). A desync now: `NetSession.Desynced` -> `Game/DesyncDump.cs` writes the whole
+  state as text to `<persistentDataPath>/Desyncs/` on each PC (compare the two files), the host hands that PC its game
+  (`Msg.Resync` = the Rejoin hand-over, `ReadRejoin(r, true)`, at most 4 a minute a PC, `Link.ResyncAt` ignores older
+  fingerprints), and so is a PC too far behind to ever catch up (> Ring - 48 ticks). Host checks are per PC
+  (`Link.Checks`; one shared dictionary before). A PC behind the host runs up to 2x until caught up (`NetSession.Behind`,
+  GameRunner's online loop): a hitch over 0.25 s used to leave it behind for good. Net log line adds behind / resynced.
+  The hunt still sees 1-3 splits in 4 min with a hitch every ~5 s (put right by resync); worth a look if files come in.
 - 0.2.9 (Claude, 3 Dec 2026): **No song pop-up at launch (no protocol change: 135).** `MusicPlayer.Tick` skips the
   now-playing card for song changes while `Sound.HoldMusic` holds (the loading screen) and for 2 s after
   (`LaunchQuiet`); N / the right stick still shows it, and later song changes pop up as before.

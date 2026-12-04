@@ -3600,6 +3600,9 @@ namespace UltraPuck.Game
             _local.Bots = session.IsHost ? new SessionBots(session) : null;
             session.CardStatsOut = CardStats.Out;
             session.CardStatsIn = CardStats.In;
+            // a desync: this PC's whole game at that tick to a file (compare it with the other PC's to see what differs)
+            session.Desynced = (tick, state, mine, theirs) => DesyncDump.Write(session, tick, state, mine, theirs);
+            session.Log = line => Debug.Log("Ultra Puck net: " + line);
             // a restart from the kick-off: the score and cards come in the rules, for every PC to put in the same way
             session.Prepare = (sim, game) =>
             {
@@ -3752,6 +3755,9 @@ namespace UltraPuck.Game
             // if we're ahead of the others, slow down a touch so nobody has to rewind further than needed
             var ahead = s.Advantage;
             if (ahead > 1.5f) _onlineAcc -= Clock.Dt * Mathf.Min(0.25f, (ahead - 1.5f) * 0.04f);
+            // behind the host (after a hitch): run a little faster until caught up, up to twice as fast
+            var behind = s.Behind;
+            if (behind > 2f) _onlineAcc += Clock.Dt * Mathf.Min(1f, (behind - 2f) * 0.1f);
             var steps = 0;
             var simClock = System.Diagnostics.Stopwatch.StartNew();
             while (_onlineAcc >= dt && steps < 12)
@@ -3816,7 +3822,7 @@ namespace UltraPuck.Game
             {
                 var secs = Clock.Now - _netStatsAt;
                 Debug.Log("Ultra Puck net: " + s.Seats.Count + " players, ping " + Mathf.RoundToInt(s.Ping * 1000f) + " ms, ahead " + s.Advantage.ToString("0.0") +
-                    " ticks, waited " + _netStalls + " times, rewinds " + (m.Rewinds - _netRewinds) + " (longest " + m.LongestRewind + " ticks), " +
+                    " ticks, behind " + s.Behind.ToString("0.0") + " ticks, resynced " + s.Resynced + " times, waited " + _netStalls + " times, rewinds " + (m.Rewinds - _netRewinds) + " (longest " + m.LongestRewind + " ticks), " +
                     Mathf.RoundToInt(_netFrames / secs) + " fps (worst frame " + Mathf.RoundToInt(_netWorstFrame * 1000f) + " ms), game " +
                     (_netSimMs / Mathf.Max(1, _netFrames)).ToString("0.00") + " ms a frame, confirmed " + (m.Tick - m.Confirmed) + " ticks back, sent " +
                     Mathf.RoundToInt((s.MessagesSent - _netMsgs) / secs) + " messages a second (" + ((s.BytesSent - _netBytes) / secs / 1024f).ToString("0.0") + " KB/s)");

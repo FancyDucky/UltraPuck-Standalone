@@ -27,6 +27,7 @@ namespace UltraPuck.Core.Net
         ArenaAsk = 18,  // client to host: please send these pieces of your custom arena (its hash, then the piece numbers)
         ArenaPart = 19, // host to client: one piece of the custom arena (its hash, the piece number, the bytes)
         Move = 20,      // host to client: please put your player (local number) on this team (-1: watching)
+        Resync = 21,    // host to a client whose game went wrong (a desync, or too far behind): the game as it is (as Rejoin)
     }
 
     /// <summary>Writes a message into bytes (little-endian, compact).</summary>
