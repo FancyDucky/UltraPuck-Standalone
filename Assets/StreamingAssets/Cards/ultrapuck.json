@@ -363,8 +363,9 @@
       "id": "ultrapuck.choose",
       "name": "Choose",
       "tier": "S",
-      "odds": 70,
+      "odds": 60,
       "finish": "prism",
+      "aura": "beam",
       "color": "#FF5FA2",
       "flavor": "Pick a card, any card!",
       "face": [
@@ -418,6 +419,7 @@
       "name": "Loyalty",
       "tier": "C",
       "finish": "prism",
+      "aura": "beam",
       "glare": false,
       "max": 1,
       "color": "#E6C34A",
@@ -438,7 +440,7 @@
       "color": "#FFFFFF",
       "flavor": "This should make things interesting.",
       "face": [
-        { "label": "Both nets", "value": "[gold]2x wide[/]" }
+        { "label": "Both nets", "value": "[gold]+100% size[/]" }
       ],
       "stats": { "WideNets": "+1" }
     },
@@ -450,6 +452,7 @@
       "stacks": true,
       "pureBlack": true,
       "max": 1,
+      "freeMax": 2,
       "color": "#FFFFFF",
       "flavor": "This is getting confusing.",
       "face": [

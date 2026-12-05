@@ -223,7 +223,7 @@ namespace UltraPuck.Core
         public int RageNeedMin = 3, RageNeedMax = 5;
         public Fix RageEase = Fix.Ratio(3, 4), RageTaken = Fix.Ratio(1, 20);
         public Fix RageFillMin = Fix.Ratio(1, 4), RageFillMax = Fix.FromInt(3);
-        public Fix RageTime = Fix.Ratio(28, 3), RageCooldown = Fix.FromInt(20), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
+        public Fix RageTime = Fix.Ratio(28, 3), RageCooldown = Fix.Ratio(34, 5), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
             RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(10);
         /// <summary>
         /// Not a limit: the fastest a player can move with the usual <see cref="Substeps"/> without going through the
@@ -315,6 +315,11 @@ namespace UltraPuck.Core
         public bool MultiUtility;
         /// <summary>Cards that may not be offered (library indexes), from the settings' card list.</summary>
         public int[] CardsOff = new int[0];
+        /// <summary>
+        /// Starting chaos cards (match settings, Chaos tab): chaos cards in play all match, one entry a copy (library
+        /// indexes). Nobody holds them, so Purification can't clear them, and they're never offered.
+        /// </summary>
+        public int[] StartChaos = new int[0];
         public int CardsOffered = 3;
         /// <summary>Seconds to choose before a card is picked at random.</summary>
         public Fix PickTime = Fix.FromInt(30);
@@ -354,7 +359,11 @@ namespace UltraPuck.Core
         /// <summary>Goals are shown again (the celebration is long enough for the replay; the replay itself is just drawing).</summary>
         public bool Replays;
         /// <summary>How long after a goal the replay starts; from then on, everyone pressing shoot skips it.</summary>
-        public Fix ReplaySkipFrom = Fix.FromInt(3);
+        public Fix ReplaySkipFrom = Fix.FromInt(4);
+        /// <summary>With replays on, the goal that wins the match celebrates this much longer before its replay (confetti and fireworks).</summary>
+        public Fix FinalGoalExtra = Fix.FromInt(5);
+        /// <summary>The celebration after a goal when goal replays are on: the explosion, the wait, then the replay.</summary>
+        public static readonly Fix ReplayCelebrateTime = Fix.FromInt(14);
 
         /// <summary>
         /// Free play: practice with no winner. Goals still count, but only the puck goes back to its spot (players

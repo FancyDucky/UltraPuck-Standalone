@@ -38,6 +38,14 @@ namespace UltraPuck.Tests
             return off.ToArray();
         }
 
+        /// <summary>One-a-team cards and the cards that hand out more cards off (the last card held is the one picked).</summary>
+        private int[] OneATeamAndExtraCardsOff()
+        {
+            var off = new System.Collections.Generic.List<int>(OneATeamOff());
+            foreach (var id in new[] { "ultrapuck.doublecard", "ultrapuck.choose", "ultrapuck.newhand" }) off.Add(_lib.ById(id).Index);
+            return off.ToArray();
+        }
+
         /// <summary>Give player <paramref name="i"/> these cards and work out everyone's stats again.</summary>
         private void Give(GameState s, int i, params string[] ids)
         {
@@ -162,7 +170,7 @@ namespace UltraPuck.Tests
         [Test]
         public void TeamVoteGivesTheWholeTeamTheWinningCard()
         {
-            var sim = new Simulation(Rink(), new Tuning { TeamVote = true, CardsOffered = 3, CardsOff = OneATeamOff() }, _lib);
+            var sim = new Simulation(Rink(), new Tuning { TeamVote = true, CardsOffered = 3, CardsOff = OneATeamAndExtraCardsOff() }, _lib);
             var s = sim.NewGame(new[] { 0, 0, 0, 1 }, 7u);
             sim.StartPicking(s, new[] { 0, 1, 2 });
             CollectionAssert.AreEqual(s.Players[0].Offer, s.Players[1].Offer, "the same offer for the whole team");
@@ -178,7 +186,7 @@ namespace UltraPuck.Tests
         [Test]
         public void SameDrawOffersTheTeamTheSameCardsButEachPicks()
         {
-            var sim = new Simulation(Rink(), new Tuning { SameDraw = true, CardsOffered = 3, CardsOff = OneATeamOff() }, _lib);
+            var sim = new Simulation(Rink(), new Tuning { SameDraw = true, CardsOffered = 3, CardsOff = OneATeamAndExtraCardsOff() }, _lib);
             var s = sim.NewGame(new[] { 0, 0, 0, 1 }, 7u);
             sim.StartPicking(s, new[] { 0, 1, 2 });
             CollectionAssert.AreEqual(s.Players[0].Offer, s.Players[1].Offer, "the same offer for the whole team");
@@ -542,7 +550,7 @@ namespace UltraPuck.Tests
             Run(s, 120 * 10, default(PlayerInput), default(PlayerInput));
             Assert.AreEqual(Fix.Zero, s.Players[0].RageTime, "over after 9.33 s");
             Assert.AreEqual(size, s.Players[0].Stats.Size, "back to size");
-            Assert.Greater(s.Players[0].RageCooldown.ToDouble(), 18.0, "cooling down");
+            Assert.Greater(s.Players[0].RageCooldown.ToDouble(), 5.0, "cooling down");
             CheckInto(s);
             Assert.AreEqual(Fix.Zero, s.Players[0].RageFill, "no rage builds while cooling down");
             Run(s, 120 * 20, default(PlayerInput), default(PlayerInput));

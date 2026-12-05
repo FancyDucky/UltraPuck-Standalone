@@ -228,7 +228,7 @@ namespace UltraPuck.Game
 
         private void OnGUI()
         {
-            if (Current == Page.None && _typist == null) return;
+            if ((Current == Page.None && _typist == null) || CardScreen.GridUp) return;
             GUI.depth = 3;
             Ui.Begin();
             if (Current == Page.None) { DrawKeyboard(Ui.W, Ui.H); return; }
@@ -270,7 +270,7 @@ namespace UltraPuck.Game
             for (var i = 0; i < Local.Slots.Count; i++)
             {
                 var s = Local.Slots[i];
-                var tag = s.Demo ? "Bot" : "P" + (++person) + "  ·  " + s.Label;
+                var tag = s.Demo ? "Bot" : "P" + (++person); // (no controller name: it doesn't matter which is whose)
                 tiles.Add(new Tile
                 {
                     Team = (s.Colour & 7) == 1 ? 1 : 0, Symbol = s.Symbol, Name = string.IsNullOrEmpty(s.Name) ? (s.Demo ? "Bot" : "P" + person) : s.Name,
@@ -594,7 +594,7 @@ namespace UltraPuck.Game
             Ui.Disc(new Rect(disc.x - 3f, disc.y - 3f, d + 6f, d + 6f), Color.white);
             Ui.Disc(disc, Palette.Darker(colour, 0.75f));
             Ui.Symbol(new Rect(disc.x + d * 0.2f, disc.y + d * 0.2f, d * 0.6f, d * 0.6f), t.Symbol, Color.white);
-            const float side = 170f;
+            var side = t.Mine && !t.Ready ? 270f : 170f; // (room for "Press A to ready up")
             var textW = r.width - 60f - (22f + d + 16f) - side - 50f;
             var nameR = left ? new Rect(disc.xMax + 16f, r.y + 4f, textW, r.height * 0.58f) : new Rect(disc.x - 16f - textW, r.y + 4f, textW, r.height * 0.58f);
             var tagR = new Rect(nameR.x, r.y + r.height * 0.52f, textW, r.height * 0.42f);
@@ -605,7 +605,7 @@ namespace UltraPuck.Game
             var sideR = left ? new Rect(r.xMax - side - 30f, r.y, side, r.height) : new Rect(r.x + 30f, r.y, side, r.height);
             var sideAlign = left ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
             if (t.Ready) Ui.Label(sideR, "READY", ReadyStyle(24, sideAlign), ReadyGreen);
-            else if (t.Mine) Glyphs.Hint(sideR, left ? "{join} Ready  ›" : "‹  {join} Ready", 17, new Color(1f, 1f, 1f, Pulse(left ? 0 : 1)), sideAlign, t.Device);
+            else if (t.Mine) Glyphs.Hint(new Rect(sideR.x, r.y + r.height * 0.4f, sideR.width, r.height * 0.6f), "Press {join} to ready up", 22, new Color(1f, 1f, 1f, Pulse(left ? 0 : 1)), sideAlign, t.Device); // (low, level with the tag: clear of the name)
             else Ui.Label(sideR, "Not ready", Ui.Font(17, false, sideAlign), new Color(1f, 1f, 1f, 0.55f));
         }
 

@@ -129,13 +129,16 @@ namespace UltraPuck.Core
 
         // ------------------------------------------------------------------ More Pucks (extra pucks are rocks with Puck set)
 
-        /// <summary>How many extra pucks More Pucks puts on the ice: one per copy anyone holds (at most 4).</summary>
+        /// <summary>How many extra pucks More Pucks puts on the ice: one per copy anyone holds, at most <see cref="MaxExtraPucks"/>.</summary>
         public static int ExtraPucks(GameState s)
         {
             var n = 0;
             if (s != null && s.Players != null) foreach (var p in s.Players) if (p != null && p.Stats != null) n += Math.Max(0, p.Stats.ExtraPucks);
-            return Math.Min(4, n);
+            return Math.Min(MaxExtraPucks, n);
         }
+
+        /// <summary>More Pucks stacks to this many extra pucks (three on the ice); past it, it isn't offered.</summary>
+        public const int MaxExtraPucks = 2;
 
         private Fix RockR(Rock rk) { return rk.Puck ? T.PuckRadius : T.RockRadius; }
         private Fix RockW(Rock rk) { return rk.Puck ? Fix.One : T.RockWeight; }
@@ -164,6 +167,21 @@ namespace UltraPuck.Core
             var along = (g1 - g0).Normalized;
             if (along.SqrLength.Raw == 0) along = FixVec2.Right;
             var across = new FixVec2(-along.Y, along.X);
+            // a kick-off with two pucks: both either side of the spot, a little apart (with three: one on the spot,
+            // one either side of it, below)
+            if (reset && want == 1 && s.Carrier < 0 && s.PuckPos == Map.PuckSpot)
+            {
+                var half = Fix.Ratio(3, 2);
+                var up = Map.PuckSpot + across * half;
+                var down = Map.PuckSpot - across * half;
+                if (Map.Inside(up) && Map.Inside(down) && RockFits(Map.PuckSpot, up, T.PuckRadius) && RockFits(Map.PuckSpot, down, T.PuckRadius))
+                {
+                    s.PuckPos = up;
+                    list.Add(new Rock { Pos = down, Vel = FixVec2.Zero, Owner = -1, Carrier = -1, Life = Fix.One, Puck = true, Touch = -1 });
+                    s.Rocks = list.ToArray();
+                    return;
+                }
+            }
             for (var k = have; k < want; k++)
             {
                 var side = (k & 1) == 0 ? Fix.One : -Fix.One;
@@ -179,12 +197,12 @@ namespace UltraPuck.Core
         }
         public readonly Tuning T;
         /// <summary>
-        /// Which bot brain each team's bots use, newest highest: 3 no pass back with a clear look at the net, 2 bank shots off the boards, 1 going where the puck
+        /// Which bot brain each team's bots use, newest highest: 4 defenders who cover the shooting lane and mark, 3 no pass back with a clear look at the net, 2 bank shots off the boards, 1 going where the puck
         /// will be and one chaser a team, 0 the first. Always the newest in the game (<see cref="NewestBrain"/>); the
         /// bot-vs-bot scoreboard (BotBench) sets one team to an older one to compare.
         /// </summary>
         public readonly int[] BotBrain = { NewestBrain, NewestBrain };
-        public const int NewestBrain = 3;
+        public const int NewestBrain = 4;
         /// <summary>The cards in play, or null for no cards (then no picks happen after goals).</summary>
         public readonly CardLibrary Cards;
 
@@ -209,6 +227,27 @@ namespace UltraPuck.Core
                 foreach (var c in cards.Cards) allOff &= off.Contains(c.Index);
                 if (allOff) T.CardsAfterGoals = false;
             }
+        }
+
+        /// <summary>
+        /// The match's starting chaos cards (<see cref="Tuning.StartChaos"/>): only chaos cards that last (not New Map or
+        /// Purification, which do their thing once when taken), each at most as many times as a person may hold it.
+        /// </summary>
+        public int[] StartingChaos()
+        {
+            var list = new System.Collections.Generic.List<int>();
+            if (Cards == null || T.StartChaos == null) return list.ToArray();
+            foreach (var c in T.StartChaos)
+            {
+                if (!Cards.IsChaosIndex(c) || Cards.IsPurify(c) || Cards.IsNewMap(c)) continue;
+                var d = Cards.Cards[c];
+                var max = d.FreeMax > 0 ? d.FreeMax : d.MaxPerPlayer > 0 ? d.MaxPerPlayer : 9;
+                var have = 0;
+                foreach (var x in list) if (x == c) have++;
+                if (have < max) list.Add(c);
+            }
+            list.Sort();
+            return list.ToArray();
         }
 
         /// <summary>The Wavedash card (the match rule <see cref="Tuning.WavedashForAll"/> keeps it out of every offer).</summary>
@@ -928,6 +967,8 @@ namespace UltraPuck.Core
             if (seed != 0) s.Rng = seed;
             for (var i = 0; i < teams.Length; i++) s.Players[i] = new PlayerState { Team = teams[i] & 1, Bot = bots != null && i < bots.Length && bots[i] };
             s.Clock = T.TimeLimit;
+            s.Always = StartingChaos();
+            if (Cards != null && s.Always.Length > 0) Cards.Recompute(s);
             FaceOff(s);
             return s;
         }
@@ -1418,7 +1459,7 @@ namespace UltraPuck.Core
         /// </summary>
         private void SkipVotes(GameState s, PlayerInput[] inputs, Fix dt)
         {
-            if (T.CelebrateTime - s.PhaseTime < T.ReplaySkipFrom) return;
+            if (Celebration(s) - s.PhaseTime < T.ReplaySkipFrom + (FinalGoal(s) && T.Replays ? T.FinalGoalExtra : Fix.Zero)) return;
             var all = true;
             for (var i = 0; i < s.Players.Length; i++)
             {
@@ -1742,7 +1783,7 @@ namespace UltraPuck.Core
                 s.PhaseTime -= dt;
                 if (s.PhaseTime <= Fix.Zero)
                 {
-                    if (s.Overtime || (T.TimeLimit <= Fix.Zero && T.GoalsToWin > 0 && (s.Score[0] >= T.GoalsToWin || s.Score[1] >= T.GoalsToWin)))
+                    if (FinalGoal(s))
                     {
                         s.Phase = Phase.GameOver;
                         s.LastScorer = s.Score[0] > s.Score[1] ? 0 : 1;
@@ -3022,7 +3063,7 @@ namespace UltraPuck.Core
                 s.StoneLaying = Fix.Zero;
                 s.PuckHidden = Fix.Zero; s.PuckHiddenTeam = -1; s.CannonTeam = -1;
                 s.Phase = Phase.Scored;
-                s.PhaseTime = T.CelebrateTime;
+                s.PhaseTime = Celebration(s);
                 foreach (var p in s.Players) p.SkipVote = false;
                 // goal explosion: shove everyone and loose rocks away from the puck (puck stays in the net); a scorer
                 // with the Black Hole look pulls them in instead (and keeps pulling: Swallow)
@@ -3030,6 +3071,21 @@ namespace UltraPuck.Core
                 BlastFrom(s, blastAt, T.GoalBlastRange, T.DashKnockback * T.GoalBlastPush * (pull ? T.HoleBlast : Fix.One), -1, true, false, true, false, pull);
                 if (pull) { s.HoleAt = blastAt; s.HoleTime = T.HoleTime; }
             }
+        }
+
+        /// <summary>
+        /// Does the goal just scored end the match (a golden goal in overtime, or the goal that reaches the winning
+        /// score)? The match ends when its celebration does.
+        /// </summary>
+        public bool FinalGoal(GameState s)
+        {
+            return s.Overtime || (T.TimeLimit <= Fix.Zero && T.GoalsToWin > 0 && (s.Score[0] >= T.GoalsToWin || s.Score[1] >= T.GoalsToWin));
+        }
+
+        /// <summary>How long the celebration after a goal lasts: longer for the one that wins the match, when there's a replay to wait for.</summary>
+        public Fix Celebration(GameState s)
+        {
+            return T.CelebrateTime + (T.Replays && FinalGoal(s) ? T.FinalGoalExtra : Fix.Zero);
         }
 
         /// <summary>The scoring team's player who put it in (the last shooter, else the carrier), or -1 (an own goal).</summary>

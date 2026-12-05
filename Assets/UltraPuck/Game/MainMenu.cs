@@ -397,7 +397,7 @@ namespace UltraPuck.Game
 
         private void OnGUI()
         {
-            if (Current == Page.None) return;
+            if (Current == Page.None || CardScreen.GridUp) return;
             GUI.depth = 2;
             Ui.Begin();
             BuildRows();

@@ -766,7 +766,7 @@ namespace UltraPuck.Tests
         [Test]
         public void EveryonePressingShootSkipsTheReplayAndBotsAgree()
         {
-            var tuning = new Tuning { Replays = true, CelebrateTime = Fix.FromInt(11) };
+            var tuning = new Tuning { Replays = true, CelebrateTime = Tuning.ReplayCelebrateTime };
             var sim = new Simulation(LoadRink(), tuning);
             var s = sim.NewGame(new[] { 0, 1, 1 }, 0, new[] { false, false, true });
             PlayNow(s);
@@ -779,7 +779,7 @@ namespace UltraPuck.Tests
             // before the replay starts, presses don't count
             sim.Step(s, new[] { Press(PlayerInput.ShootCheck), Press(PlayerInput.ShootCheck), default(PlayerInput) });
             Assert.IsFalse(s.Players[0].SkipVote);
-            for (var t = 0; t < 120 * 4; t++) sim.Step(s, none); // 3 s zoom, then skip votes open
+            for (var t = 0; t < 120 * 5; t++) sim.Step(s, none); // 4 s zoom, then skip votes open
             // one person wants to skip: it keeps going
             sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput), default(PlayerInput) });
             Assert.AreEqual(Phase.Scored, s.Phase);

@@ -184,21 +184,97 @@ namespace UltraPuck.Game
         private static InputDevice Live(InputDevice d) { return d != null && d.added ? d : null; }
 
         /// <summary>
-        /// A controller came (back): a slot still holding a dead controller takes this one (the same kind first), so
-        /// a dropped-out controller keeps playing its player.
+        /// A person here whose controller has gone (unplugged, out of battery, or taken over by Steam Input): their
+        /// player stands still until a controller is pressed to take them back (<see cref="ClaimPresses"/>).
+        /// </summary>
+        public static bool Waiting(Slot s)
+        {
+            return s != null && !s.Demo && s.Device is Gamepad && !s.Device.added && !(Live(s.Extra) is Gamepad);
+        }
+
+        /// <summary>The first person waiting for a controller (<see cref="Waiting"/>), or -1.</summary>
+        public int FirstWaiting()
+        {
+            for (var i = 0; i < Slots.Count; i++) if (Waiting(Slots[i])) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// A controller came (back). Unity hands back the same device when it knows it's the same one (Reconnected:
+        /// its player still has it). A new one is only given to a waiting player straight away when it's surely theirs
+        /// (the same serial number, and nobody else waiting); otherwise its first button press takes back the first
+        /// waiting player (<see cref="ClaimPresses"/>). Guessing used to go wrong: when one of two controllers dropped
+        /// out, Steam Input can bring the other back as a new device, and that went to the wrong player, leaving the
+        /// other person's player frozen.
         /// </summary>
         public void DeviceAdded(InputDevice d)
         {
             if (!(d is Gamepad) || Find(d) != null) return;
-            Slot pick = null;
-            foreach (var s in Slots)
+            var waiting = new List<Slot>();
+            foreach (var s in Slots) if (Waiting(s)) waiting.Add(s);
+            if (waiting.Count == 0) return;
+            var serial = d.description.serial;
+            if (waiting.Count == 1 && !string.IsNullOrEmpty(serial) && waiting[0].Device.description.serial == serial)
             {
-                if (s.Demo || !(s.Device is Gamepad) || s.Device.added) continue;
-                if (pick == null || (s.Device.layout == d.layout && pick.Device.layout != d.layout)) pick = s;
+                Debug.Log("Ultra Puck: " + d.displayName + " (the same controller) takes back its player");
+                waiting[0].Device = d;
+                return;
             }
-            if (pick == null) return;
-            Debug.Log("Ultra Puck: " + d.displayName + " takes back its player");
-            pick.Device = d;
+            Debug.Log("Ultra Puck: " + d.displayName + " came; " + waiting.Count + " waiting for a controller: its first press takes one back");
+        }
+
+        /// <summary>
+        /// Call every frame, before anything reads presses: a button pressed on a controller nobody has, while someone
+        /// here is waiting for theirs, takes back the first one waiting (and the press counts for nothing else).
+        /// </summary>
+        public void ClaimPresses()
+        {
+            if (Blocked) return;
+            var w = FirstWaiting();
+            if (w < 0) return;
+            foreach (var g in Gamepad.all)
+            {
+                if (Find(g) != null || !AnyButton(g)) continue;
+                Debug.Log("Ultra Puck: " + g.displayName + " takes back P" + (w + 1) + " (" + Slots[w].Name + ")");
+                Slots[w].Device = g;
+                Slots[w].Latched = 0;
+                _claimedFrame = Time.frameCount;
+                Sound.Select();
+                w = FirstWaiting();
+                if (w < 0) return;
+            }
+        }
+
+        private int _claimedFrame = -10;
+        /// <summary>A controller took back a waiting player this frame (its press mustn't also join or confirm).</summary>
+        public bool ClaimedNow { get { return _claimedFrame == Time.frameCount; } }
+
+        private static bool AnyButton(Gamepad g)
+        {
+            return g.buttonSouth.wasPressedThisFrame || g.buttonEast.wasPressedThisFrame || g.buttonWest.wasPressedThisFrame || g.buttonNorth.wasPressedThisFrame
+                || g.startButton.wasPressedThisFrame || g.selectButton.wasPressedThisFrame || g.leftShoulder.wasPressedThisFrame || g.rightShoulder.wasPressedThisFrame;
+        }
+
+        /// <summary>
+        /// Controllers keep working when the window isn't in front. By default Unity switches every device off while
+        /// the game is in the background and back on when it's in front again; on a first start (Windows asking about
+        /// the firewall, Steam's pop-ups) the game could miss coming back to the front, and controllers stayed off until
+        /// it was restarted. Also switches back on any controller that's off. Call at start and every frame (cheap).
+        /// </summary>
+        public static void KeepDevicesOn()
+        {
+            var settings = InputSystem.settings;
+            if (settings != null && settings.backgroundBehavior != InputSettings.BackgroundBehavior.IgnoreFocus)
+            {
+                settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+                Debug.Log("Ultra Puck: controllers keep working in the background");
+            }
+            foreach (var d in InputSystem.devices)
+                if (!d.enabled && (d is Gamepad || d is Keyboard || d is Mouse))
+                {
+                    InputSystem.EnableDevice(d);
+                    Debug.Log("Ultra Puck: switched " + d.displayName + " back on");
+                }
         }
 
         // ------------------------------------------------------------------ lobby
@@ -472,6 +548,7 @@ namespace UltraPuck.Game
         /// <summary>The first colour picked (in slot order) is team 0, the second team 1. Returns how many colours there are.</summary>
         public int AssignTeams()
         {
+            NameBots();
             var colours = Colours();
             foreach (var s in Slots) { var i = colours.IndexOf(s.Colour); s.Team = i < 0 ? 0 : i & 1; }
             if (colours.Count >= 2) Palette.SetTeams(colours[0], colours[1]);
@@ -658,6 +735,26 @@ namespace UltraPuck.Game
         public int HumanCount { get { return Slots.Count - BotCount; } }
 
         /// <summary>A computer player on the smaller team. Returns false when the rink is full.</summary>
+        /// <summary>
+        /// Every bot here still called plain "Bot" gets a name of its own (not one anybody here has). Called when the
+        /// players change; cheap.
+        /// </summary>
+        public void NameBots()
+        {
+            List<string> taken = null;
+            foreach (var s in Slots)
+            {
+                if (!s.Demo || !BotNames.Unnamed(s.Name)) continue;
+                if (taken == null)
+                {
+                    taken = new List<string>();
+                    foreach (var o in Slots) if (!string.IsNullOrEmpty(o.Name)) taken.Add(o.Name);
+                }
+                s.Name = BotNames.Pick(UnityEngine.Random.Range(0, BotNames.Pool.Length), taken);
+                taken.Add(s.Name);
+            }
+        }
+
         public bool AddBot()
         {
             if (Slots.Count >= MaxPlayers) return false;

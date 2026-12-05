@@ -89,6 +89,26 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.12 (Claude, 5 Dec 2026): **Card grids for menus, Chaos tab and starting chaos cards, controller fixes, final-goal
+  celebration, bot names and defence (protocol 138).** "Toggle cards" and the new "Starting chaos cards" open the free
+  play card grid (`CardScreen.OpenGrid`, kinds 1 / 2; `Menus.Page.Grid` hands input over, `MenusInput()` keeps `Menu()`
+  to one call a frame). Left click on / add, right click off / remove; pad: A on / add, X All on (toggle) or remove
+  (chaos), Y All off. Chaos cards have their own section at the bottom (`_split`, `CellOf`) in the editor and the grids.
+  Starting chaos cards: `Settings.StartChaos` + counts, rules block `RulesView.ChaosMark` 0xC5, `Tuning.StartChaos`,
+  `GameState.Always` (applied in `Cards.Recompute`, kept out of `ChaosRoll`, not held so Purification can't clear them).
+  Controllers: `LocalPlayers.KeepDevicesOn` (background behaviour IgnoreFocus, re-enable disabled devices: the
+  first-run "restart before the pad works" bug), press-to-claim for players whose pad dropped (`ClaimPresses`, HUD banner),
+  no auto-reassign unless the serial matches. Not tested on real hardware. Players box: no controller names, "Press X to
+  ready up". Replays: banner fades when play is under it (`Hud.ReplayWorld`), 12 s buffer, 2.7 s after the goal, skip
+  from 4 s, final goal +5 s (`Tuning.FinalGoalExtra`) with confetti and fireworks (`Game/Celebration.cs`). RAGE cooldown
+  6.8 s. Bots: names (`Core/BotNames.cs`), brain 4 (`Bot.Defend`: the first defender holds the lane, others mark the
+  opponent nearest our net). BotBench 4 vs 3 about even (38-34); stepping up to check and a deeper lane made it worse.
+  Later the same day: the grids hide the lobby / HUD while up (`CardScreen.GridUp`), Start = done, hold B / Esc = undo
+  and back (`_gridUndo`, top-left prompt), tap B takes a starting chaos card away; the lobby rink shows the starting chaos
+  cards (`LobbyArena`); More Pucks stacks to two (`Simulation.MaxExtraPucks`, freeMax 2), two pucks at a kick-off
+  sit either side of the spot; bots' own names over their players (`BotSeat`). Match settings tabs shrink to fit the window (`Menus.MatchTabs`). Giant Nets reads "+100% size". Choose
+  is rarer ("odds" 60, was 70) and has a loot beam (`"aura": "beam"`, `CardScreen.LootBeam`, new
+  `Resources/UltraPuck/LootBeam.shader`: a column of light rising out of the card, short in grids and on the small cards).
 - 0.2.11 (Claude, 5 Dec 2026): **Online stability pass: rejoin by account, last rare desyncs, host migration over Steam
   (protocol 137).** New `Tests/NetChurnTests.cs` plays long matches with people quitting, vanishing, coming back, joining,
   changing team and being kicked at random moments over a bad `FakeNetwork`, and checks every PC stays on the host's game

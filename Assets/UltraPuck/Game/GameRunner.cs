@@ -40,6 +40,8 @@ namespace UltraPuck.Game
         private PuckView _puck;
         private Camera _cam;
         private Hud _hud;
+        private Celebration _celebration;
+        private bool _celebrated;
         private MusicPlayer _music;
         private PlayScreens _play;
         private Menus _menus;
@@ -96,6 +98,7 @@ namespace UltraPuck.Game
             _maker.Runner = this;
             gameObject.AddComponent<Updater>();
             gameObject.AddComponent<Toasts>();
+            _celebration = gameObject.AddComponent<Celebration>();
             PerfLog.Attach(gameObject); // (ULTRAPUCK_PERF: frame times in the log)
             _music = gameObject.AddComponent<MusicPlayer>();
             _mainMenu.Runner = this;
@@ -115,10 +118,12 @@ namespace UltraPuck.Game
             BuildSims(_menuRink ? UnityEngine.Random.Range(0, _builtinMaps) : Mathf.Max(0, _mapFiles.IndexOf(saved)));
 
             SteamNet.Init();
+            LocalPlayers.KeepDevicesOn();
             LogDevices("at start");
             UnityEngine.InputSystem.InputSystem.onDeviceChange += (d, change) =>
             {
-                Debug.Log("Ultra Puck: input device " + change + ": " + d.displayName + " (" + d.layout + ")");
+                Debug.Log("Ultra Puck: input device " + change + ": " + d.displayName + " (" + d.layout + ", id " + d.deviceId
+                          + (string.IsNullOrEmpty(d.description.serial) ? "" : ", serial " + d.description.serial) + ")");
                 if (change == UnityEngine.InputSystem.InputDeviceChange.Added || change == UnityEngine.InputSystem.InputDeviceChange.Reconnected) _local.DeviceAdded(d);
                 // Steam Input grabs controllers a moment after Steam starts (while we run as Steam's test app, whose Steam Input
                 // settings we can't change): say what to do in a toast, top right, that doesn't block the menu
@@ -156,6 +161,9 @@ namespace UltraPuck.Game
             _menus.MaxBots = () => LocalPlayers.MaxPlayers - _local.HumanCount;
             _menus.SetBots = SetBots;
             _menus.OnGetCard = EditCards;
+            // Toggle cards and Starting chaos cards: a card grid over the menu, which waits for it
+            _menus.OpenCardGrid = kind => _cards != null && _cardScreen.OpenGrid(_cards, kind);
+            _cardScreen.OnGridClosed = () => _menus.GridClosed();
             // the pause menu's match settings: the host online, anyone in a match here
             _menus.CanEditMatch = () => _mode == Mode.Online ? _session != null && _session.IsHost : _mode == Mode.Match;
             _menus.CanAddBot = () => _state != null && _state.Players.Length < LocalPlayers.MaxPlayers && _state.Phase != Phase.Picking
@@ -607,6 +615,33 @@ namespace UltraPuck.Game
                 OpenMatchSettings();
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("players-match-settings");
+                // the card grids open over the players screen (it steps aside for them)
+                _menus.ShowCardList();
+                yield return new WaitForSecondsRealtime(1.6f);
+                yield return Shot("players-card-list");
+                _cardScreen.CloseGrid();
+                yield return new WaitForSecondsRealtime(0.8f);
+                _menus.ShowChaosCards();
+                yield return new WaitForSecondsRealtime(1.6f);
+                yield return Shot("players-chaos-cards");
+                _cardScreen.CloseGrid();
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("players-grid-closed");
+                // starting with Giant Nets and More Pucks: the rink behind shows them (the settings put back after)
+                var wasOn = Settings.StartChaos;
+                var shotChaos = new List<KeyValuePair<string, int>>();
+                foreach (var c in _cards.Cards)
+                    if (c.Name == "Giant Nets" || c.Name == "More Pucks") { shotChaos.Add(new KeyValuePair<string, int>(c.Id, Settings.StartChaosCount(c.Id))); Settings.SetStartChaosCount(c.Id, 1); }
+                Settings.StartChaos = true;
+                _menus.ShowChaosCards();
+                yield return new WaitForSecondsRealtime(1.6f);
+                yield return Shot("players-start-chaos");
+                _cardScreen.CloseGrid();
+                yield return new WaitForSecondsRealtime(0.8f);
+                foreach (var kv in shotChaos) Settings.SetStartChaosCount(kv.Key, kv.Value);
+                Settings.StartChaos = wasOn;
+                OpenMatchSettings();
+                yield return new WaitForSecondsRealtime(0.3f);
                 _menus.Close();
                 _local.Slots[1].Ready = true;
                 yield return new WaitForSecondsRealtime(0.2f);
@@ -666,7 +701,7 @@ namespace UltraPuck.Game
                 _mainMenu.Show(MainMenu.Page.None);
                 StartMatch(false);
                 _sim.T.Replays = true;
-                _sim.T.CelebrateTime = Fix.FromInt(11);
+                _sim.T.CelebrateTime = Tuning.ReplayCelebrateTime;
                 yield return new WaitForSecondsRealtime(4f);
                 var g = _map.Goals.Find(x => x.Team == 1);
                 _state.PuckPos = new FixVec2((g.Min.X + g.Max.X) * Fix.Half, (g.Min.Y + g.Max.Y) * Fix.Half);
@@ -1305,6 +1340,10 @@ namespace UltraPuck.Game
                 if (more != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], more.Index); _cards.Recompute(_state); _sim.ResetPuck(_state); }
                 yield return new WaitForSecondsRealtime(1.2f);
                 yield return Shot("chaos-pucks");
+                // two copies: three pucks, one on the spot and one either side
+                if (more != null && _state.Players.Length > 0) { _sim.GiveCard(_state, _state.Players[0], more.Index); _cards.Recompute(_state); _sim.ResetPuck(_state); }
+                yield return new WaitForSecondsRealtime(1.2f);
+                yield return Shot("chaos-pucks-3");
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -1676,11 +1715,11 @@ namespace UltraPuck.Game
                 _menus.ShotFocus("Pick mode");
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings-picking");
-                _menus.MatchTab = 2;
+                _menus.MatchTab = 3;
                 _menus.ShotFocus("Wedge-only pick-ups");
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings-wedge");
-                _menus.MatchTab = 3;
+                _menus.MatchTab = 4;
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("match-settings-players");
                 _menus.ShowManagePlayers();
@@ -1689,8 +1728,21 @@ namespace UltraPuck.Game
                 _menus.ShowMatchSettings();
                 _menus.MatchTab = 1;
                 _menus.ShowCardList();
-                yield return new WaitForSecondsRealtime(0.5f);
+                yield return new WaitForSecondsRealtime(1.6f);
                 yield return Shot("card-list");
+                _cardScreen.ShotChaosStart();
+                yield return new WaitForSecondsRealtime(1f);
+                yield return Shot("card-list-chaos");
+                _cardScreen.CloseGrid();
+                yield return new WaitForSecondsRealtime(0.8f);
+                _menus.MatchTab = 2;
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("match-settings-chaos-tab");
+                _menus.ShowChaosCards();
+                yield return new WaitForSecondsRealtime(1.6f);
+                yield return Shot("starting-chaos-cards");
+                _cardScreen.CloseGrid();
+                yield return new WaitForSecondsRealtime(0.8f);
                 _menus.Close();
                 GoMainMenu();
             }
@@ -2646,6 +2698,8 @@ namespace UltraPuck.Game
             LobbySeedRink();
             // (screenshot runs take no input at all: a controller in use by a game the owner is playing mustn't change things, or saved settings)
             LocalPlayers.Blocked = SteamNet.OverlayOpen || _music.Busy || ShotDir != null;
+            LocalPlayers.KeepDevicesOn();
+            _local.ClaimPresses(); // (a controller pressed by someone whose controller dropped out takes their player back)
             InputMode.Update();
             if (Updater.Busy) { Cursor.visible = true; KeepMouseIn(false); AttractUpdate(); UpdateCamera(false); return; } // updating: the bots play on behind, nothing else
             var playing = _mode == Mode.Match || (_mode == Mode.Online && OnlinePlaying);
@@ -2666,9 +2720,10 @@ namespace UltraPuck.Game
                 }
             }
             _hud.enabled = true;
+            CelebrateFrame();
             var menuWasOpen = _menus.IsOpen; // (a click on Resume closes it this frame: the cards mustn't take that click too)
             if (_mode == Mode.Online) OnlineUpdate();
-            else if (_menus.IsOpen) _menus.Tick(_local.Menu());
+            else if (_menus.IsOpen) _menus.Tick(MenusInput());
             else if (_mode == Mode.Menu)
             {
                 if (_maker.Current == RinkMaker.State.Library) _maker.Tick(); // the Custom Rinks screen
@@ -2681,6 +2736,7 @@ namespace UltraPuck.Game
             else if (_mode == Mode.Replay) ReplayUpdate();
             else MatchUpdate();
             if (_mode == Mode.Menu && _menus.IsOpen) AttractUpdate();
+            if (_mode == Mode.Lobby && _menus.IsOpen) LobbyArena(); // (the match settings are over it: the rink behind still shows them)
             if (_menus.IsOpen && _mode == Mode.Match) Show(_state, _state, 0f); // paused: hold the picture still
             UpdateCamera(_mode == Mode.Replay ? _viewer.CamMode != 1 : playing && Settings.FollowCamera && !_shotWholeRink);
             for (var k = _ripples.Count - 1; k >= 0; k--)
@@ -2851,6 +2907,32 @@ namespace UltraPuck.Game
         }
 
         public void OpenSettings() { _menus.OpenSettings(true); }
+
+        /// <summary>
+        /// The match is won (the winning goal goes in, or time runs out): confetti in the winners' colours and
+        /// fireworks, once a match. Cleared on leaving the match.
+        /// </summary>
+        private void CelebrateFrame()
+        {
+            if (!InMatch || _free || _state == null || _sim == null)
+            {
+                if (_celebration.Active) _celebration.Stop();
+                _celebrated = false;
+                return;
+            }
+            var ph = _state.Phase;
+            if (ph == Phase.Countdown || ph == Phase.Play || ph == Phase.Picking) { _celebrated = false; return; }
+            if (_celebrated) return;
+            if (ph == Phase.GameOver || (ph == Phase.Scored && _sim.FinalGoal(_state)))
+            {
+                _celebrated = true;
+                _celebration.Begin(Palette.Team(_state.Score[0] > _state.Score[1] ? 0 : 1));
+                Debug.Log("Ultra Puck: the match is won: confetti");
+            }
+        }
+
+        /// <summary>The menus' controls this frame (none while a card grid is up over them: it reads them itself).</summary>
+        private LocalPlayers.MenuInput MenusInput() { return _menus.Current == Menus.Page.Grid ? new LocalPlayers.MenuInput() : _local.Menu(); }
 
         /// <summary>The main menu's card list (with how often each is picked online).</summary>
         public void OpenCards()
@@ -3454,6 +3536,20 @@ namespace UltraPuck.Game
             // then the random rink seed, three bytes (0: the chosen rink)
             var seed = Settings.RinkSeed;
             b.Add((byte)(seed & 255)); b.Add((byte)((seed >> 8) & 255)); b.Add((byte)((seed >> 16) & 255));
+            // then the starting chaos cards, if on (RulesView.ChaosOf): the mark, a count, each card's index and copies
+            if (Settings.StartChaos && _cards != null)
+            {
+                var chaos = new List<byte>();
+                var n = 0;
+                foreach (var c in _cards.Cards)
+                {
+                    var copies = c.Chaos ? Mathf.Min(9, Settings.StartChaosCount(c.Id)) : 0;
+                    if (copies <= 0 || n >= 40) continue;
+                    chaos.Add((byte)(c.Index & 255)); chaos.Add((byte)((c.Index >> 8) & 255)); chaos.Add((byte)copies);
+                    n++;
+                }
+                if (n > 0) { b.Add(RulesView.ChaosMark); b.Add((byte)n); b.AddRange(chaos); }
+            }
             return b.ToArray();
         }
 
@@ -3462,7 +3558,7 @@ namespace UltraPuck.Game
             var t = free ? Tuning.ForFreePlay() : new Tuning();
             if (rules == null || rules.Length < 4) return t;
             if (!free) t.CardsAfterGoals = (rules[0] & 1) != 0;
-            if (!free && (rules[0] & 4) != 0) { t.Replays = true; t.CelebrateTime = Fix.FromInt(11); } // the explosion, then the replay
+            if (!free && (rules[0] & 4) != 0) { t.Replays = true; t.CelebrateTime = Tuning.ReplayCelebrateTime; } // the explosion, then the replay
             t.TeamVote = (rules[0] & 2) != 0;
             t.SameDraw = !t.TeamVote && (rules[0] & 16) != 0;
             t.MultiUtility = (rules[0] & 8) != 0;
@@ -3482,6 +3578,7 @@ namespace UltraPuck.Game
             if (rules.Length > 8 + n) t.KnockAwayPercent = Mathf.Clamp(rules[8 + n] * 5, 0, 500);
             if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; t.WedgeOnly = (rules[9 + n] & 8) != 0;
                 t.NoSpeedCap = (rules[9 + n] & 16) != 0; t.KnockedFlying = (rules[9 + n] & 32) != 0; }
+            t.StartChaos = RulesView.ChaosOf(rules);
             return t;
         }
 
@@ -3703,7 +3800,7 @@ namespace UltraPuck.Game
                 if (_menus.IsOpen && !_menus.MatchFromLobby) _menus.Close();
                 if (_mainMenu.Current != MainMenu.Page.Friends) _mainMenu.Show(MainMenu.Page.OnlineLobby);
                 _mainMenu.Message = s.Problem;
-                if (_menus.IsOpen) _menus.Tick(_local.Menu()); // the match settings window
+                if (_menus.IsOpen) _menus.Tick(MenusInput()); // the match settings window
                 else _mainMenu.Tick(); // before joining: pressing A to join mustn't also press the highlighted button
                 if (_mode != Mode.Online || _session == null) return;
                 TakeMoves(s);
@@ -3743,7 +3840,7 @@ namespace UltraPuck.Game
             _sim = match.Sim;
             _state = match.State;
 
-            if (_menus.IsOpen) _menus.Tick(_local.Menu());
+            if (_menus.IsOpen) _menus.Tick(MenusInput());
             else if (_state.Phase == Phase.GameOver)
             {
                 if (_local.SaveReplayPressed()) SaveLastReplay();
@@ -3883,8 +3980,17 @@ namespace UltraPuck.Game
             if (_play.Current == PlayScreens.Page.None) _play.Open(PlayScreens.Page.Join);
             _play.Tick();
             if (_mode != Mode.Lobby) return;
-            // everyone who has joined, standing at their spawn behind the screens
+            LobbyArena();
+        }
+
+        /// <summary>
+        /// The rink behind the players screen: everyone who has joined, standing at their spawn, with the starting
+        /// chaos cards as they're set right now (Giant Nets, More Pucks).
+        /// </summary>
+        private void LobbyArena()
+        {
             _local.AssignTeams();
+            _matchSim.T.StartChaos = RulesView.ChaosOf(PackRules());
             _state = _matchSim.NewGame(_local.Teams());
             Show(_state, _state, 0f);
         }
@@ -4732,7 +4838,8 @@ namespace UltraPuck.Game
                 _replayStarted = false;
                 _replayHoldA = _replayHoldB = null;
                 _wipeStyle = ReplayTransition.PickStyle(_goalTick + _state.LastScorer * 17);
-                _replayStartAt = Clock.Now + 3f; // zoom on the scorer, then wipe in
+                // zoom on the scorer, then wipe in (the goal that wins the match: a longer look first, with confetti)
+                _replayStartAt = Clock.Now + _sim.T.ReplaySkipFrom.ToFloat() + (_sim.FinalGoal(_state) ? _sim.T.FinalGoalExtra.ToFloat() : 0f);
                 _goalZoomUntil = _replayStartAt;
             }
 
@@ -4749,7 +4856,7 @@ namespace UltraPuck.Game
             {
                 if (_wipe.Covered)
                 {
-                    var frames = Recorder.Before(_goalTick + tps * 7 / 10, tps);
+                    var frames = Recorder.Before(_goalTick + tps * 27 / 10, tps); // (on for 2.7 s after it goes in)
                     _replay = new GoalReplay(frames, _state.LastScorer, _sim, _state.PhaseTime.ToFloat() - 0.4f);
                     _replayStarted = true;
                 }
@@ -4790,11 +4897,24 @@ namespace UltraPuck.Game
             _replayHoldA = a;
             _replayHoldB = b;
             _replayHoldT = t;
+            ReplayCover(a, b, t);
             _hud.Replay = true;
             _hud.ReplaySkippable = true;
             _hud.ReplaySlow = _replay.Slow < 0.9f;
             Show(a, b, t, true);
             return true;
+        }
+
+        /// <summary>Where the replay's puck(s) and players are drawn (the HUD fades the scorer's banner over them).</summary>
+        private void ReplayCover(GameState a, GameState b, float t)
+        {
+            var list = _hud.ReplayWorld;
+            list.Clear();
+            if (a == null || b == null) return;
+            System.Func<FixVec2, FixVec2, Vector2> mix = (p, q) => Vector2.Lerp(V.Of(p), V.Of(q), t);
+            list.Add(mix(a.PuckPos, b.PuckPos));
+            for (var i = 0; i < a.Players.Length && i < b.Players.Length; i++) list.Add(mix(a.Players[i].Pos, b.Players[i].Pos));
+            for (var i = 0; i < a.Rocks.Length && i < b.Rocks.Length; i++) if (a.Rocks[i].Puck) list.Add(mix(a.Rocks[i].Pos, b.Rocks[i].Pos));
         }
 
         /// <summary>A person on this PC (not a bot) who's charging a shot: the goal they're attacking and how far charged (0..1, Over Charge doesn't add).</summary>
@@ -5139,10 +5259,23 @@ namespace UltraPuck.Game
             if (_state != null && i >= 0 && i < _state.Players.Length && _state.Phase != Phase.Picking)
             {
                 var d = Simulation.DriverOf(_state, i);
-                if (d < 0) return "Bot";
+                if (d < 0) return BotSeat(i) ? SeatName(i) : "Bot"; // (a bot's own name; a person who swapped off it: "Bot")
                 i = d;
             }
             return SeatName(i);
+        }
+
+        /// <summary>Is player <paramref name="i"/>'s own seat a bot's (not a person's)?</summary>
+        private bool BotSeat(int i)
+        {
+            if (_mode == Mode.Replay && _viewer.Replay != null)
+            {
+                var c = ReplayCast();
+                var n = c != null && i < c.Names.Length ? c.Names[i] : "Bot";
+                return BotNames.Unnamed(n) || System.Array.IndexOf(BotNames.Pool, n) >= 0;
+            }
+            if (_mode == Mode.Online && _session != null) return i >= _session.Seats.Count || _session.Seats[i].Bot;
+            return i < _local.Slots.Count && _local.Slots[i].Demo;
         }
 
         /// <summary>The name of player <paramref name="i"/>'s own seat.</summary>
@@ -5152,6 +5285,7 @@ namespace UltraPuck.Game
             if (_mode == Mode.Online && _session != null) return i < _session.Seats.Count ? _session.Seats[i].Name : "Bot";
             if (i >= _local.Slots.Count) return "";
             var s = _local.Slots[i];
+            if (s.Demo && BotNames.Unnamed(s.Name)) _local.NameBots();
             if (!string.IsNullOrEmpty(s.Name)) return s.Name;
             if (s.Demo) return "Bot";
             for (var k = 0; k < i; k++) if (!_local.Slots[k].Demo) return "P" + (i + 1);

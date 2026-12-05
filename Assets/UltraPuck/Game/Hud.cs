@@ -50,6 +50,28 @@ namespace UltraPuck.Game
         public string MapName;
         /// <summary>A goal replay is on screen (and whether A skips it, and whether it's in slow motion right now).</summary>
         public bool Replay, ReplaySkippable, ReplaySlow;
+        /// <summary>Where the replay on screen has the puck and the players (world units): the scorer's banner fades while any is under it.</summary>
+        public readonly System.Collections.Generic.List<Vector2> ReplayWorld = new System.Collections.Generic.List<Vector2>();
+        private float _bannerFade = 1f;
+
+        /// <summary>The scorer's banner: see-through while the puck or a player in the replay is underneath it.</summary>
+        private float BannerAlpha(Rect banner)
+        {
+            var covered = false;
+            if (Cam != null && Event.current != null && Event.current.type == EventType.Repaint)
+            {
+                var k = Screen.height / Ui.H;
+                var near = new Rect(banner.x - 40f, banner.y - 40f, banner.width + 80f, banner.height + 80f);
+                foreach (var wp in ReplayWorld)
+                {
+                    var sp = Cam.WorldToScreenPoint(new Vector3(wp.x, wp.y, 0f));
+                    if (sp.z < 0f) continue;
+                    if (near.Contains(new Vector2(sp.x / k, (Screen.height - sp.y) / k))) { covered = true; break; }
+                }
+                _bannerFade = Mathf.MoveTowards(_bannerFade, covered ? 0.18f : 1f, Time.unscaledDeltaTime * (covered ? 6f : 3f));
+            }
+            return _bannerFade;
+        }
         /// <summary>Full-screen wipe into / out of a goal replay (drawn on top of the match).</summary>
         public ReplayTransition Wipe;
         /// <summary>A player's name (for the corner card list).</summary>
@@ -120,8 +142,25 @@ namespace UltraPuck.Game
             }
         }
 
+        /// <summary>Someone here lost their controller: who, and how to take them back (press any button on a controller).</summary>
+        private void ControllerLost(float w)
+        {
+            if (_local == null) return;
+            var i = _local.FirstWaiting();
+            if (i < 0) return;
+            var s = _local.Slots[i];
+            var name = string.IsNullOrEmpty(s.Name) ? "P" + (i + 1) : s.Name;
+            var pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 4f);
+            var r = new Rect(w / 2f - 330f, 64f, 660f, 66f);
+            Ui.Box(r, new Color(0.12f, 0.03f, 0.03f, 0.88f), 12f);
+            Ui.Box(new Rect(r.x, r.y, 6f, r.height), new Color(1f, 0.35f, 0.3f, pulse), 3f);
+            Ui.Label(new Rect(r.x, r.y + 6f, r.width, 28f), name + "'s controller disconnected", Ui.Font(20, true, TextAnchor.MiddleCenter), new Color(1f, 0.85f, 0.82f, 1f));
+            Ui.Label(new Rect(r.x, r.y + 34f, r.width, 24f), "Press any button on a controller to take " + name + " back", Ui.Font(16, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.8f * pulse));
+        }
+
         private void OnGUI()
         {
+            if (CardScreen.GridUp) return; // (a menu's card grid has the screen)
             // over the card screen (depth 5) while it shows the card lists (the hand stays bright: its cards show
             // how many of each you have meanwhile, see CardScreen.ShowCounts)
             var pickBoard = PickBoard && _state != null && _sim != null && !_lobby && string.IsNullOrEmpty(_error);
@@ -135,6 +174,7 @@ namespace UltraPuck.Game
                 return;
             }
             DrawFps();
+            ControllerLost(w);
             if (!string.IsNullOrEmpty(_error)) { Ui.Label(new Rect(0, h / 2 - 40, w, 80), _error, Ui.Font(24, true, TextAnchor.MiddleCenter), Color.white); return; }
             if (_lobby) { if (!_covered) Lobby(w, h); return; }
             if (Reticle) DrawReticle();
@@ -283,7 +323,7 @@ namespace UltraPuck.Game
         /// <summary>The name shown for a local lobby seat: yours for the first person, then P2, P3... (not the controller's model).</summary>
         private string NameOf(int i, LocalPlayers.Slot s)
         {
-            if (s.Demo) return "Bot";
+            if (s.Demo) return string.IsNullOrEmpty(s.Name) ? "Bot" : s.Name;
             for (var k = 0; k < i; k++) if (!_local.Slots[k].Demo) return "Guest";
             return Settings.PlayerName;
         }
@@ -339,7 +379,9 @@ namespace UltraPuck.Game
             var bw = Mathf.Min(330f, w - 48f);
             // (a unit is a metre: km/h is 3.6 times units a second)
             var kmh = Mathf.RoundToInt(_state.LastGoalSpeed.ToFloat() * 3.6f);
-            Banners.Draw(new Rect(w / 2f - bw / 2f, h - 118f, bw, 52f), Cosmetics.Banner(look), Cosmetics.BannerTintFor(look, ColoursOf != null ? ColoursOf(by) : 0), _state.Players[by].Team, SeatName(by), Cosmetics.Title(look), below, a,
+            var at = new Rect(w / 2f - bw / 2f, h - 118f, bw, 52f);
+            if (Replay) a *= BannerAlpha(at);
+            Banners.Draw(at, Cosmetics.Banner(look), Cosmetics.BannerTintFor(look, ColoursOf != null ? ColoursOf(by) : 0), _state.Players[by].Team, SeatName(by), Cosmetics.Title(look), below, a,
                 SymbolOf != null ? SymbolOf(by) : -1, PictureOf != null ? PictureOf(by) : null, kmh);
             return true;
         }

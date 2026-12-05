@@ -203,6 +203,13 @@ namespace UltraPuck.Core
                 // a loose puck up in their half and a teammate going for it: push up ready for the pass, not back
                 target = OpenSpot(sim, s, i, attack, dir, wobble);
             }
+            else if (sim.BotBrain[me.Team & 1] >= 4 && sim.Map.Route.Count <= 1)
+            {
+                target = Defend(sim, s, i, defend, attack, wobble);
+                if (s.Carrier >= 0 && s.Players[s.Carrier].Team != me.Team
+                    && (s.Players[s.Carrier].Pos - pos).SqrLength < Fix.FromInt(4) && me.DashCharge >= Fix.One)
+                    b |= PlayerInput.ShootCheck;
+            }
             else
             {
                 // hang back between the puck and our goal (on a bent rink: along the ice, not through the walls)
@@ -592,6 +599,40 @@ namespace UltraPuck.Core
             // the other supporting teammate takes the other side
             if (OffPuckRank(s, i) % 2 == 1) pick = 1 - pick;
             return spots[pick];
+        }
+
+        /// <summary>
+        /// Where a defender (brain 4) stands when they aren't the one going for the puck. The first one covers the
+        /// shooting lane: halfway along the line from our net to where the puck is going. Any others, while the puck
+        /// isn't deep in the other half, mark the opponent nearest our net who doesn't have it, between them and the net.
+        /// (Tried and dropped, by BotBench: stepping up to check a close carrier, and sitting deeper in the lane.)
+        /// </summary>
+        private static FixVec2 Defend(Simulation sim, GameState s, int i, FixVec2 defend, FixVec2 attack, Fix wobble)
+        {
+            var me = s.Players[i];
+            var threat = s.PuckPos;
+            if (s.Carrier >= 0) threat = s.Players[s.Carrier].Pos + s.Players[s.Carrier].Vel * Fix.Ratio(3, 10);
+            else threat = threat + s.PuckVel * Fix.Ratio(1, 5);
+            // how far up the rink the threat is: 0 at our net, 1 at theirs
+            var length = (attack - defend).Length;
+            var up = length.Raw > 0 ? Fix.Clamp01(FixVec2.Dot(threat - defend, (attack - defend).Normalized) / length) : Fix.Half;
+            if (SupportRank(sim, s, i) > 0)
+            {
+                // mark: the opponent nearest our net, not carrying it
+                var mark = -1;
+                var best = Fix.Zero;
+                for (var j = 0; j < s.Players.Length; j++)
+                {
+                    var q = s.Players[j];
+                    if (q.Team == me.Team || j == s.Carrier || q.OutTime > Fix.Zero) continue;
+                    var d = (q.Pos - defend).SqrLength;
+                    if (mark < 0 || d < best) { mark = j; best = d; }
+                }
+                if (mark >= 0 && up < Fix.Ratio(3, 5))
+                    return s.Players[mark].Pos + (defend - s.Players[mark].Pos) * (Fix.Ratio(3, 10) + wobble * Fix.Ratio(1, 20));
+            }
+            // the lane
+            return defend + (threat - defend) * (Fix.Ratio(1, 2) + wobble * Fix.Ratio(1, 10));
         }
 
         /// <summary>0 for the first teammate of <paramref name="i"/> who isn't the one going for the puck, 1 for the next, …</summary>

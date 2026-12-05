@@ -230,10 +230,10 @@ namespace UltraPuck.Tests
             // (0.9: a hand holds one utility card at most, so the utilities come a little less often than the rest)
             Assert.Greater(least, each * 0.9, "the least seen card is close to an even share (" + each + ")");
             Assert.Less(most, each * 1.07, "and so is the most seen");
-            // Choose ("odds": 70) comes about 30% less often than the rest
+            // Choose ("odds": 60) comes about 40% less often than the rest
             var choose = lib.ById("ultrapuck.choose");
-            Assert.AreEqual(70, choose.Odds);
-            Assert.That(seen[choose.Index] / (double)((least + most) / 2), Is.InRange(0.6, 0.8), "Choose is about 70% as likely");
+            Assert.AreEqual(60, choose.Odds);
+            Assert.That(seen[choose.Index] / (double)((least + most) / 2), Is.InRange(0.5, 0.7), "Choose is about 60% as likely");
         }
 
         [Test]

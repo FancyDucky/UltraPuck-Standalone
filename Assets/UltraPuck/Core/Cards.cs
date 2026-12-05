@@ -53,7 +53,7 @@ namespace UltraPuck.Core
         public bool Stacks;
         /// <summary>The card's body (everything but the picture, frame and text) pure black, for OLED screens, display only: "pureBlack": true.</summary>
         public bool PureBlack;
-        /// <summary>A look round the card instead of a chaos card's glitch, display only: "aura": "heal" (a green healing glow).</summary>
+        /// <summary>A look round the card instead of a chaos card's glitch, display only: "aura": "heal" (a green healing glow) or "beam" (a loot beam).</summary>
         public string Aura;
         /// <summary>Every "finish" a card file may use (see Card.shader for what each looks like).</summary>
         public static readonly string[] FinishNames =
@@ -235,6 +235,11 @@ namespace UltraPuck.Core
                 }
                 p.Stats = st;
             }
+            // the match's starting chaos cards (GameState.Always): their effects are for everyone (the nets, the extra
+            // pucks, Smash, Double Dip: Simulation adds them up over everyone's stats), so they count once, on the first
+            // player's stats
+            if (n > 0 && s.Always != null)
+                foreach (var ci in s.Always) if (IsChaosIndex(ci)) Apply(ci, s.Players[0].Stats, false);
         }
 
         /// <summary>Set from the match's tuning by the simulation: what raging does (RAGE).</summary>
@@ -409,9 +414,14 @@ namespace UltraPuck.Core
             foreach (var q in s.Players)
                 foreach (var c in q.Cards) if (IsChaosIndex(c) && !held.Contains(c)) held.Add(c);
             foreach (var c in held) if (!Cards[c].Stacks && !not.Contains(c)) not.Add(c);
+            // the match's starting chaos cards are in play all match: never offered
+            if (s.Always != null) foreach (var c in s.Always) if (!not.Contains(c)) not.Add(c);
             // Giant Nets stacks only so far (Simulation.MaxWide): once the match has that many, more would do nothing
             if (Simulation.WideCopies(s) >= Simulation.MaxWide)
                 for (var c = 0; c < Cards.Count; c++) if (HasStat(c, "WideNets") && !not.Contains(c)) not.Add(c);
+            // More Pucks likewise (Simulation.MaxExtraPucks)
+            if (Simulation.ExtraPucks(s) >= Simulation.MaxExtraPucks)
+                for (var c = 0; c < Cards.Count; c++) if (HasStat(c, "ExtraPucks") && !not.Contains(c)) not.Add(c);
             if (!multi && held.Count > 0)
                 for (var c = 0; c < Cards.Count; c++) if (Cards[c].Chaos && !held.Contains(c) && !not.Contains(c) && !IsPurify(c)) not.Add(c);
             // Purification only once there's chaos to clear

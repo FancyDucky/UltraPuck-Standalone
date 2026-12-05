@@ -102,7 +102,7 @@ namespace UltraPuck.Game
             _rehoverAt = -1f;
             for (var k = 0; k < _cards.Count; k++)
             {
-                var row = k / EditCols - _editTop;
+                var row = RowOf(k) - _editTop;
                 if (row < 0 || row >= EditRows || !ScreenRect(_cards[k]).Contains(mp)) continue;
                 SetFocus(k);
                 _mouseCard = k;
@@ -193,6 +193,12 @@ namespace UltraPuck.Game
         public bool Showing { get { return _stage != Stage.Idle; } }
 
         /// <summary>
+        /// A menu's card grid is up (Toggle cards, Starting chaos cards). Screens drawn with IMGUI (the lobbies, the
+        /// HUD) would cover the cards, which are drawn in 3D under all of it, so they leave the screen to it meanwhile.
+        /// </summary>
+        public static bool GridUp { get; private set; }
+
+        /// <summary>
         /// The pause menu is over the cards (or just closed this frame): no presses, clicks or hovering reach them, so
         /// clicking Resume doesn't take the card under it. Set by the game every frame.
         /// </summary>
@@ -231,6 +237,7 @@ namespace UltraPuck.Game
 
         public void Frame(GameState s)
         {
+            GridUp = _gridKind != 0 && _stage != Stage.Idle;
             _state = s;
             // (or someone on this PC catching up on cards after joining part-way, while the match goes on)
             var catchUp = s != null && s.Phase != Phase.Picking && Sim != null && Sim.Cards != null && LocalCatchingUp(s);
@@ -249,7 +256,7 @@ namespace UltraPuck.Game
                 _watched.Clear();
                 _cursors.Clear();
                 _voters.Clear();
-                if (_stage == Stage.Editing) { if (_browse) BrowseInput(); else EditInput(); }
+                if (_stage == Stage.Editing) { if (_browse) BrowseInput(); else if (_gridKind != 0) GridInput(); else EditInput(); }
                 // Double Card: once the picked cards have gone, show the two it gave (the countdown waits for it)
                 if (_stage == Stage.Idle && !_editing && s != null && s.Phase == Phase.Countdown && Sim != null && Sim.Cards != null) Reveal(s);
                 if (_stage == Stage.Revealing && !_held && Time.unscaledTime - _stageAt > HoldNow) Leave(-1);
@@ -266,6 +273,7 @@ namespace UltraPuck.Game
                     _cardsAtStart.Clear();
                     for (var i = 0; i < s.Players.Length; i++) _cardsAtStart[i] = s.Players[i].Cards.Length;
                 }
+                if (_stage == Stage.Editing && _gridKind != 0) GridInput(); // (a card grid opened from the pause menu mid-pick)
                 HeldFrame(s);
                 if (_stage == Stage.Revealing && !_held && Time.unscaledTime - _stageAt > HoldNow) Leave(-1);
                 // forget confirmed picks once the game has taken them
@@ -356,6 +364,9 @@ namespace UltraPuck.Game
                 _editing = false;
                 var browsed = _browse;
                 _browse = false;
+                var gridded = _gridKind != 0;
+                _gridKind = 0;
+                _split = -1;
                 foreach (var c in _cards) { Destroy(c.Root.gameObject); Destroy(c.Shadow.gameObject); }
                 foreach (var m in _motes) if (m.Go != null) Destroy(m.Go);
                 _motes.Clear();
@@ -363,6 +374,7 @@ namespace UltraPuck.Game
                 _stage = Stage.Idle;
                 _slot = -1;
                 if (browsed && OnBrowseClosed != null) OnBrowseClosed();
+                if (gridded && OnGridClosed != null) OnGridClosed();
             }
         }
 
@@ -803,6 +815,7 @@ namespace UltraPuck.Game
 
         private void Deal(int slot, int[] offer, bool inRow = false)
         {
+            _split = -1;
             _slot = slot;
             _focus = offer.Length / 2;
             _chosen = -1;
@@ -822,12 +835,13 @@ namespace UltraPuck.Game
                 for (var k = 0; k < offer.Length; k++)
                 {
                     var v = Build(Sim.Cards.Cards[offer[k]], k);
+                    v.BeamReach = 0.3f;
                     v.Home = EditHome(k);
                     v.Pos = new Vector3(v.Home.x * 0.3f, -7.5f, 1f);
                     v.Rot = new Vector3(0f, 180f, Random.Range(-28f, 28f));
                     v.Scale = 0.75f * EditScale;
-                    var row = k / EditCols;
-                    v.Delay = row < EditRows ? 0.1f + row * 0.12f + (k % EditCols) * 0.05f : 0.5f;
+                    var row = RowOf(k);
+                    v.Delay = row < EditRows ? 0.1f + row * 0.12f + (ColOf(k)) * 0.05f : 0.5f;
                     _cards.Add(v);
                 }
                 return;
@@ -1071,9 +1085,8 @@ namespace UltraPuck.Game
             if (_deck && m.Tab != 0) ResizeGrid(m.Tab);
             if (_deck && m.Y != 0)
             {
-                var to = _focus - m.Y * EditCols;
-                if (to >= 0 && to < _cards.Count) SetFocus(to);
-                else if (m.Y < 0 && _focus / EditCols < EditRowCount - 1) SetFocus(_cards.Count - 1); // down onto a short last row
+                var to = Vertical(m.Y);
+                if (to >= 0) SetFocus(to);
             }
 
             // mouse: hover to focus, click to pick (keyboard players especially)
@@ -1086,7 +1099,7 @@ namespace UltraPuck.Game
                 if (Ui.MouseMovedNow && !ScreenRect(_cards[_focus]).Contains(mp) && Time.unscaledTime - _lastHover > 0.12f)
                     for (var k = 0; k < _cards.Count; k++)
                     {
-                        var row = k / EditCols - _editTop;
+                        var row = RowOf(k) - _editTop;
                         if (_deck && (row < 0 || row >= EditRows)) continue; // off-screen rows of the deck
                         if (ScreenRect(_cards[k]).Contains(mp)) { SetFocus(k); _lastHover = Time.unscaledTime; break; }
                     }
@@ -1229,8 +1242,8 @@ namespace UltraPuck.Game
                 else if (_deck)
                 {
                     // Choose's deck: the rows on screen drop in a quick ripple (the scrolled-away ones stay out of sight)
-                    var row = k / EditCols - _editTop;
-                    c.Delay = row >= 0 && row < EditRows ? 0.03f * (row * EditCols + k % EditCols) : 0f;
+                    var row = RowOf(k) - _editTop;
+                    c.Delay = row >= 0 && row < EditRows ? 0.03f * (row * EditCols + ColOf(k)) : 0f;
                 }
                 else c.Delay = Time.unscaledTime - _stageAt + 0.05f * Mathf.Abs(k - Mathf.Max(0, chosen));
             }
@@ -1254,7 +1267,7 @@ namespace UltraPuck.Game
                 {
                     // its turn: off the deck with a flick (in the editor, only the rows on screen are heard)
                     c.Dealt = true;
-                    var row = k / EditCols - _editTop;
+                    var row = RowOf(k) - _editTop;
                     if (c.Corner && !_revealChaos) Sound.Chaos(); // a chaos card flying in: its own sound (Sound settings)
                     else if (!grid || (row >= 0 && row < EditRows))
                         Sound.Play(Sfx.CardDeal, 0.5f, 1f + 0.04f * (k % 5), Mathf.Clamp(c.Home.x / 8f, -0.5f, 0.5f));
@@ -1289,7 +1302,7 @@ namespace UltraPuck.Game
                         }
                     }
                 }
-                else if (_stage == Stage.Leaving && grid && (k / EditCols - _editTop < 0 || k / EditCols - _editTop >= EditRows))
+                else if (_stage == Stage.Leaving && grid && (RowOf(k) - _editTop < 0 || RowOf(k) - _editTop >= EditRows))
                 {
                     // a grid row scrolled off screen: it stays out of sight instead of flying across the screen
                     tp = c.Home; tr = c.Rot; ts = c.Scale;
@@ -1319,11 +1332,14 @@ namespace UltraPuck.Game
                         // the raised card stays wholly on screen (big cards on the bottom row, two a row, hung off the bottom)
                         var halfV = (-_cam.transform.position.z + tp.z) * Mathf.Tan(_cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * 0.97f;
                         var hh = 1.75f * ts;
-                        tp.y = Mathf.Clamp(tp.y, -halfV + hh, Mathf.Max(-halfV + hh, halfV - hh));
+                        // (a menu's card grid: not up over its title and the All on / All off buttons, the top fifth)
+                        var top = _gridKind != 0 ? halfV * 0.62f : halfV;
+                        tp.y = Mathf.Clamp(tp.y, -halfV + hh, Mathf.Max(-halfV + hh, top - hh));
                     }
                 }
                 // picked and waiting: the one taken lit, the rest dimmed
                 var dimTo = _held && _chosen >= 0 && k != _chosen && _stage == Stage.Choosing ? 0.62f : 0f;
+                if (_gridKind != 0 && _editing && _counts[0][EdCard(k)] == 0 && _stage != Stage.Leaving) dimTo = 0.6f; // a card grid: off (or none) is dim
                 c.VeilA = Mathf.MoveTowards(c.VeilA, dimTo, dt * 3f);
                 if (c.Veil != null) c.Veil.SetFloat("_Alpha", c.VeilA);
                 if (live)
@@ -1558,6 +1574,7 @@ namespace UltraPuck.Game
             {
                 if (_minis.Exists(x => x.Player == w.Player && x.Stack == w.Stack)) continue;
                 w.V = Build(Sim.Cards.Cards[w.Card], 100 + w.Player);
+                w.V.BeamReach = 0.3f;
                 var left = (s.Players[w.Player].Team & 1) == MyTeam(s);
                 w.V.Pos = new Vector3(left ? -10f : 10f, 1.5f, 0f);
                 w.V.Rot = new Vector3(0f, 180f, left ? -20f : 20f); // turns over as it slides in
@@ -1708,10 +1725,10 @@ namespace UltraPuck.Game
                 Glyphs.Hint(r, "Hold {menu} to skip the card pick", 15, new Color(1f, 1f, 1f, 0.85f), TextAnchor.MiddleCenter, dev, true);
             }
             if (_stage == Stage.Idle) return;
-            if (!_browse && (_state == null || _slot < 0 || _slot >= _state.Players.Length)) return; // (the card list needs no game)
+            if (!_browse && _gridKind == 0 && (_state == null || _slot < 0 || _slot >= _state.Players.Length)) return; // (the card list and grids need no game)
             GUI.depth = 5;
             Ui.Begin();
-            if (_editing) { if (_browse) BrowseGUI(); else EditGUI(); return; }
+            if (_editing) { if (_browse) BrowseGUI(); else if (_gridKind != 0) GridGUI(); else EditGUI(); return; }
             var team = _state.Players[_slot].Team;
             var appear = Ui.EaseOut((Time.unscaledTime - _stageAt) / 0.4f);
             var a = _stage == Stage.Leaving ? 1f - Ui.EaseOut((Time.unscaledTime - _stageAt) / 0.3f) : appear;
@@ -2023,37 +2040,70 @@ namespace UltraPuck.Game
             _cancelHeld = 0f;
             _stage = Stage.Editing;
             _stageAt = Time.unscaledTime;
-            // A to Z by name (the grid's places: EdCard turns a place back into the card)
+            // A to Z by name, the chaos cards in a section of their own at the end (the grid's places: EdCard turns a
+            // place back into the card)
             _order.Clear();
             for (var k = 0; k < sim.Cards.Cards.Count; k++) _order.Add(k);
-            var lib = sim.Cards.Cards;
-            _order.Sort((a, b) =>
-            {
-                var d = string.Compare(lib[a].Name, lib[b].Name, System.StringComparison.OrdinalIgnoreCase);
-                return d != 0 ? d : a.CompareTo(b);
-            });
+            ChaosLast(sim.Cards);
             // dealt from below, face down, the rows on screen one after another (the rest wait off screen)
             for (var k = 0; k < _order.Count; k++)
             {
                 var v = Build(sim.Cards.Cards[_order[k]], k);
+                v.BeamReach = 0.3f;
                 v.Home = EditHome(k);
                 v.Pos = new Vector3(v.Home.x * 0.3f, -7.5f, 1f);
                 v.Rot = new Vector3(0f, 180f, Random.Range(-28f, 28f));
                 v.Scale = 0.75f * EditScale;
-                var row = k / EditCols;
-                v.Delay = row < EditRows ? 0.1f + row * 0.12f + (k % EditCols) * 0.05f : 0.5f;
+                var row = RowOf(k);
+                v.Delay = row < EditRows ? 0.1f + row * 0.12f + (ColOf(k)) * 0.05f : 0.5f;
                 _cards.Add(v);
             }
         }
 
         private int EditCount { get { return _cards.Count; } }
-        private int EditRowCount { get { return (EditCount + EditCols - 1) / EditCols; } }
+        private int EditRowCount { get { return _cards.Count == 0 ? 0 : RowOf(_cards.Count - 1) + 1; } }
+
+        // the grid's chaos section: from place _split on the cards are chaos cards, on rows of their own after a row
+        // left for their heading (-1: no section)
+        private int _split = -1;
+
+        /// <summary>Card <paramref name="k"/>'s cell in the grid (counting across the rows), the chaos section's gap included.</summary>
+        private int CellOf(int k)
+        {
+            if (_split < 0 || k < _split) return k;
+            var head = (_split + EditCols - 1) / EditCols; // the heading's row
+            return (head + 1) * EditCols + (k - _split);
+        }
+        private int RowOf(int k) { return CellOf(k) / EditCols; }
+        private int ColOf(int k) { return CellOf(k) % EditCols; }
+        /// <summary>The chaos section's heading row (-1: none).</summary>
+        private int ChaosHeadRow { get { return _split < 0 ? -1 : (_split + EditCols - 1) / EditCols; } }
+
+        /// <summary>Up (+1) or down (-1) a row from the focused card: the card nearest it on the next row that has any.</summary>
+        private int Vertical(int dy)
+        {
+            var row = RowOf(_focus);
+            var col = ColOf(_focus);
+            for (var r = row - dy; r >= 0 && r < EditRowCount; r -= dy)
+            {
+                var best = -1;
+                var bestD = int.MaxValue;
+                for (var k = 0; k < _cards.Count; k++)
+                {
+                    if (RowOf(k) != r) continue;
+                    var d = Mathf.Abs(ColOf(k) - col);
+                    if (d < bestD) { bestD = d; best = k; }
+                }
+                if (best >= 0) return best;
+            }
+            return -1;
+        }
 
         /// <summary>Where a card sits in the grid, scrolled to the rows on screen (others wait above or below).</summary>
         private Vector3 EditHome(int k)
         {
-            var row = k / EditCols - _editTop;
-            var x = (k % EditCols - (EditCols - 1) / 2f) * EditPitchX;
+            var row = RowOf(k) - _editTop;
+            var x = (ColOf(k) - (EditCols - 1) / 2f) * EditPitchX;
             var y = EditTopY - row * EditPitchY;
             if (row < 0) y += 4f;
             if (row >= EditRows) y -= 4f;
@@ -2065,7 +2115,7 @@ namespace UltraPuck.Game
 
         private void EditHomes()
         {
-            var row = _focus / EditCols;
+            var row = RowOf(_focus);
             if (_focus != _editFollow)
             {
                 if (row < _editTop) _editTop = row;
@@ -2110,9 +2160,8 @@ namespace UltraPuck.Game
             if (m.X != 0) SetFocus(Mathf.Clamp(_focus + m.X, 0, EditCount - 1));
             if (m.Y != 0)
             {
-                var to = _focus - m.Y * EditCols;
-                if (to >= 0 && to < EditCount) SetFocus(to);
-                else if (m.Y < 0 && _focus / EditCols < EditRowCount - 1) SetFocus(EditCount - 1); // down onto a short last row
+                var to = Vertical(m.Y);
+                if (to >= 0) SetFocus(to);
             }
 
             // mouse: hover to focus, left click adds, right click takes away, the wheel scrolls
@@ -2123,7 +2172,7 @@ namespace UltraPuck.Game
                 if (Ui.MouseMovedNow && !ScreenRect(_cards[_focus]).Contains(mp) && Time.unscaledTime - _lastHover > 0.12f)
                     for (var k = 0; k < _cards.Count; k++)
                     {
-                        var row = k / EditCols - _editTop;
+                        var row = RowOf(k) - _editTop;
                         if (row < 0 || row >= EditRows || !ScreenRect(_cards[k]).Contains(mp)) continue;
                         SetFocus(k); _lastHover = Time.unscaledTime; break;
                     }
@@ -2220,8 +2269,8 @@ namespace UltraPuck.Game
             _stageAt = Time.unscaledTime;
             for (var k = 0; k < _cards.Count; k++)
             {
-                var row = k / EditCols - _editTop;
-                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + k % EditCols) : 0f;
+                var row = RowOf(k) - _editTop;
+                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + ColOf(k)) : 0f;
             }
             _applied = apply;
         }
@@ -2267,7 +2316,7 @@ namespace UltraPuck.Game
                 for (var k = 0; k < _cards.Count; k++)
                 {
                     if ((k == _focus) != (pass == 1)) continue;
-                    var row = k / EditCols - _editTop;
+                    var row = RowOf(k) - _editTop;
                     if (grid && (row < 0 || row >= EditRows)) continue;
                     var n = have(k);
                     var m = max(k);
@@ -2379,6 +2428,315 @@ namespace UltraPuck.Game
         }
         private static readonly Color HintColor = new Color(1f, 1f, 1f, 0.8f);
 
+        // ------------------------------------------------------------------ the menus' card grids
+
+        // 0: none; 1: Toggle cards (which cards can be offered: on or off); 2: Starting chaos cards (how many of each)
+        private int _gridKind;
+        private CardLibrary _gridLib;
+        /// <summary>A card grid opened from the menus closed (the menu comes back).</summary>
+        public System.Action OnGridClosed;
+
+        /// <summary>
+        /// A card grid over the menus: <paramref name="kind"/> 0 = Toggle cards (every card; left click / A on, right
+        /// click off, All on / All off at the top; the chaos cards in a section at the end), 1 = Starting chaos cards
+        /// (the chaos cards that last: left click / A adds one, right click / X takes one away). Changes are saved as
+        /// they're made. False when the card screen is busy.
+        /// </summary>
+        public bool OpenGrid(CardLibrary lib, int kind)
+        {
+            if (_stage != Stage.Idle || lib == null || lib.Cards.Count == 0) return false;
+            _gridLib = lib;
+            _gridKind = kind == 0 ? 1 : 2;
+            _browse = false;
+            _editing = true;
+            _watching = false;
+            _people.Clear();
+            _counts = new[] { new int[lib.Cards.Count] };
+            for (var k = 0; k < lib.Cards.Count; k++)
+            {
+                var c = lib.Cards[k];
+                _counts[0][k] = _gridKind == 1 ? (Settings.CardOn(c.Id) ? 1 : 0) : Settings.StartChaosCount(c.Id);
+            }
+            _who = 0;
+            _slot = -1;
+            _chosen = -1;
+            _focus = 0;
+            _editTop = 0; _editFollow = -1;
+            _cancelHeld = 0f;
+            _order.Clear();
+            for (var k = 0; k < lib.Cards.Count; k++)
+            {
+                var c = lib.Cards[k];
+                if (_gridKind == 2 && (!c.Chaos || lib.IsPurify(k) || lib.IsNewMap(k))) continue; // (only the ones that last)
+                _order.Add(k);
+            }
+            if (_order.Count == 0) { _gridKind = 0; _editing = false; return false; }
+            _gridUndo = (int[])_counts[0].Clone(); // (held Back puts these back)
+            ChaosLast(lib);
+            _stage = Stage.Editing;
+            _stageAt = Time.unscaledTime;
+            for (var p = 0; p < _order.Count; p++)
+            {
+                var v = Build(lib.Cards[_order[p]], p);
+                v.BeamReach = 0.3f;
+                v.Home = EditHome(p);
+                v.Pos = new Vector3(v.Home.x * 0.3f, -7.5f, 1f);
+                v.Rot = new Vector3(0f, 180f, Random.Range(-28f, 28f));
+                v.Scale = 0.75f * EditScale;
+                var row = RowOf(p);
+                v.VeilA = _counts[0][_order[p]] == 0 ? 0.6f : 0f;
+                v.Delay = row < EditRows ? 0.1f + row * 0.12f + ColOf(p) * 0.05f : 0.5f;
+                _cards.Add(v);
+            }
+            return true;
+        }
+
+        /// <summary>Close a card grid opened from the menus (if one is open).</summary>
+        public void CloseGrid() { if (_gridKind != 0 && _stage == Stage.Editing) GridClose(); }
+
+        /// <summary>Screenshots: a card grid scrolled to its last rows (the chaos section).</summary>
+        public void ShotScrollEnd() { if (_stage != Stage.Editing) return; SetFocus(_cards.Count - 1); _editTop = EditMaxTop; EditHomes(); }
+        /// <summary>Screenshots: a card grid with the first chaos card focused (where the sections meet).</summary>
+        public void ShotChaosStart() { if (_stage != Stage.Editing || _split < 0) return; SetFocus(_split); EditHomes(); }
+
+        /// <summary>The most copies of a starting chaos card (as Simulation.StartingChaos allows).</summary>
+        private int GridMax(int card)
+        {
+            if (_gridKind == 1) return 1;
+            var d = _gridLib.Cards[card];
+            return d.FreeMax > 0 ? d.FreeMax : d.MaxPerPlayer > 0 ? d.MaxPerPlayer : 9;
+        }
+
+        // the All on / All off buttons at the top of Toggle cards (GUI units)
+        private Rect AllOnRect { get { return new Rect(Ui.W / 2f - 190f, 100f, 180f, 36f); } }
+        private Rect AllOffRect { get { return new Rect(Ui.W / 2f + 10f, 100f, 180f, 36f); } }
+
+        private void GridInput()
+        {
+            var m = Local.Menu();
+            var ready = Time.unscaledTime - _stageAt > 0.4f; // a moment for the deal, so the press that opened it doesn't count
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            var pad = UnityEngine.InputSystem.Gamepad.current;
+            // Start (Enter) keeps the changes and goes back; hold B / Circle (Esc) to put them back and go back
+            var nobody = true; // (nobody has joined on this PC yet: any keyboard or controller works it)
+            foreach (var s in Local.Slots) if (!s.Demo) nobody = false;
+            if (ready && (Local.StartPressed() || (nobody && ((kb != null && kb.enterKey.wasPressedThisFrame) || (pad != null && pad.startButton.wasPressedThisFrame))))) { GridClose(); return; }
+            var held = false;
+            foreach (var s in Local.Slots)
+            {
+                if (s.Demo) continue;
+                if (Local.AnyHeld(s, g => g.buttonEast.isPressed, k => k.escapeKey.isPressed)) held = true;
+            }
+            if (nobody && ((kb != null && kb.escapeKey.isPressed) || (pad != null && pad.buttonEast.isPressed))) held = true;
+            _cancelHeld = ready && held ? _cancelHeld + Time.unscaledDeltaTime : 0f;
+            if (CancelProgress >= 1f || _gridCancelClicked) { _gridCancelClicked = false; GridUndo(); GridClose(); return; }
+            if (m.Tab != 0) ResizeGrid(m.Tab);
+            if (m.X != 0 || m.Y != 0) _mouseOff = false;
+            if (m.X != 0) SetFocus(Mathf.Clamp(_focus + m.X, 0, EditCount - 1));
+            if (m.Y != 0)
+            {
+                var to = Vertical(m.Y);
+                if (to >= 0) SetFocus(to);
+            }
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            var clickedButton = false;
+            if (mouse != null)
+            {
+                var mp = mouse.position.ReadValue();
+                var gm = GuiMouse(mp);
+                if (_gridKind == 1 && ready && mouse.leftButton.wasPressedThisFrame)
+                {
+                    if (AllOnRect.Contains(gm)) { GridAll(true); clickedButton = true; }
+                    else if (AllOffRect.Contains(gm)) { GridAll(false); clickedButton = true; }
+                }
+                if (Ui.MouseMovedNow && !ScreenRect(_cards[_focus]).Contains(mp) && Time.unscaledTime - _lastHover > 0.12f)
+                    for (var k = 0; k < _cards.Count; k++)
+                    {
+                        var row = RowOf(k) - _editTop;
+                        if (row < 0 || row >= EditRows || !ScreenRect(_cards[k]).Contains(mp)) continue;
+                        SetFocus(k); _lastHover = Time.unscaledTime; break;
+                    }
+                MouseOver(_focus, mp);
+                var over = ScreenRect(_cards[_focus]).Contains(mp);
+                if (ready && over && !clickedButton && mouse.leftButton.wasPressedThisFrame) GridSet(_focus, 1);
+                if (ready && over && mouse.rightButton.wasPressedThisFrame) GridSet(_focus, -1);
+                var wheel = mouse.scroll.ReadValue().y;
+                if (wheel != 0f) { _editTop = Mathf.Clamp(_editTop + (wheel < 0f ? 1 : -1), 0, EditMaxTop); EditHomes(); WheelScrolled(); }
+                else Rehover(mp);
+            }
+            // A / Enter: Toggle cards switches the card on or off; Starting chaos cards adds one
+            if (ready && m.Confirm && !clickedButton) GridSet(_focus, _gridKind == 1 ? (_counts[0][EdCard(_focus)] > 0 ? -1 : 1) : 1);
+            // B / Circle (Backspace): Starting chaos cards takes one away (held, it cancels: that puts this back too);
+            // Toggle cards: X / Square all on, Y / Triangle all off
+            var west = pad != null && pad.buttonWest.wasPressedThisFrame;
+            var north = pad != null && pad.buttonNorth.wasPressedThisFrame;
+            var backTap = m.Back && !(kb != null && kb.escapeKey.wasPressedThisFrame); // (Esc only cancels, held)
+            if (ready && _gridKind == 2 && (backTap || (kb != null && kb.backspaceKey.wasPressedThisFrame))) GridSet(_focus, -1);
+            if (ready && _gridKind == 1 && west) GridAll(true);
+            if (ready && _gridKind == 1 && north) GridAll(false);
+        }
+
+        private int[] _gridUndo;
+        private bool _gridCancelClicked;
+
+        /// <summary>Cancel: every card back to how it was when the grid opened.</summary>
+        private void GridUndo()
+        {
+            if (_gridUndo == null) return;
+            foreach (var card in _order)
+            {
+                if (card >= _gridUndo.Length || _counts[0][card] == _gridUndo[card]) continue;
+                _counts[0][card] = _gridUndo[card];
+                var id = _gridLib.Cards[card].Id;
+                if (_gridKind == 1) Settings.SetCardOn(id, _gridUndo[card] > 0); else Settings.SetStartChaosCount(id, _gridUndo[card]);
+            }
+        }
+
+        /// <summary>One more (+1) or one fewer (-1) of the card at place <paramref name="pos"/>, saved straight away.</summary>
+        private void GridSet(int pos, int d)
+        {
+            var card = EdCard(pos);
+            var c = _cards[pos];
+            var was = _counts[0][card];
+            var now = Mathf.Clamp(was + d, 0, GridMax(card));
+            if (now == was)
+            {
+                c.RotVel.z += (Random.value < 0.5f ? -1f : 1f) * 220f;
+                Sound.Deny();
+                return;
+            }
+            _counts[0][card] = now;
+            var id = _gridLib.Cards[card].Id;
+            if (_gridKind == 1) Settings.SetCardOn(id, now > 0); else Settings.SetStartChaosCount(id, now);
+            if (d > 0)
+            {
+                Sound.Select();
+                c.ScaleVel += 4.5f;
+                c.SweepAt = Time.unscaledTime;
+                for (var k = 0; k < 14; k++)
+                {
+                    var a = Random.value * Mathf.PI * 2f;
+                    var speed = Random.Range(2f, 5f);
+                    NewMote(_root, c.Root.localPosition + new Vector3(0f, 0f, -0.6f), new Vector3(Mathf.Cos(a) * speed, Mathf.Sin(a) * speed, 0f), Random.Range(0.35f, 0.7f), Random.Range(0.06f, 0.14f), Color.Lerp(c.Accent, Color.white, Random.value * 0.6f), 4f);
+                }
+            }
+            else
+            {
+                Sound.Back();
+                c.ScaleVel -= 3.5f;
+                c.RotVel.z += (card % 2 == 0 ? 1f : -1f) * 120f;
+            }
+        }
+
+        /// <summary>Toggle cards: every card on, or every card off.</summary>
+        private void GridAll(bool on)
+        {
+            var changed = false;
+            for (var p = 0; p < _order.Count; p++)
+            {
+                var card = _order[p];
+                if ((_counts[0][card] > 0) == on) continue;
+                _counts[0][card] = on ? 1 : 0;
+                Settings.SetCardOn(_gridLib.Cards[card].Id, on);
+                _cards[p].ScaleVel += on ? 2.5f : -2f;
+                changed = true;
+            }
+            if (changed) { if (on) Sound.Select(); else Sound.Back(); } else Sound.Deny();
+        }
+
+        private void GridClose()
+        {
+            foreach (var s in Local.Slots) s.Latched = 0;
+            PlayerPrefs.Save();
+            Sound.Back();
+            _chosen = -1;
+            _stage = Stage.Leaving;
+            _stageAt = Time.unscaledTime;
+            for (var k = 0; k < _cards.Count; k++)
+            {
+                var row = RowOf(k) - _editTop;
+                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + ColOf(k)) : 0f;
+            }
+        }
+
+        private void GridGUI()
+        {
+            var leaving = _stage == Stage.Leaving;
+            var since = Time.unscaledTime - _stageAt;
+            var a = leaving ? 1f - Ui.EaseOut(since / 0.3f) : Ui.EaseOut(since / 0.4f);
+            if (a <= 0.01f) return;
+            float w = Ui.W, h = Ui.H;
+            var y = 18f + (1f - a) * -20f;
+            var toggle = _gridKind == 1;
+            var on = 0;
+            var copies = 0;
+            foreach (var card in _order) { if (_counts[0][card] > 0) on++; copies += _counts[0][card]; }
+            Ui.Label(new Rect(0f, y, w, 46f), toggle ? "Toggle cards" : "Starting chaos cards", Ui.Font(36, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
+            var sub = toggle ? "Which cards can be offered   ·   " + on + " of " + _order.Count + " on"
+                             : "In play for the whole match, for everyone   ·   " + (copies == 0 ? "none chosen" : copies == 1 ? "1 card" : copies + " cards");
+            Ui.Label(new Rect(0f, y + 44f, w, 26f), sub, Ui.Font(17, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.7f * a));
+            if (!leaving)
+            {
+                // top left, as on the players screens: hold Back to cancel (clicking it cancels too), with how far the hold has got
+                if (PlayScreens.HintButton(new Rect(28f, 22f, 420f, 30f), Kbm(null) ? "Hold Esc to cancel" : "Hold {back} to cancel", 17, a, TextAnchor.MiddleLeft, true))
+                    _gridCancelClicked = true;
+                var cancel = CancelProgress;
+                if (cancel > 0.02f)
+                {
+                    var bar = new Rect(28f, 56f, 220f, 6f);
+                    Ui.Box(bar, new Color(1f, 1f, 1f, 0.15f), 3f);
+                    Ui.Box(new Rect(bar.x, bar.y, bar.width * cancel, bar.height), new Color(0.9f, 0.3f, 0.3f, 0.9f), 3f);
+                }
+            }
+            if (leaving) return;
+
+            if (toggle)
+            {
+                // All on / All off
+                var gm = Ui.Mouse;
+                foreach (var b in new[] { (AllOnRect, "All on", on == _order.Count), (AllOffRect, "All off", on == 0) })
+                {
+                    var hot = b.Item1.Contains(gm);
+                    Ui.Box(b.Item1, new Color(1f, 1f, 1f, (hot ? 0.24f : 0.12f) * a), 18f);
+                    Ui.Label(b.Item1, b.Item2, Ui.Font(18, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, (b.Item3 ? 0.45f : 0.95f) * a));
+                }
+            }
+            else CountBadges(k => _counts[0][EdCard(k)], k => GridMax(EdCard(k)), a);
+
+            // (the chaos section: after a blank row, as in free play's editor)
+            if (EditRowCount > EditRows)
+            {
+                var track = new Rect(w - 30f, 130f, 6f, h - 200f);
+                Ui.Box(track, new Color(1f, 1f, 1f, 0.12f), 3f);
+                var thumbH = track.height * EditRows / EditRowCount;
+                var at = (float)_editTop / Mathf.Max(1, EditMaxTop);
+                Ui.Box(new Rect(track.x, track.y + (track.height - thumbH) * at, track.width, thumbH), new Color(1f, 1f, 1f, 0.6f), 3f);
+            }
+            var def = _gridLib.Cards[EdCard(_focus)];
+            var n = _counts[0][EdCard(_focus)];
+            var gold = new Color(1f, 0.92f, 0.6f, 0.95f);
+            if (toggle)
+            {
+                var line = (def.Name + ":  " + (n > 0 ? "On" : "Off"), gold);
+                if (Kbm(null))
+                    SideHints(null, 1f, line, ("Left click   On", HintColor), ("Right click   Off", HintColor), ("Scroll  {nav}   More cards", HintColor),
+                        ("{tabs}   Card size", HintColor), ("Enter   Done", HintColor));
+                else
+                    SideHints(null, 1f, line, ("{nav}   Card", HintColor), ("{confirm}   On / off", HintColor), ("{clip}   All on", HintColor), ("{delete}   All off", HintColor),
+                        ("{tabs}   Card size", HintColor), ("{start}   Done", HintColor));
+            }
+            else
+            {
+                var line = (def.Name + ":  " + n + " of " + GridMax(EdCard(_focus)), gold);
+                if (Kbm(null))
+                    SideHints(null, 1f, line, ("Left click   Add one", HintColor), ("Right click   Take one away", HintColor), ("Scroll  {nav}   More cards", HintColor),
+                        ("{tabs}   Card size", HintColor), ("Enter   Done", HintColor));
+                else
+                    SideHints(null, 1f, line, ("{nav}   Card", HintColor), ("{confirm}   Add one", HintColor), ("{back}   Take one away", HintColor),
+                        ("{tabs}   Card size", HintColor), ("{start}   Done", HintColor));
+            }
+        }
+
         // ------------------------------------------------------------------ the main menu's card list (pick stats)
 
         private bool _browse;
@@ -2410,20 +2768,40 @@ namespace UltraPuck.Game
             _personalTotal = 0; _globalTotal = 0;
             foreach (var c in lib.Cards) { _personalTotal += CardStats.Personal(c.Id); _globalTotal += CardStats.Global(c.Id); }
             _sort = _personalTotal > 0 ? 0 : _globalTotal > 0 ? 1 : 2;
+            _split = -1;
             _stage = Stage.Editing;
             _stageAt = Time.unscaledTime;
             SortOrder();
             for (var p = 0; p < _order.Count; p++)
             {
                 var v = Build(lib.Cards[_order[p]], p);
+                v.BeamReach = 0.3f;
                 v.Home = EditHome(p);
                 v.Pos = new Vector3(v.Home.x * 0.3f, -7.5f, 1f);
                 v.Rot = new Vector3(0f, 180f, Random.Range(-28f, 28f));
                 v.Scale = 0.75f * EditScale;
-                var row = p / EditCols;
-                v.Delay = row < EditRows ? 0.1f + row * 0.12f + (p % EditCols) * 0.05f : 0.5f;
+                var row = RowOf(p);
+                v.Delay = row < EditRows ? 0.1f + row * 0.12f + (ColOf(p)) * 0.05f : 0.5f;
                 _cards.Add(v);
             }
+        }
+
+        /// <summary>
+        /// <see cref="_order"/> A to Z by name with the chaos cards after the rest, starting a section of their own
+        /// (<see cref="_split"/>; none when they're all one kind).
+        /// </summary>
+        private void ChaosLast(CardLibrary lib)
+        {
+            var cards = lib.Cards;
+            _order.Sort((a, b) =>
+            {
+                var c = cards[a].Chaos.CompareTo(cards[b].Chaos);
+                if (c != 0) return c;
+                var d = string.Compare(cards[a].Name, cards[b].Name, System.StringComparison.OrdinalIgnoreCase);
+                return d != 0 ? d : a.CompareTo(b);
+            });
+            _split = _order.FindIndex(k => cards[k].Chaos);
+            if (_split <= 0) _split = -1;
         }
 
         private void SortOrder()
@@ -2471,9 +2849,8 @@ namespace UltraPuck.Game
             if (m.X != 0) SetFocus(Mathf.Clamp(_focus + m.X, 0, EditCount - 1));
             if (m.Y != 0)
             {
-                var to = _focus - m.Y * EditCols;
-                if (to >= 0 && to < EditCount) SetFocus(to);
-                else if (m.Y < 0 && _focus / EditCols < EditRowCount - 1) SetFocus(EditCount - 1);
+                var to = Vertical(m.Y);
+                if (to >= 0) SetFocus(to);
             }
             var mouse = UnityEngine.InputSystem.Mouse.current;
             if (mouse != null)
@@ -2482,7 +2859,7 @@ namespace UltraPuck.Game
                 if (Ui.MouseMovedNow && !ScreenRect(_cards[_focus]).Contains(mp) && Time.unscaledTime - _lastHover > 0.12f)
                     for (var k = 0; k < _cards.Count; k++)
                     {
-                        var row = k / EditCols - _editTop;
+                        var row = RowOf(k) - _editTop;
                         if (row < 0 || row >= EditRows || !ScreenRect(_cards[k]).Contains(mp)) continue;
                         SetFocus(k); _lastHover = Time.unscaledTime; break;
                     }
@@ -2515,8 +2892,8 @@ namespace UltraPuck.Game
             _stageAt = Time.unscaledTime;
             for (var k = 0; k < _cards.Count; k++)
             {
-                var row = k / EditCols - _editTop;
-                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + k % EditCols) : 0f;
+                var row = RowOf(k) - _editTop;
+                _cards[k].Delay = row >= 0 && row < EditRows ? 0.012f * (row * EditCols + ColOf(k)) : 0f;
             }
         }
 
@@ -2544,7 +2921,7 @@ namespace UltraPuck.Game
             var k2 = Screen.height / Ui.H;
             for (var p = 0; p < _cards.Count && stats; p++)
             {
-                var row = p / EditCols - _editTop;
+                var row = RowOf(p) - _editTop;
                 if (row < 0 || row >= EditRows) continue;
                 var r = ScreenRect(_cards[p]);
                 var id = _browseLib.Cards[_order[p]].Id;
@@ -2663,6 +3040,10 @@ namespace UltraPuck.Game
             public Material Aura;
             public Transform AuraT;
             public readonly List<TextMesh> Motes = new List<TextMesh>();
+            /// <summary>Choose's loot beam ("aura": "beam"): a column of light rising out of the card.</summary>
+            public Material Beam;
+            /// <summary>How much of its height the beam fills (short in grids and on the small cards, where it would cover other cards).</summary>
+            public float BeamReach = 1f;
             /// <summary>A dark veil over the card (picked another one and waiting for the team: this one dimmed).</summary>
             public Material Veil;
             public float VeilA;
@@ -2743,6 +3124,11 @@ namespace UltraPuck.Game
                     var calm = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 1.6f + Phase);
                     Aura.SetFloat("_Alpha", 0.45f + 0.35f * calm);
                     AuraT.localScale = Vector3.one * (1f + 0.035f * calm);
+                    if (Beam != null)
+                    {
+                        Beam.SetFloat("_Alpha", 0.8f + 0.2f * calm + GlowBoost * 0.4f);
+                        Beam.SetFloat("_Reach", GridUp ? Mathf.Min(BeamReach, 0.3f) : BeamReach);
+                    }
                     for (var k = 0; k < Motes.Count; k++)
                     {
                         var rise = Mathf.Repeat(Time.unscaledTime * 0.22f + k / (float)Motes.Count, 1f);
@@ -2845,6 +3231,7 @@ namespace UltraPuck.Game
             v.ArtHome = v.ArtT.localPosition;
 
             if (def.Aura == "heal") HealAura(v);
+            else if (def.Aura == "beam") LootBeam(v, accent);
             else if (def.Chaos) ChaosGlitch(v, def, accent);
 
             // title, flavour, coloured rule, then face rows (label left / value right) and optional footnote
@@ -2990,6 +3377,38 @@ namespace UltraPuck.Game
             for (var k = 0; k < 8; k++)
                 v.Motes.Add(Text(v, "+", new Vector3(0f, -1.7f, -0.008f), 120, 0.016f, new Color(0.55f, 1f, 0.7f, 0f), FontStyle.Bold, TextAnchor.MiddleCenter, v.Texts));
         }
+
+        /// <summary>
+        /// Choose ("aura": "beam"), such a strong card that it gets a loot beam: a column of light in the card's colour
+        /// (drifting to violet) rising out of it with sparkles riding up, and a soft breathing glow round the card.
+        /// </summary>
+        private void LootBeam(CardView v, Color accent)
+        {
+            var aura = Part(v, "Aura", new Vector2(3.9f, 4.9f), new Vector3(0f, 0f, 0.012f), -2, 0.9f);
+            aura.SetColor("_Color", new Color(accent.r, accent.g, accent.b, 1f));
+            aura.SetFloat("_Shadow", 0.6f);
+            aura.SetFloat("_SrcBlend", 5f); aura.SetFloat("_DstBlend", 1f); // additive, like the border glow
+            v.Aura = aura;
+            v.AuraT = v.Tilt.Find("Aura");
+            if (_beamShader == null) _beamShader = Resources.Load<Shader>("UltraPuck/LootBeam");
+            if (_beamShader == null) return;
+            var size = new Vector2(3.6f, 14f);
+            var go = Quad("Beam", v.Tilt, size);
+            go.transform.localPosition = new Vector3(0f, -1.2f + size.y / 2f, 0.014f); // its foot inside the card
+            var m = new Material(_beamShader);
+            m.SetVector("_Size", new Vector4(size.x, size.y, 0f, 0f));
+            m.SetColor("_Colour", accent);
+            m.SetColor("_Colour2", new Color(0.6f, 0.45f, 1f));
+            m.SetFloat("_Seed", v.Phase);
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = m;
+            r.sortingOrder = -3;
+            v.Front.Add(r);
+            v.FrontOrder.Add(-3);
+            v.Beam = m;
+        }
+
+        private Shader _beamShader;
 
         /// <summary>Screenshots: added to every card's finish tilt (to see a finish react without a mouse).</summary>
         public static Vector2 ShotTilt;

@@ -575,6 +575,11 @@ namespace UltraPuck.Core
         /// <summary>How many times Purification has cleared the chaos cards (for the drawing side's flash).</summary>
         public int Purifications;
         /// <summary>
+        /// The match's starting chaos cards (<see cref="Tuning.StartChaos"/>, library indexes, one a copy): in play all
+        /// match for everyone, held by nobody (Purification leaves them), never offered. Set once at the start.
+        /// </summary>
+        public int[] Always = new int[0];
+        /// <summary>
         /// New Map: the rink being played on: 0 the one the match started on, otherwise <see cref="Simulation.MapPool"/>[MapNow - 1]; below 0 the random rink (RinkGen) with seed -MapNow (a new rink every goal).
         /// </summary>
         public int MapNow;
@@ -643,7 +648,7 @@ namespace UltraPuck.Core
             ulong h = 14695981039346656037UL;
             Mix(ref h, Clock); Mix(ref h, Overtime ? 1 : 0); Mix(ref h, Paused ? 1 : 0);
             Mix(ref h, Tick); Mix(ref h, Carrier); Mix(ref h, PuckTeam); Mix(ref h, (int)Phase); Mix(ref h, PhaseTime); Mix(ref h, LastScorer); Mix(ref h, LastGoalPlayer); Mix(ref h, LastAssist); Mix(ref h, LastGoalBy); Mix(ref h, LastGoalSpeed); Mix(ref h, Touch1); Mix(ref h, Touch2); Mix(ref h, TeamTouch0); Mix(ref h, TeamTouch1); Mix(ref h, AutoCarrier); Mix(ref h, PuckHidden); Mix(ref h, PuckHiddenTeam); Mix(ref h, CannonTeam); Mix(ref h, (long)Rng);
-            Mix(ref h, PuckPos); Mix(ref h, PuckVel); Mix(ref h, PassFrom); Mix(ref h, KickOffTurn); Mix(ref h, Purifications); Mix(ref h, MapNow); Mix(ref h, MapMoved ? 1 : 0); Mix(ref h, MapChanges);
+            Mix(ref h, PuckPos); Mix(ref h, PuckVel); Mix(ref h, PassFrom); Mix(ref h, KickOffTurn); Mix(ref h, Purifications); foreach (var a in Always) Mix(ref h, a); Mix(ref h, MapNow); Mix(ref h, MapMoved ? 1 : 0); Mix(ref h, MapChanges);
             foreach (var sh in Shots) { Mix(ref h, sh.Pos); Mix(ref h, sh.Vel); Mix(ref h, sh.Owner); Mix(ref h, sh.Life); }
             foreach (var py in Pylons) { Mix(ref h, py.Pos); Mix(ref h, py.Vel); Mix(ref h, py.Team); Mix(ref h, py.Radius); }
             foreach (var rk in Rocks) { Mix(ref h, rk.Pos); Mix(ref h, rk.Vel); Mix(ref h, rk.Owner); Mix(ref h, rk.Carrier); Mix(ref h, rk.Life); Mix(ref h, rk.PortalVia); Mix(ref h, rk.Puck ? 1 : 0); Mix(ref h, rk.Touch); }

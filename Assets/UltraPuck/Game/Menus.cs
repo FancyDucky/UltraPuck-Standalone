@@ -14,10 +14,39 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class Menus : MonoBehaviour
     {
-        public enum Page { None, Pause, Settings, Cards, Match, Team, Crosshair, Players }
+        public enum Page { None, Pause, Settings, Cards, Match, Team, Crosshair, Players, Grid }
 
         /// <summary>The card list for the Toggle Cards page (set by GameRunner).</summary>
         public UltraPuck.Core.CardLibrary Cards;
+
+        /// <summary>
+        /// Opens a card grid over the menu (set by GameRunner): 0 = Toggle cards (left click on, right click off),
+        /// 1 = Starting chaos cards (how many of each). The menu waits (<see cref="Page.Grid"/>, nothing drawn) until
+        /// <see cref="GridClosed"/>.
+        /// </summary>
+        public Func<int, bool> OpenCardGrid;
+
+        private void OpenGrid(int kind)
+        {
+            if (OpenCardGrid == null || Cards == null) { if (kind == 0) { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; } else Sound.Deny(); return; }
+            var from = Current;
+            if (!OpenCardGrid(kind)) { Sound.Deny(); return; }
+            Sound.Select();
+            _gridFrom = from;
+            _gridFocus = _focus;
+            Current = Page.Grid;
+        }
+
+        private Page _gridFrom = Page.Settings;
+        private int _gridFocus;
+
+        /// <summary>The card grid closed: back to the page it was opened from.</summary>
+        public void GridClosed()
+        {
+            if (Current != Page.Grid) return;
+            Current = _gridFrom;
+            _focus = _gridFocus; _focusY = -1f;
+        }
 
         public Page Current { get; private set; }
         public bool IsOpen { get { return Current != Page.None; } }
@@ -119,11 +148,11 @@ namespace UltraPuck.Game
         /// <summary>The match settings were opened from a lobby (before a match): no restarting, the rink changes straight away.</summary>
         public bool MatchFromLobby { get; private set; }
 
-        private static readonly string[] MatchTabNames = { "General", "Cards", "Misc", "Players" };
+        private static readonly string[] MatchTabNames = { "General", "Cards", "Chaos", "Misc", "Players" };
         /// <summary>Match settings tabs: Players only in a match (and only for whoever can change things).</summary>
-        private int MatchTabCount { get { return FreePlay ? 2 : MatchFromLobby || ReadOnly ? 3 : 4; } }
-        /// <summary>Free play: just Cards and Misc (no score, time or players to manage).</summary>
-        private static readonly string[] FreePlayTabNames = { "Cards", "Misc" };
+        private int MatchTabCount { get { return FreePlay ? 3 : MatchFromLobby || ReadOnly ? 4 : 5; } }
+        /// <summary>Free play: just Cards, Chaos and Misc (no score, time or players to manage).</summary>
+        private static readonly string[] FreePlayTabNames = { "Cards", "Chaos", "Misc" };
         private string[] TabNames { get { return FreePlay ? FreePlayTabNames : MatchTabNames; } }
 
         private bool _settingsFromLobby;
@@ -258,7 +287,8 @@ namespace UltraPuck.Game
                 {
                     case 0: GeneralRows(); break;
                     case 1: CardRows(); break;
-                    case 2: MiscRows(); break;
+                    case 2: ChaosRows(); break;
+                    case 3: MiscRows(); break;
                     default: PlayerRows(); break;
                 }
                 if (!MatchFromLobby && !ReadOnly && FreePlay)
@@ -589,7 +619,7 @@ namespace UltraPuck.Game
                 _rows.Add(new Row { Label = "Multiple chaos cards", Value = () => OnOff(r.MultiChaos), Hint = hint });
                 return;
             }
-            _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; },
+            _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => OpenGrid(0),
                 Hint = "Choose which cards can be offered. Online, the host's choices apply." });
             var offered = new string[Settings.OfferCounts.Length];
             for (var k = 0; k < offered.Length; k++) offered[k] = Settings.OfferCounts[k].ToString();
@@ -605,6 +635,68 @@ namespace UltraPuck.Game
                 "Off: you can only hold one utility card (Puck Gun, Invisibility, Shockwave, Swap). Taking another replaces the one you have. On: you can hold several."));
             _rows.Add(Switch("Multiple chaos cards", () => Settings.MultiChaos, v => Settings.MultiChaos = v,
                 "Off: one kind of chaos card at a time. On: different kinds can be in play together. Giant Nets and More Pucks can come again and add up."));
+        }
+
+        /// <summary>Match settings, Chaos: chaos cards in play from the start, all match.</summary>
+        private void ChaosRows()
+        {
+            if (ReadOnly)
+            {
+                var r = RulesView.Read(ShownRules());
+                const string hint = "Only the host can change the match settings.";
+                if (r == null) { _rows.Add(new Row { Label = "Waiting for the host's settings...", Hint = hint }); return; }
+                _rows.Add(new Row { Label = "Start with chaos cards", Value = () => OnOff(r.StartChaos.Length > 0), Hint = hint });
+                _rows.Add(new Row { Label = "Starting chaos cards", Value = () => ChaosListText(r.StartChaos), Hint = hint });
+                return;
+            }
+            var restart = MatchFromLobby ? "" : " Changes when the match restarts.";
+            _rows.Add(Switch("Start with chaos cards", () => Settings.StartChaos, v => Settings.StartChaos = v,
+                "On: the chaos cards you choose below are in play for the whole match. Nobody holds them, so Purification can't clear them, and they're never offered." + restart + " Online, the host's applies."));
+            _rows.Add(new Row
+            {
+                Label = "Starting chaos cards",
+                Value = StartChaosText,
+                Press = () => OpenGrid(1),
+                Enabled = () => Settings.StartChaos,
+                Hint = "Choose which chaos cards are in play from the start, and how many of each (left click adds one, right click takes one away).",
+            });
+        }
+
+        /// <summary>"Smash, Giant Nets x2" (or "None"), for the starting chaos cards row.</summary>
+        private string StartChaosText()
+        {
+            if (Cards == null) return "";
+            var parts = new List<string>();
+            foreach (var c in Cards.Cards)
+            {
+                if (!c.Chaos) continue;
+                var n = Settings.StartChaosCount(c.Id);
+                if (n > 0) parts.Add(n > 1 ? c.Name + " x" + n : c.Name);
+            }
+            return ShortList(parts);
+        }
+
+        private string ChaosListText(int[] cards)
+        {
+            if (Cards == null || cards == null) return "";
+            var parts = new List<string>();
+            var seen = new List<int>();
+            foreach (var c in cards)
+            {
+                if (seen.Contains(c) || c < 0 || c >= Cards.Cards.Count) continue;
+                seen.Add(c);
+                var n = 0;
+                foreach (var d in cards) if (d == c) n++;
+                parts.Add(n > 1 ? Cards.Cards[c].Name + " x" + n : Cards.Cards[c].Name);
+            }
+            return ShortList(parts);
+        }
+
+        private static string ShortList(List<string> parts)
+        {
+            if (parts.Count == 0) return "None";
+            if (parts.Count <= 2) return string.Join(", ", parts.ToArray());
+            return parts[0] + ", " + parts[1] + " +" + (parts.Count - 2);
         }
 
         /// <summary>Match settings, Misc: replays, pick-ups, Wavedash, Carry-through and Knock-away.</summary>
@@ -792,7 +884,7 @@ namespace UltraPuck.Game
                 "On: everyone has the Wavedash card all match (picking up the puck refills your dashes), and it's never offered. Changes when the match restarts."));
             _rows.Add(Switch("Wedge-only pick-ups", () => Settings.WedgeOnly, v => Settings.WedgeOnly = v,
                 "On: you can only pick up the puck with your wedge (the arrow in front). Touching it with the rest of your body just bumps it. Changes when the match restarts. Online, the host's applies."));
-            _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; },
+            _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => OpenGrid(0),
                 Hint = "Choose which cards can be offered. Online, the host's choices apply." });
             CarryKnockRows();
         }
@@ -818,7 +910,10 @@ namespace UltraPuck.Game
         private string _shotFocus;
 
         /// <summary>Open the card list from the match settings (for the screenshots).</summary>
-        public void ShowCardList() { _cardsFrom = Current; Current = Page.Cards; _focus = 0; _first = 0; _focusY = -1f; }
+        public void ShowCardList() { OpenGrid(0); }
+
+        /// <summary>Open the starting chaos cards grid (for the screenshots).</summary>
+        public void ShowChaosCards() { OpenGrid(1); }
 
         public void OpenMatch() { OpenMatch(false); }
 
@@ -1065,6 +1160,7 @@ namespace UltraPuck.Game
             if (_typing) { TypingTick(); return; }
             if (_listen.HasValue) { ListenTick(m); return; }
             if (Current == Page.Crosshair) { CrosshairTick(m); return; }
+            if (Current == Page.Grid) return; // (the card grid runs itself)
             BuildRows();
             if (_rows.Count == 0) return;
             if (SeedHere && CopySeedPressed()) { CopySeed(); return; }
@@ -1216,6 +1312,7 @@ namespace UltraPuck.Game
         private void OnGUI()
         {
             if (!IsOpen) { _dimShown = false; return; }
+            if (Current == Page.Grid) return; // (the card grid draws itself)
             if (!_dimShown) { _dimShown = true; _dimAt = Time.unscaledTime; }
             GUI.depth = 0;
             Ui.Begin();
@@ -1542,8 +1639,10 @@ namespace UltraPuck.Game
 
         private void MatchTabs(float x, float y, float panelW)
         {
-            const float tabH = 40f, gap = 10f, tabW = 150f;
+            const float tabH = 40f, gap = 10f;
             var n = MatchTabCount;
+            // as wide as they can be up to 150, inside the window with a margin (five tabs don't fit at 150)
+            var tabW = Mathf.Min(150f, (panelW - 60f - (n - 1) * gap) / Mathf.Max(1, n));
             var total = n * tabW + (n - 1) * gap;
             var x0 = x + panelW / 2f - total / 2f;
             var target = x0 + _matchTab * (tabW + gap);

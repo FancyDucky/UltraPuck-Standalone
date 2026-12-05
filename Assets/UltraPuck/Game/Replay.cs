@@ -11,7 +11,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class ReplayBuffer
     {
-        public const float Seconds = 10f;
+        public const float Seconds = 12f; // (ten before the goal, and the moments after it)
         private readonly List<GameState> _states = new List<GameState>();
         private readonly int _keep;
 

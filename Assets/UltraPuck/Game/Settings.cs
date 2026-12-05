@@ -600,6 +600,37 @@ namespace UltraPuck.Game
             PlayerPrefs.SetString("cards_off", string.Join(",", list.ToArray()));
         }
 
+        /// <summary>Start with chaos cards (match settings, Chaos tab): the chosen chaos cards are in play all match. Off by default.</summary>
+        public static bool StartChaos
+        {
+            get { return PlayerPrefs.GetInt("start_chaos", 0) != 0; }
+            set { PlayerPrefs.SetInt("start_chaos", value ? 1 : 0); }
+        }
+
+        /// <summary>How many copies of a chaos card the match starts with (by id; 0: none).</summary>
+        public static int StartChaosCount(string id)
+        {
+            foreach (var part in PlayerPrefs.GetString("start_chaos_cards", "").Split(','))
+            {
+                var eq = part.LastIndexOf('=');
+                int n;
+                if (eq > 0 && part.Substring(0, eq) == id && int.TryParse(part.Substring(eq + 1), out n)) return Mathf.Max(0, n);
+            }
+            return 0;
+        }
+
+        public static void SetStartChaosCount(string id, int count)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            foreach (var part in PlayerPrefs.GetString("start_chaos_cards", "").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = part.LastIndexOf('=');
+                if (eq > 0 && part.Substring(0, eq) != id) list.Add(part);
+            }
+            if (count > 0) list.Add(id + "=" + count);
+            PlayerPrefs.SetString("start_chaos_cards", string.Join(",", list.ToArray()));
+        }
+
         // ------------------------------------------------------------------ camera
 
         /// <summary>While you charge a shot, the camera pulls back until the goal you're attacking is in view.</summary>
@@ -648,6 +679,8 @@ namespace UltraPuck.Game
         /// <summary>The host's random rink seed (0: none).</summary>
         public int RinkSeed;
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;
+        /// <summary>The starting chaos cards (library indexes, one a copy; empty: off).</summary>
+        public int[] StartChaos = new int[0];
 
         /// <summary>Null when there's nothing (yet) to read.</summary>
         public static RulesView Read(byte[] r)
@@ -665,6 +698,7 @@ namespace UltraPuck.Game
             if (r.Length > 8 + n) v.KnockPercent = r[8 + n] * 5;
             if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; v.WedgeOnly = (r[9 + n] & 8) != 0; v.NoSpeedCap = (r[9 + n] & 16) != 0; v.KnockedFlying = (r[9 + n] & 32) != 0; }
             v.RinkSeed = SeedOf(r);
+            v.StartChaos = ChaosOf(r);
             return v;
         }
 
@@ -682,6 +716,36 @@ namespace UltraPuck.Game
 
         /// <summary>Marks a restart from the kick-off's carried score and cards, after the seed (GameRunner.WithCarry).</summary>
         public const byte CarryMark = 0xC4;
+        /// <summary>
+        /// Marks the starting chaos cards, right after the seed (before any carried score and cards): the mark, a count,
+        /// then each card's index (two bytes) and copies (one byte).
+        /// </summary>
+        public const byte ChaosMark = 0xC5;
+
+        /// <summary>Where the starting chaos block would be (right after the seed), and where whatever follows it starts.</summary>
+        private static int AfterChaos(byte[] r, out int chaosAt)
+        {
+            chaosAt = 13 + Mathf.Min(r[6], r.Length - 7);
+            if (r.Length < chaosAt + 2 || r[chaosAt] != ChaosMark) { var none = chaosAt; chaosAt = -1; return none; }
+            return chaosAt + 2 + r[chaosAt + 1] * 3;
+        }
+
+        /// <summary>The starting chaos cards in a rules message (library indexes, one entry a copy; empty when there are none).</summary>
+        public static int[] ChaosOf(byte[] r)
+        {
+            var list = new System.Collections.Generic.List<int>();
+            if (r == null || r.Length < 7) return list.ToArray();
+            int at;
+            var end = AfterChaos(r, out at);
+            if (at < 0 || end > r.Length) return list.ToArray();
+            for (var k = 0; k < r[at + 1]; k++)
+            {
+                var p = at + 2 + k * 3;
+                var card = r[p] | (r[p + 1] << 8);
+                for (var c = 0; c < Mathf.Min(9, (int)r[p + 2]); c++) list.Add(card);
+            }
+            return list.ToArray();
+        }
 
         /// <summary>
         /// A restart from the kick-off: the score and each player's cards carried into the new match (after the rink
@@ -691,7 +755,8 @@ namespace UltraPuck.Game
         {
             red = blue = 0; cards = null;
             if (r == null || r.Length < 7) return false;
-            var at = 13 + Mathf.Min(r[6], r.Length - 7);
+            int chaosAt;
+            var at = AfterChaos(r, out chaosAt);
             if (r.Length < at + 6 || r[at] != CarryMark) return false;
             red = r[at + 1] | (r[at + 2] << 8);
             blue = r[at + 3] | (r[at + 4] << 8);
