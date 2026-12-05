@@ -245,6 +245,51 @@ namespace UltraPuck.Tests
             Assert.AreEqual(-1, guest.DesyncTick, "nor on the guest");
         }
 
+        /// <summary>
+        /// A copy of the game (the state handed to a PC joining or put right: StateCodec, and the one a rewind starts
+        /// from: Clone) plays on exactly as the original does, for a long card match with chaos cards (portals, rocks,
+        /// ice, walls...): a field either one misses would split the PCs after every hand-over or rewind.
+        /// </summary>
+        [Test, Timeout(600000)]
+        public void ACopiedGamePlaysOnTheSame()
+        {
+            var map = Rink("hockey-rink.json");
+            var cards = Cards();
+            var t = new Tuning { ChaosPerMille = 600, MultiChaos = true, PickTime = Fix.FromInt(2), GoalsToWin = 0, TimeLimit = Fix.FromInt(60 * 60) };
+            var sim = new Simulation(map, t, cards);
+            var s = sim.NewGame(new[] { 0, 1, 0, 1 }, 77u, new[] { false, false, true, true });
+            System.Func<GameState, int, PlayerInput[]> inputs = (st, tick) =>
+            {
+                var a = new PlayerInput[st.Players.Length];
+                for (var p = 0; p < a.Length; p++) a[p] = st.Players[p].Bot ? default(PlayerInput) : Person(50 + p, tick);
+                return a;
+            };
+            var checkedAt = 0;
+            for (var tick = 0; tick < 120 * 300; tick++)
+            {
+                if (tick % 157 == 0)
+                {
+                    foreach (var how in new[] { "StateCodec", "Clone" })
+                    {
+                        var a = s.Clone();
+                        var b = how == "Clone" ? s.Clone() : StateCodec.Read(StateCodec.Write(s));
+                        Assert.AreEqual(a.Checksum(), b.Checksum(), how + " at " + tick + ":\n" + Diff(a, b));
+                        for (var k = 0; k < 240; k++)
+                        {
+                            var i = inputs(a, tick + k);
+                            sim.Step(a, sim.Route(a, i));
+                            sim.Step(b, sim.Route(b, i));
+                            if (a.Checksum() != b.Checksum())
+                                Assert.Fail(how + " copy at tick " + tick + " parts " + (k + 1) + " ticks later:\n" + Diff(a, b));
+                        }
+                    }
+                    checkedAt++;
+                }
+                sim.Step(s, sim.Route(s, inputs(s, tick)));
+            }
+            Debug.Log("Copies checked " + checkedAt + " times; score " + s.Score[0] + "-" + s.Score[1] + ", portals " + s.Portals.Length + ", rocks " + s.Rocks.Length);
+        }
+
         /// <summary>The fields of two states that differ (paths and both values), at most 40.</summary>
         private static string Diff(GameState a, GameState b)
         {

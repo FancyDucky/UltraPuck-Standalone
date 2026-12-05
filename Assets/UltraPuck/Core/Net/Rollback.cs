@@ -33,8 +33,11 @@ namespace UltraPuck.Core.Net
 
         private GameState _state, _prev;
         private readonly GameState[] _saved = new GameState[Ring];
-        private readonly PlayerInput[,] _input = new PlayerInput[Ring, 8];
-        private readonly int[,] _inputTick = new int[Ring, 8];   // which tick a slot of _input holds (-1 = none)
+        // controls are kept twice as long as states: a player's controls for ticks ahead of this one (the input delay, a
+        // PC running ahead) must never take the slot of a tick a rewind may still play again (it would be guessed)
+        private const int InputRing = 2 * Ring;
+        private readonly PlayerInput[,] _input = new PlayerInput[InputRing, 8];
+        private readonly int[,] _inputTick = new int[InputRing, 8];   // which tick a slot of _input holds (-1 = none)
         private readonly PlayerInput[,] _used = new PlayerInput[Ring, 8];
         private readonly int[] _known;                           // every input up to here has arrived, per player
         private readonly PlayerInput[] _last;                    // the newest input we have, for guessing
@@ -43,8 +46,8 @@ namespace UltraPuck.Core.Net
         private readonly int[] _awayFrom, _awayUntil;
         // ...or a person lagging: from _awayFrom until _awayUntil nobody steers them (they coast), and nobody waits for them
         private readonly bool[] _coast;
-        // earlier lag that has ended, per player (from, until pairs): those ticks stay coasted as they were played, so a
-        // new lag never changes ticks already played (and checked)
+        // earlier away time that has ended, per player (from, until, kind: PastCoast or PastBot): those ticks stay played
+        // as they were (coasting, or the bot), so a new span never changes ticks already played (and checked)
         private readonly System.Collections.Generic.List<int>[] _past;
         private readonly int _startTick;
         private int _rewindTo = int.MaxValue;
@@ -76,7 +79,7 @@ namespace UltraPuck.Core.Net
             _tick = startTick;
             _startTick = startTick;
             _lastRewind = startTick - RewindEvery;
-            for (var k = 0; k < Ring; k++) for (var p = 0; p < 8; p++) _inputTick[k, p] = -1;
+            for (var k = 0; k < InputRing; k++) for (var p = 0; p < 8; p++) _inputTick[k, p] = -1;
             // the first few ticks (before anyone's delayed input lands) are "no input" for everyone
             for (var p = 0; p < Players; p++)
             {
@@ -108,7 +111,7 @@ namespace UltraPuck.Core.Net
                         var next = k;
                         if (k + 1 >= _awayFrom[p] && k + 1 < _awayUntil[p]) next = _awayUntil[p] == int.MaxValue ? int.MaxValue : _awayUntil[p] - 1;
                         var past = _past[p];
-                        for (var w = 0; w + 1 < past.Count; w += 2) if (k + 1 >= past[w] && k + 1 < past[w + 1]) next = Math.Max(next, past[w + 1] - 1);
+                        for (var w = 0; w + 2 < past.Count; w += 3) if (k + 1 >= past[w] && k + 1 < past[w + 1]) next = Math.Max(next, past[w + 1] - 1);
                         if (next == k) break;
                         k = next;
                     }
@@ -131,10 +134,11 @@ namespace UltraPuck.Core.Net
             if (p < 0 || p >= Players || _bot[p]) return;
             if (from == _awayFrom[p] && until == _awayUntil[p] && coast == _coast[p]) return;
             int changed;
-            if (_coast[p] && _awayFrom[p] != int.MaxValue && _awayUntil[p] != int.MaxValue && from >= _awayUntil[p])
+            if (_awayFrom[p] != int.MaxValue && _awayUntil[p] != int.MaxValue && from >= _awayUntil[p])
             {
-                // a new span after a lag that has ended: that one is kept, its ticks as they were played
-                AddPast(p, _awayFrom[p], _awayUntil[p]);
+                // a new span after one that has ended (lag, or away until they came back): that one is kept, its ticks
+                // as they were played (it used to be dropped, playing them again with the person steering: a split)
+                AddPast(p, _awayFrom[p], _awayUntil[p], _coast[p] ? PastCoast : PastBot);
                 changed = from;
             }
             else
@@ -149,49 +153,73 @@ namespace UltraPuck.Core.Net
             if (until != int.MaxValue && _known[p] < until - 1)
             {
                 _known[p] = until - 1;
-                while (_inputTick[(_known[p] + 1) & (Ring - 1), p] == _known[p] + 1) _known[p]++;
+                while (_inputTick[(_known[p] + 1) & (InputRing - 1), p] == _known[p] + 1) _known[p]++;
             }
             if (changed < _tick) _rewindTo = Math.Min(_rewindTo, changed);
         }
 
-        private void AddPast(int p, int from, int until)
+        /// <summary>Kinds of away time that has ended (<see cref="PastLag"/>): they coasted, or the bot played them.</summary>
+        public const int PastCoast = 1, PastBot = 2;
+        /// <summary>The most spans of ended away time kept a player.</summary>
+        public const int MaxPast = 8;
+
+        private void AddPast(int p, int from, int until, int kind)
         {
             var past = _past[p];
-            for (var w = 0; w + 1 < past.Count; w += 2) if (past[w] == from && past[w + 1] == until) return;
-            past.Add(from); past.Add(until);
+            for (var w = 0; w + 2 < past.Count; w += 3) if (past[w] == from && past[w + 1] == until) return;
+            past.Add(from); past.Add(until); past.Add(kind);
             // (only what's still within reach of a rewind matters; keep the newest few)
-            while (past.Count > 16 || (past.Count >= 2 && past[1] < _tick - 2 * Ring)) past.RemoveRange(0, 2);
+            while (past.Count > 3 * MaxPast || (past.Count >= 3 && past[1] < _tick - 2 * Ring)) past.RemoveRange(0, 3);
         }
 
-        /// <summary>Player <paramref name="p"/>'s earlier lag that has ended, as (from, until) pairs: for sending on.</summary>
+        /// <summary>Player <paramref name="p"/>'s earlier away time that has ended, as (from, until, kind) triples: for sending on.</summary>
         public int[] PastLag(int p) { return p >= 0 && p < Players ? _past[p].ToArray() : new int[0]; }
 
         /// <summary>
         /// The host's list of <paramref name="p"/>'s earlier lag (as <see cref="PastLag"/> gives it). Any ticks that
         /// change are played again.
         /// </summary>
-        public void SetPastLag(int p, int[] pairs)
+        public void SetPastLag(int p, int[] spans)
         {
-            if (p < 0 || p >= Players || _bot[p] || pairs == null) return;
+            if (p < 0 || p >= Players || _bot[p] || spans == null || spans.Length % 3 != 0) return;
             var past = _past[p];
-            var same = past.Count == pairs.Length;
-            for (var k = 0; same && k < pairs.Length; k++) same = past[k] == pairs[k];
+            var same = past.Count == spans.Length;
+            for (var k = 0; same && k < spans.Length; k++) same = past[k] == spans[k];
             if (same) return;
+            // the ticks of any span that's new, gone or different are played again
             var changed = int.MaxValue;
-            for (var w = 0; w + 1 < past.Count; w += 2) if (Array.IndexOf(pairs, past[w]) < 0 || Array.IndexOf(pairs, past[w + 1]) < 0) changed = Math.Min(changed, past[w]);
-            for (var w = 0; w + 1 < pairs.Length; w += 2) if (!past.Contains(pairs[w]) || !past.Contains(pairs[w + 1])) changed = Math.Min(changed, pairs[w]);
+            for (var w = 0; w + 2 < past.Count; w += 3) if (!HasSpan(spans, past[w], past[w + 1], past[w + 2])) changed = Math.Min(changed, past[w]);
+            for (var w = 0; w + 2 < spans.Length; w += 3) if (!HasSpan(past.ToArray(), spans[w], spans[w + 1], spans[w + 2])) changed = Math.Min(changed, spans[w]);
             past.Clear();
-            past.AddRange(pairs);
+            past.AddRange(spans);
             if (changed < _tick) _rewindTo = Math.Min(_rewindTo, changed);
         }
 
-        /// <summary>Lag that has ended covers tick <paramref name="t"/> for <paramref name="p"/> (they coasted).</summary>
-        private bool PastAt(int p, int t)
+        private static bool HasSpan(int[] list, int from, int until, int kind)
         {
-            var past = _past[p];
-            for (var w = 0; w + 1 < past.Count; w += 2) if (t >= past[w] && t < past[w + 1]) return true;
+            for (var w = 0; w + 2 < list.Length; w += 3) if (list[w] == from && list[w + 1] == until && list[w + 2] == kind) return true;
             return false;
         }
+
+        /// <summary>Away time that has ended covering tick <paramref name="t"/> for <paramref name="p"/>: its kind, or 0.</summary>
+        private int PastAt(int p, int t)
+        {
+            var past = _past[p];
+            for (var w = 0; w + 2 < past.Count; w += 3) if (t >= past[w] && t < past[w + 1]) return past[w + 2];
+            return 0;
+        }
+
+        /// <summary>What player <paramref name="p"/>'s controls were taken to be when tick <paramref name="t"/> was last played (for tests and the net log).</summary>
+        public bool UsedAt(int p, int t, out PlayerInput input)
+        {
+            input = default(PlayerInput);
+            if (p < 0 || p >= Players || t >= _tick || t <= _tick - Ring) return false;
+            input = _used[t & (Ring - 1), p];
+            return true;
+        }
+
+        /// <summary>Lag that has ended covers tick <paramref name="t"/> for <paramref name="p"/> (for tests and the net log).</summary>
+        public bool LaggedAt(int p, int t) { return p >= 0 && p < Players && PastAt(p, t) != 0; }
 
         public int AwayFrom(int p) { return p >= 0 && p < Players ? _awayFrom[p] : int.MaxValue; }
         public int AwayUntil(int p) { return p >= 0 && p < Players ? _awayUntil[p] : int.MaxValue; }
@@ -214,13 +242,13 @@ namespace UltraPuck.Core.Net
         {
             if (p < 0 || p >= Players || _bot[p]) return;
             if (tick <= _tick - Ring + 1 || tick >= _tick + Ring - 1) return; // far outside the window: stale or nonsense
-            var k = tick & (Ring - 1);
+            var k = tick & (InputRing - 1);
             if (_inputTick[k, p] == tick) return; // already have it
             Store(p, tick, input);
             // advance the "known up to" mark over any run we now have
-            while (_inputTick[(_known[p] + 1) & (Ring - 1), p] == _known[p] + 1) _known[p]++;
+            while (_inputTick[(_known[p] + 1) & (InputRing - 1), p] == _known[p] + 1) _known[p]++;
             // if we already simulated that tick with a guess that was wrong, rewind to it
-            if (tick < _tick && !_used[k, p].Equals(input)) _rewindTo = Math.Min(_rewindTo, tick);
+            if (tick < _tick && !_used[tick & (Ring - 1), p].Equals(input)) _rewindTo = Math.Min(_rewindTo, tick);
         }
 
         /// <summary>
@@ -232,12 +260,12 @@ namespace UltraPuck.Core.Net
             if (p < 0 || p >= Players || _bot[p]) return;
             if (tick < _tick || tick >= _tick + Ring - 1) return;
             Store(p, tick, input);
-            while (_inputTick[(_known[p] + 1) & (Ring - 1), p] == _known[p] + 1) _known[p]++;
+            while (_inputTick[(_known[p] + 1) & (InputRing - 1), p] == _known[p] + 1) _known[p]++;
         }
 
         private void Store(int p, int tick, PlayerInput input)
         {
-            var k = tick & (Ring - 1);
+            var k = tick & (InputRing - 1);
             _input[k, p] = input;
             _inputTick[k, p] = tick;
         }
@@ -245,7 +273,7 @@ namespace UltraPuck.Core.Net
         /// <summary>An input we have for a player at a tick (for sending it on), if we have it.</summary>
         public bool TryGetInput(int p, int tick, out PlayerInput input)
         {
-            var k = tick & (Ring - 1);
+            var k = tick & (InputRing - 1);
             input = _input[k, p];
             return _inputTick[k, p] == tick;
         }
@@ -283,14 +311,14 @@ namespace UltraPuck.Core.Net
                 // away: the bot plays them (part of the game, so the same on every PC that knows the same ticks);
                 // lagging: nobody steers them, they coast (and are drawn dimmed)
                 var now = AwayAt(p, t);
-                var lagged = !now && !_bot[p] && PastAt(p, t);
+                var past = now || _bot[p] ? 0 : PastAt(p, t);
                 if (!_bot[p] && p < _state.Players.Length)
                 {
-                    _state.Players[p].Bot = now && !_coast[p];
-                    _state.Players[p].Lagging = (now && _coast[p]) || lagged;
+                    _state.Players[p].Bot = (now && !_coast[p]) || past == PastBot;
+                    _state.Players[p].Lagging = (now && _coast[p]) || past == PastCoast;
                 }
-                if (_bot[p] || now || lagged) i = default(PlayerInput); // the bots (and anyone a person isn't steering) are thought for in Route
-                else if (_inputTick[k, p] == t) i = _input[k, p];
+                if (_bot[p] || now || past != 0) i = default(PlayerInput); // the bots (and anyone a person isn't steering) are thought for in Route
+                else if (_inputTick[t & (InputRing - 1), p] == t) i = _input[t & (InputRing - 1), p];
                 else i = Guess(p, t);
                 raw[p] = i;
                 _used[k, p] = i;

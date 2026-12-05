@@ -17,7 +17,7 @@ namespace UltraPuck.Core.Net
     /// </summary>
     public sealed class NetSession : IDisposable
     {
-        public const int Version = 136;// 2: knock-loose checks, bigger puck, Puck Gun on brake. 3: carried puck physics, card hover. 4: thick walls, faster shots. 5: bots go round nets. 6: hit lag, timed matches, team colours and symbols. 7: no daze on checks, pushable pylons, smaller nets. 8: 8 players, goals on touch, charge from the pickup, hit strength by weight. 9: Shockwave slows 45%. 10: Ice Trail. 11: ice melts from 1 s, slower. 12: ice melts slower still. 13: replay skip votes, ready up, bots with their own team and symbol. 14: S and U rinks, bots follow routes, smaller Test Rink nets. 15: faster wall checks, rewinds gathered, 0.4 s prediction. 16: ice lasts 3 s and melts at half pace, pass boost, wedge pickups. 17: 3 s countdown, deeper nets, carrying into your own net. 18: hold to keep dashing, wider S and U rinks. 19: quicker acceleration. 20: the host pauses everyone. 21: shots counted (for sounds). 22: every card as likely as any other, nets 30% bigger, S Rink nets on the ice, upright U Rink, pylons by the way a net faces, bots pass. 23: no check after a quick shot until Shoot is let go, carried puck may sit in the carrier at a wall. 24: Over Charge shot speed scales past a full charge (1.5×/2×/…); puck speed cap raised so it can. 25: Shockwave is a utility (Triangle / Y), not on check. 26: Shockwave 3 s / range 15 radii / 6 s cooldown. 27: Shockwave 50% / 2 s / range 5 / 6 s cooldown. 28: Shockwave pushes everyone (no slow), thin expanding ring. 29: Shockwave push 2×. 30: one utility at a time (replace), MultiUtility setting, Swap rock card. 31: Swap clap (teleport). 32: clap only on teleport (not throw); rock lighter and glidey. 33: bot Swap CD 3 s, swap keeps momentum, rocks pickable/shootable. 34: rock↔puck collide (gun-style knock when carried). 35: team vote counts humans only (bots follow). 36: bot-only team still picks by tier. 37: goal blast shove + LastGoalPlayer; Shockwave shoves puck and rocks; replay after 3 s. 38: no Swap utility while holding puck; dash CD +10% + longer coast. 39: goal box front at the net opening. 40: team-vote bots hover-follow without locking until a human locks. 41: Friendly Fire picks up and throws teammates, Shockwave knocks the puck loose, one Pylon Goalie that grows a size a card and stays out of the nets; teammates picked up on the wedge; pre-charge without the puck; dash where you move (input bit 32); Team Play refreshes the team, Team Play II gone. 42: Pylon Goalie grows 55% a card. 43: swapping onto bots is part of the game (input bits 64/128, Pilot), mid-match bots (Pick 201/202), match stats, Puck Gun knockback (no stun, 1 s), 30% slower while charging, puck drag 7/11, bot pass/positioning, Team Vote people draw first, lobby/start messages ordered. 44: countdown waits 1.5 s after picks, leave/rejoin mid-match (Away / Rejoin messages, state hand-over), host kick-off and score commands (Pick 203-207). 45: bot-run players wait between Swap uses, bots throw a carried teammate at the puck. 46: Power Shot = full charge quick shot (QuickShotFull), Invisible Quick Shot (PuckHidden), Cannon Ball (CannonTeam). 47: Cannon Ball shoves the catcher along the shot (Shoved), no hit lag. 48: Swap rock gone once stopped / no swap to a held rock, Ice Trail on every shot (teammates +, 3x longer), Team Play = pass speed boost (Fast), Cannon Ball shove into your own net scores (ShovedBy), Stone Wall (Stones). 49: Same Draw picking (rules bit 16), Stone Wall up to 30 long / 3 s. 50: Swap rock glides 35% less (RockDrag 0.277), Ice Trail 15 s, teammates +60% (IceBoost), RockDrag 0.326, swapping gives you the rock's momentum and the rock keeps its own. 51: Friendly Fire grabs only while holding charge/brake, throws like a shot (MateTossDrag, TossEndSpeed), +15% speed 4 s after. 52: Invisible Shot 0.5 s. 53: host takes a bot out mid-match (Pick 208 + player). 54: Stone Wall stands 6 s. 55: no charging slow-down while carrying a teammate. 56: Shockwave held to grow (ShockHold, 1.5-6 units over 6 s, no cooldown), Stone Wall goes on after bounces and stands 5.5 s, Heavyweight size x1.16. 57: Shockwave grows from 0. 58: Swap rock lasts 10 s (Rock.Life), passes only end when an opponent takes the puck. 59: side colours in the lobby message, Recolour message. 60: bots pass more / quick shots / go round nets; Hockey and Big Rink nets say which way they open. 61: cards go with the person on a swap. 62: Puck Gun on the utility button, 0.85 s cooldown, +3 s for bots. 63: kick-off spot rotates, tight face-off groups in front of the nets, Portal Gun, Team Play +50%. 64: portals only on the back of nets, one Portal Gun a team (maxTeam), going through a portal a bit at a time (PortalVia), Invisible Shot gone. 65: one-a-team cards to one picker in shared hands (Swap too), portals replace the other team's, free play puck drills (Pick 220-223), Slot Machine. 66: Shockwave charges faster (3.6 s), pushes up to 3.5x harder at a full charge. 67: Swap trades momentum again (you take the rock's, it takes yours). 68: own goal only if nobody on the scoring team touched it (TeamTouch0/1), at most two portals a team, slot reels only prize symbols. 69: Choose (pick from the deck), New Hand (re-roll a pick), Double Card (two random cards). 70: a dash counts as a check for 0.4 s (DashHitTime, was 0.25). 71: the Portal Gun keeps its colour until a portal sticks. 72: Double Card shows its two cards before the countdown (Gifts, GiftRevealTime). 73: bots look over their cards for 1.8 s before taking one (BotPickDelay). 74: after new cards (Choose deck, re-roll) a pick waits until the old one is let go (PickHeld). 75: Carry-through (CarryOn / CarryPercent, Pick 224-246, rules byte after the card list), the host's rules in the lobby message, joining a match in progress, changing team and watching mid-match (the match is re-seated: Layout in Inputs / Away / Checksum, inputs in the hand-over, look bit 128 = watching). 76: Knock-away (KnockPercent, Pick 100-120, rules byte after Carry-through). 77: catching up on cards after joining part-way (PlayerState.CatchingUp / PickRounds, GameState.TeamRounds). 78: Double Agents take turns round the other side's face-off spots (kick-off too), face the puck, and start disguised (PlayerState.Disguised / DisguiseAs / DisguiseTime); Head Start skips agents; Backwards Rink (net "faceoff" side); a carried puck shoved dead in line goes straight out (no random side). 79: Stone Wall stands 11 s, up to 45 long / 4.5 s of laying. 80: RAGE (Stats.Rage, PlayerState.RageMeter / RageTime / RageCooldown). 81: raging: 3x dash, no taking the puck, smashes Stone Walls. 82: knock-outs (a raging check near the boards, or leaving the rink) and respawns (PlayerState.OutTime / OutAt / OutDir / RespawnTime / Launches / Respawns). 83: knock-outs need a hard raging hit and a 1-in-5 roll, from anywhere (OutFrom). 84: only Featherweights get launched, 5 s respawn. 85: no 1-in-5 roll for a launch. 86: Profile looks (Styles / StyleTable messages). 87: Steam accounts with the looks (profile pictures on banners). 88: PlayerInput.Look (the Black Hole goal explosion pulls everyone in: PlayerState.GoalPull); stealing with the whole wedge as drawn (was a point at the body's front); no cap on how fast a check sends someone (the tick is cut into more steps instead). 89: RAGE fills by the checker's weight over yours, to a random 3-5 (PlayerState.RageFill / RageNeed, was 7 checks). 90: Momentum and Loyal cards. 91: custom arenas (the host's arena in the lobby message, ArenaAsk / ArenaPart). 92: a one-a-team card (Swap) left in only one Choose deck a team, never one where Double Card just gave it to a teammate. 93: chaos cards, Giant Nets (Stats.WideNets: every net twice as wide while anyone holds it, Simulation.WideMap). 94: More Pucks (Stats.ExtraPucks: extra pucks are Rocks with Puck set, placed at every kick-off, scoring in nets; Rock.Touch). 95: chaos cards never in a normal draw; one pick in Tuning.ChaosOdds (6) adds one at the end of the offer (CardLibrary.ChaosRoll), kept through a New Hand. 96: a chaos card anyone in the match holds is never offered again. 97: Head Start hands the extra pucks to that team too. 98: picks are taken the moment they are made (not Team Vote), one-a-team cards replaced in teammates' hands, New Hand re-rolls the hand it was taken from (PickKind 2), card "odds" (Choose 70), Momentum max 3, chaos stacking rule (Tuning.ChaosStack, rules byte after Knock-away), the face-off after a pick keeps the turn, PickOutroTime 2.5 s. 99: coming out of a portal turned a person's controls with them (tried, unreleased). 100: that taken out again (portals as in 98). 101: Choose's deck A to Z by name. 102: bots go where the puck will be (Bot.Intercept) and each team sends one chaser (Bot.AssignRoles, PlayerState.BotChase). 103: bots take bank shots off the boards when the net is covered (Bot.BankShot). 104: Laser Sights card (Stats.LaserSight); bots no longer pass back on a breakaway (Bot.PassTo). 105: Movement Tech card (Stats.MovementTech, Simulation.PickedUp). 106: Movement Tech renamed Wavedash (Stats.Wavedash), Wavedash for everyone rule (Tuning.WavedashForAll, bit 2 of the rules byte after Knock-away), Double Dip chaos card (Stats.DoubleDip: both teams pick after a goal). 107: Giant Nets and More Pucks stack (CardDef.Stacks; two Giant Nets: 3x wide), the chaos rules bit is now Multiple chaos cards (Tuning.MultiChaos: off, only one kind in play). 108: Team Play between two holders: +100% (Simulation.Passed). 109: Counter card (Stats.Counter, PlayerState.CounterTime / CounterCooldown / Counters / CounterHits): checks, shots, Puck Gun shots and shockwaves turned back. 110: no stealing the puck off a countering carrier (Simulation.Steal). 111: Counter also turns back a check into the carried puck and a Puck Gun shot at it. 112: Auto aim match rule (bit 4 of the rules byte after Knock-away: off), GameState.LastGoalSpeed (the replay banner's km/h). 113: Dash Up card (DashPower and KnockbackGiven x1.5, up to 3); Double Card never gives the same card twice. 114: Smash chaos card (Stats.Smash, PlayerState.Damage / SmashFlight / TechWindow / TechLock / SmashHits / Techs). 115: Smash: knockback 1 + damage/40, flights 0.5 s + 2.5 s per 100 % with light drag, bigger hit pause by damage, knock-outs from 140 % on the first boards near the check. 116: colours with the looks (two numbers a player: the look, then the colours). 117: Smash knockback 1 + damage/20, flights 3x as long (1.5 s + 7.5 s per 100 %); bots tech and Counter with slips. 118: Smash flights keep steering, end once slowed (not on a timer), bouncier boards by damage, knock-outs from 130 %. 119: Smash hits look heavier with damage (HitPower). 120: Purification chaos card (Stats Purify: clears the chaos cards, the pick goes on; GameState.Purifications). 121: card colours changed. 122: New Map chaos card (Stats NewMap; Simulation.MapPool, GameState.MapNow/MapMoved/MapChanges; Purification goes back). 123: random rinks (RinkGen): the host's rink seed, three bytes after the rules' bits byte (Settings.RinkSeed, RulesView.SeedOf). 124: a new random rink every goal (Tuning.RinkEveryGoal, bit 4 of the rules byte after Knock-away; GameState.MapNow below 0 = minus a RinkGen seed); auto-aim gone. 125: chaos cards picked are shown to everyone before the countdown (PlayerState.ChaosTook / ChaosTakes, Tuning.ChaosRevealTime). 126: Wedge-only pick-ups (Tuning.WedgeOnly, bit 8 of the rules byte after Knock-away). 127: restart from the kick-off with new settings (the score and cards carried in the rules), the host moving other PCs' players (Msg.Move). 128: chaos cards are free (the pick goes on from the rest of the hand); RAGE reworked (the usual dash, next to no knockback taken, x1.5 harder checks that send people flying: PlayerState.RageFlung / RageFlungTeam, no puck for them, they bounce off the raging team; no knocking teammates about; 25% easier to fill, Tuning.RageEase; 2x speed; a raging check always knocks a Featherweight out, no roll or speed needed). 129: RAGE dash cooldown -90% (Tuning.RageDashCooldown). 130: no speed cap on how hard a check lands; every knockback from the other team sends people flying (PlayerState.Flung / FlungTeam, was RAGE's only); Smash +18 % a hit, damage kept through goals (a knock-out clears it); 10 s respawn; both match settings, Uncapped hits (Tuning.NoSpeedCap) and Knocked flying (Tuning.KnockedFlying): bits 16 and 32 of the rules byte after Knock-away. 131: lag: the host stops waiting for a player whose controls are 0.3 s late (they coast, PlayerState.Lagging; Away flag 2), 0.6 s prediction. 132: Shockwave goes off by itself at a full charge and reaches 25% less (ShockMax 4.5, ShockHold below 0 = let go first); extra pucks (More Pucks) are knocked by Puck Gun shots and bounce off pylon goalies; a Black Hole goal keeps swallowed players out until the face-off and pulls harder (Tuning.HoleBlast / HolePull). 133: a Shockwave that moves the puck counts as its owner's shot (PassFrom, PuckTeam, touches): their goal, or a Team Play pass. Chaos cards 35% more often (Tuning.ChaosPerMille 225, was ChaosOdds 1 in 6). 134: Giant Nets not offered once two are held (Simulation.MaxWide), free play may hold two (CardDef.FreeMax), Purification in Choose's deck with chaos in play, chaos reveal 4.5 s (Tuning.ChaosRevealTime). 135: RAGE lasts 9.33 s (Tuning.RageTime, was 7). 136: lag the host coasted no longer looks like a desync (the host's away list goes with its checksums, stamped with its tick; a client checks a tick only after the host has), a desync is put right by handing that PC the host's game (Msg.Resync, at most 4 a minute), so is a PC too far behind to catch up, and a PC behind the host runs up to 2x until caught up (Behind); a lag that has ended stays as it was (past lag spans, sent with the away list).
+        public const int Version = 137;// 2: knock-loose checks, bigger puck, Puck Gun on brake. 3: carried puck physics, card hover. 4: thick walls, faster shots. 5: bots go round nets. 6: hit lag, timed matches, team colours and symbols. 7: no daze on checks, pushable pylons, smaller nets. 8: 8 players, goals on touch, charge from the pickup, hit strength by weight. 9: Shockwave slows 45%. 10: Ice Trail. 11: ice melts from 1 s, slower. 12: ice melts slower still. 13: replay skip votes, ready up, bots with their own team and symbol. 14: S and U rinks, bots follow routes, smaller Test Rink nets. 15: faster wall checks, rewinds gathered, 0.4 s prediction. 16: ice lasts 3 s and melts at half pace, pass boost, wedge pickups. 17: 3 s countdown, deeper nets, carrying into your own net. 18: hold to keep dashing, wider S and U rinks. 19: quicker acceleration. 20: the host pauses everyone. 21: shots counted (for sounds). 22: every card as likely as any other, nets 30% bigger, S Rink nets on the ice, upright U Rink, pylons by the way a net faces, bots pass. 23: no check after a quick shot until Shoot is let go, carried puck may sit in the carrier at a wall. 24: Over Charge shot speed scales past a full charge (1.5×/2×/…); puck speed cap raised so it can. 25: Shockwave is a utility (Triangle / Y), not on check. 26: Shockwave 3 s / range 15 radii / 6 s cooldown. 27: Shockwave 50% / 2 s / range 5 / 6 s cooldown. 28: Shockwave pushes everyone (no slow), thin expanding ring. 29: Shockwave push 2×. 30: one utility at a time (replace), MultiUtility setting, Swap rock card. 31: Swap clap (teleport). 32: clap only on teleport (not throw); rock lighter and glidey. 33: bot Swap CD 3 s, swap keeps momentum, rocks pickable/shootable. 34: rock↔puck collide (gun-style knock when carried). 35: team vote counts humans only (bots follow). 36: bot-only team still picks by tier. 37: goal blast shove + LastGoalPlayer; Shockwave shoves puck and rocks; replay after 3 s. 38: no Swap utility while holding puck; dash CD +10% + longer coast. 39: goal box front at the net opening. 40: team-vote bots hover-follow without locking until a human locks. 41: Friendly Fire picks up and throws teammates, Shockwave knocks the puck loose, one Pylon Goalie that grows a size a card and stays out of the nets; teammates picked up on the wedge; pre-charge without the puck; dash where you move (input bit 32); Team Play refreshes the team, Team Play II gone. 42: Pylon Goalie grows 55% a card. 43: swapping onto bots is part of the game (input bits 64/128, Pilot), mid-match bots (Pick 201/202), match stats, Puck Gun knockback (no stun, 1 s), 30% slower while charging, puck drag 7/11, bot pass/positioning, Team Vote people draw first, lobby/start messages ordered. 44: countdown waits 1.5 s after picks, leave/rejoin mid-match (Away / Rejoin messages, state hand-over), host kick-off and score commands (Pick 203-207). 45: bot-run players wait between Swap uses, bots throw a carried teammate at the puck. 46: Power Shot = full charge quick shot (QuickShotFull), Invisible Quick Shot (PuckHidden), Cannon Ball (CannonTeam). 47: Cannon Ball shoves the catcher along the shot (Shoved), no hit lag. 48: Swap rock gone once stopped / no swap to a held rock, Ice Trail on every shot (teammates +, 3x longer), Team Play = pass speed boost (Fast), Cannon Ball shove into your own net scores (ShovedBy), Stone Wall (Stones). 49: Same Draw picking (rules bit 16), Stone Wall up to 30 long / 3 s. 50: Swap rock glides 35% less (RockDrag 0.277), Ice Trail 15 s, teammates +60% (IceBoost), RockDrag 0.326, swapping gives you the rock's momentum and the rock keeps its own. 51: Friendly Fire grabs only while holding charge/brake, throws like a shot (MateTossDrag, TossEndSpeed), +15% speed 4 s after. 52: Invisible Shot 0.5 s. 53: host takes a bot out mid-match (Pick 208 + player). 54: Stone Wall stands 6 s. 55: no charging slow-down while carrying a teammate. 56: Shockwave held to grow (ShockHold, 1.5-6 units over 6 s, no cooldown), Stone Wall goes on after bounces and stands 5.5 s, Heavyweight size x1.16. 57: Shockwave grows from 0. 58: Swap rock lasts 10 s (Rock.Life), passes only end when an opponent takes the puck. 59: side colours in the lobby message, Recolour message. 60: bots pass more / quick shots / go round nets; Hockey and Big Rink nets say which way they open. 61: cards go with the person on a swap. 62: Puck Gun on the utility button, 0.85 s cooldown, +3 s for bots. 63: kick-off spot rotates, tight face-off groups in front of the nets, Portal Gun, Team Play +50%. 64: portals only on the back of nets, one Portal Gun a team (maxTeam), going through a portal a bit at a time (PortalVia), Invisible Shot gone. 65: one-a-team cards to one picker in shared hands (Swap too), portals replace the other team's, free play puck drills (Pick 220-223), Slot Machine. 66: Shockwave charges faster (3.6 s), pushes up to 3.5x harder at a full charge. 67: Swap trades momentum again (you take the rock's, it takes yours). 68: own goal only if nobody on the scoring team touched it (TeamTouch0/1), at most two portals a team, slot reels only prize symbols. 69: Choose (pick from the deck), New Hand (re-roll a pick), Double Card (two random cards). 70: a dash counts as a check for 0.4 s (DashHitTime, was 0.25). 71: the Portal Gun keeps its colour until a portal sticks. 72: Double Card shows its two cards before the countdown (Gifts, GiftRevealTime). 73: bots look over their cards for 1.8 s before taking one (BotPickDelay). 74: after new cards (Choose deck, re-roll) a pick waits until the old one is let go (PickHeld). 75: Carry-through (CarryOn / CarryPercent, Pick 224-246, rules byte after the card list), the host's rules in the lobby message, joining a match in progress, changing team and watching mid-match (the match is re-seated: Layout in Inputs / Away / Checksum, inputs in the hand-over, look bit 128 = watching). 76: Knock-away (KnockPercent, Pick 100-120, rules byte after Carry-through). 77: catching up on cards after joining part-way (PlayerState.CatchingUp / PickRounds, GameState.TeamRounds). 78: Double Agents take turns round the other side's face-off spots (kick-off too), face the puck, and start disguised (PlayerState.Disguised / DisguiseAs / DisguiseTime); Head Start skips agents; Backwards Rink (net "faceoff" side); a carried puck shoved dead in line goes straight out (no random side). 79: Stone Wall stands 11 s, up to 45 long / 4.5 s of laying. 80: RAGE (Stats.Rage, PlayerState.RageMeter / RageTime / RageCooldown). 81: raging: 3x dash, no taking the puck, smashes Stone Walls. 82: knock-outs (a raging check near the boards, or leaving the rink) and respawns (PlayerState.OutTime / OutAt / OutDir / RespawnTime / Launches / Respawns). 83: knock-outs need a hard raging hit and a 1-in-5 roll, from anywhere (OutFrom). 84: only Featherweights get launched, 5 s respawn. 85: no 1-in-5 roll for a launch. 86: Profile looks (Styles / StyleTable messages). 87: Steam accounts with the looks (profile pictures on banners). 88: PlayerInput.Look (the Black Hole goal explosion pulls everyone in: PlayerState.GoalPull); stealing with the whole wedge as drawn (was a point at the body's front); no cap on how fast a check sends someone (the tick is cut into more steps instead). 89: RAGE fills by the checker's weight over yours, to a random 3-5 (PlayerState.RageFill / RageNeed, was 7 checks). 90: Momentum and Loyal cards. 91: custom arenas (the host's arena in the lobby message, ArenaAsk / ArenaPart). 92: a one-a-team card (Swap) left in only one Choose deck a team, never one where Double Card just gave it to a teammate. 93: chaos cards, Giant Nets (Stats.WideNets: every net twice as wide while anyone holds it, Simulation.WideMap). 94: More Pucks (Stats.ExtraPucks: extra pucks are Rocks with Puck set, placed at every kick-off, scoring in nets; Rock.Touch). 95: chaos cards never in a normal draw; one pick in Tuning.ChaosOdds (6) adds one at the end of the offer (CardLibrary.ChaosRoll), kept through a New Hand. 96: a chaos card anyone in the match holds is never offered again. 97: Head Start hands the extra pucks to that team too. 98: picks are taken the moment they are made (not Team Vote), one-a-team cards replaced in teammates' hands, New Hand re-rolls the hand it was taken from (PickKind 2), card "odds" (Choose 70), Momentum max 3, chaos stacking rule (Tuning.ChaosStack, rules byte after Knock-away), the face-off after a pick keeps the turn, PickOutroTime 2.5 s. 99: coming out of a portal turned a person's controls with them (tried, unreleased). 100: that taken out again (portals as in 98). 101: Choose's deck A to Z by name. 102: bots go where the puck will be (Bot.Intercept) and each team sends one chaser (Bot.AssignRoles, PlayerState.BotChase). 103: bots take bank shots off the boards when the net is covered (Bot.BankShot). 104: Laser Sights card (Stats.LaserSight); bots no longer pass back on a breakaway (Bot.PassTo). 105: Movement Tech card (Stats.MovementTech, Simulation.PickedUp). 106: Movement Tech renamed Wavedash (Stats.Wavedash), Wavedash for everyone rule (Tuning.WavedashForAll, bit 2 of the rules byte after Knock-away), Double Dip chaos card (Stats.DoubleDip: both teams pick after a goal). 107: Giant Nets and More Pucks stack (CardDef.Stacks; two Giant Nets: 3x wide), the chaos rules bit is now Multiple chaos cards (Tuning.MultiChaos: off, only one kind in play). 108: Team Play between two holders: +100% (Simulation.Passed). 109: Counter card (Stats.Counter, PlayerState.CounterTime / CounterCooldown / Counters / CounterHits): checks, shots, Puck Gun shots and shockwaves turned back. 110: no stealing the puck off a countering carrier (Simulation.Steal). 111: Counter also turns back a check into the carried puck and a Puck Gun shot at it. 112: Auto aim match rule (bit 4 of the rules byte after Knock-away: off), GameState.LastGoalSpeed (the replay banner's km/h). 113: Dash Up card (DashPower and KnockbackGiven x1.5, up to 3); Double Card never gives the same card twice. 114: Smash chaos card (Stats.Smash, PlayerState.Damage / SmashFlight / TechWindow / TechLock / SmashHits / Techs). 115: Smash: knockback 1 + damage/40, flights 0.5 s + 2.5 s per 100 % with light drag, bigger hit pause by damage, knock-outs from 140 % on the first boards near the check. 116: colours with the looks (two numbers a player: the look, then the colours). 117: Smash knockback 1 + damage/20, flights 3x as long (1.5 s + 7.5 s per 100 %); bots tech and Counter with slips. 118: Smash flights keep steering, end once slowed (not on a timer), bouncier boards by damage, knock-outs from 130 %. 119: Smash hits look heavier with damage (HitPower). 120: Purification chaos card (Stats Purify: clears the chaos cards, the pick goes on; GameState.Purifications). 121: card colours changed. 122: New Map chaos card (Stats NewMap; Simulation.MapPool, GameState.MapNow/MapMoved/MapChanges; Purification goes back). 123: random rinks (RinkGen): the host's rink seed, three bytes after the rules' bits byte (Settings.RinkSeed, RulesView.SeedOf). 124: a new random rink every goal (Tuning.RinkEveryGoal, bit 4 of the rules byte after Knock-away; GameState.MapNow below 0 = minus a RinkGen seed); auto-aim gone. 125: chaos cards picked are shown to everyone before the countdown (PlayerState.ChaosTook / ChaosTakes, Tuning.ChaosRevealTime). 126: Wedge-only pick-ups (Tuning.WedgeOnly, bit 8 of the rules byte after Knock-away). 127: restart from the kick-off with new settings (the score and cards carried in the rules), the host moving other PCs' players (Msg.Move). 128: chaos cards are free (the pick goes on from the rest of the hand); RAGE reworked (the usual dash, next to no knockback taken, x1.5 harder checks that send people flying: PlayerState.RageFlung / RageFlungTeam, no puck for them, they bounce off the raging team; no knocking teammates about; 25% easier to fill, Tuning.RageEase; 2x speed; a raging check always knocks a Featherweight out, no roll or speed needed). 129: RAGE dash cooldown -90% (Tuning.RageDashCooldown). 130: no speed cap on how hard a check lands; every knockback from the other team sends people flying (PlayerState.Flung / FlungTeam, was RAGE's only); Smash +18 % a hit, damage kept through goals (a knock-out clears it); 10 s respawn; both match settings, Uncapped hits (Tuning.NoSpeedCap) and Knocked flying (Tuning.KnockedFlying): bits 16 and 32 of the rules byte after Knock-away. 131: lag: the host stops waiting for a player whose controls are 0.3 s late (they coast, PlayerState.Lagging; Away flag 2), 0.6 s prediction. 132: Shockwave goes off by itself at a full charge and reaches 25% less (ShockMax 4.5, ShockHold below 0 = let go first); extra pucks (More Pucks) are knocked by Puck Gun shots and bounce off pylon goalies; a Black Hole goal keeps swallowed players out until the face-off and pulls harder (Tuning.HoleBlast / HolePull). 133: a Shockwave that moves the puck counts as its owner's shot (PassFrom, PuckTeam, touches): their goal, or a Team Play pass. Chaos cards 35% more often (Tuning.ChaosPerMille 225, was ChaosOdds 1 in 6). 134: Giant Nets not offered once two are held (Simulation.MaxWide), free play may hold two (CardDef.FreeMax), Purification in Choose's deck with chaos in play, chaos reveal 4.5 s (Tuning.ChaosRevealTime). 135: RAGE lasts 9.33 s (Tuning.RageTime, was 7). 136: lag the host coasted no longer looks like a desync (the host's away list goes with its checksums, stamped with its tick; a client checks a tick only after the host has), a desync is put right by handing that PC the host's game (Msg.Resync, at most 4 a minute), so is a PC too far behind to catch up, and a PC behind the host runs up to 2x until caught up (Behind); a lag that has ended stays as it was (past lag spans, sent with the away list). 137: rejoining takes back only your own seat (matched by account, name only when neither has one; the looks resent every second); past spans say whether they were lag or a bot (three numbers each); the controls ring is twice the game ring (late controls overwrote ones a deep rewind still needed); a Steam match goes on when the host leaves (the lowest-numbered PC still playing hosts, the rest join it).
         public const int MaxPlayers = 8;
         /// <summary>Your own controls take effect this many ticks later (25 ms at 120 a second), which hides a little lag for free.</summary>
         public const int InputDelay = 3;
@@ -57,6 +57,8 @@ namespace UltraPuck.Core.Net
             /// <summary>The player has readied up in the lobby (bots always have).</summary>
             public bool Ready;
             public string Name = "";
+            /// <summary>Host: the Steam account of the person who left this seat (0: none or unknown), so only they get it back.</summary>
+            public ulong Account;
         }
 
         /// <summary>
@@ -74,7 +76,7 @@ namespace UltraPuck.Core.Net
         /// <summary>More than two colours picked: there can only be two teams.</summary>
         public bool TooManyTeams { get; private set; }
 
-        public readonly bool IsHost;
+        public bool IsHost { get; private set; }
         public Stage Current { get; private set; }
         /// <summary>Why the session closed (or a warning, like a desync), for the screen.</summary>
         public string Problem { get; private set; }
@@ -126,7 +128,7 @@ namespace UltraPuck.Core.Net
         /// <summary>The tick of the first desync found, or -1.</summary>
         public int DesyncTick { get; private set; }
 
-        private readonly ITransport _t;
+        private ITransport _t;
         private readonly Func<Simulation> _makeSim;
         private readonly uint _fingerprint;
         private double _now, _lastHello, _lastLobby, _started, _lastStartToAll, _nextSend;
@@ -660,6 +662,12 @@ namespace UltraPuck.Core.Net
                 return;
             }
 
+            if (!IsHost && Migrating)
+            {
+                if (MyPeer < 0 && _now - _lastHello >= HelloEvery) { _lastHello = _now; Send(0, new Writer(Msg.Hello).I32(Version).U32(_fingerprint).ToArray()); }
+                if (_now - _migrateStarted > ConnectTimeout) { Close("The host left, and the match couldn't carry on with a new host."); return; }
+            }
+
             // timeouts and pings
             var gone = new List<Link>();
             foreach (var l in _links.Values)
@@ -690,7 +698,7 @@ namespace UltraPuck.Core.Net
                 }
             }
             // (mid-match too: someone changing team, or going to watch, keeps asking until the host has it)
-            if (!IsHost && (Current == Stage.Lobby || Current == Stage.Playing) && _now - _lastHello >= 1.0) { _lastHello = _now; SendPlayers(); }
+            if (!IsHost && (Current == Stage.Lobby || Current == Stage.Playing) && _now - _lastHello >= 1.0) { _lastHello = _now; SendPlayers(); SendStyles(); }
             if (Current == Stage.Lobby && CardStatsOut != null && _now - _lastStats >= StatsEvery) { _lastStats = _now; SendCardStats(); }
             if (Current == Stage.Lobby || Current == Stage.Playing) ArenaDownload();
 
@@ -748,7 +756,7 @@ namespace UltraPuck.Core.Net
             {
                 case Msg.Welcome:
                     if (IsHost) return;
-                    if (MyPeer < 0) { MyPeer = r.U8(); Current = Stage.Lobby; SendPlayers(); SendStyles(); }
+                    if (MyPeer < 0) { MyPeer = r.U8(); if (Current != Stage.Playing) Current = Stage.Lobby; SendPlayers(); SendStyles(); }
                     break;
                 case Msg.Refuse:
                     if (!IsHost) Close(r.Str());
@@ -773,8 +781,13 @@ namespace UltraPuck.Core.Net
                     break;
                 case Msg.Styles:
                     if (!IsHost || l == null || l.Peer <= 0) return;
-                    _styles[l.Peer] = ReadStyles(r);
-                    _accounts[l.Peer] = ReadAccounts(r);
+                    var looks = ReadStyles(r);
+                    var accounts = ReadAccounts(r);
+                    int[] wasLooks; ulong[] wasAccounts;
+                    var unchanged = _styles.TryGetValue(l.Peer, out wasLooks) && _accounts.TryGetValue(l.Peer, out wasAccounts) && Same(wasLooks, looks) && Same(wasAccounts, accounts);
+                    _styles[l.Peer] = looks;
+                    _accounts[l.Peer] = accounts;
+                    if (unchanged) return; // (sent again every second, so a lost one is made up for)
                     foreach (var a in _accounts[l.Peer])
                         if (a != 0 && _kickedAccounts.Contains(a)) { Kick(l.Peer); return; } // the host removed them earlier
                     SendStyleTable();
@@ -867,7 +880,7 @@ namespace UltraPuck.Core.Net
         {
             _links.Remove(l.Conn);
             _t.Drop(l.Conn);
-            if (!IsHost) { Close("The host " + why + "."); return; }
+            if (!IsHost) { if (!TryMigrate(why)) Close("The host " + why + "."); return; }
             var name = "A player";
             foreach (var s in Seats) if (s.Peer == l.Peer && !s.Bot && !s.Away) { name = s.Name; break; }
             if (Current == Stage.Playing && Match != null)
@@ -879,9 +892,10 @@ namespace UltraPuck.Core.Net
                 {
                     var s = Seats[p];
                     if (s.Bot || s.Away || s.Peer != l.Peer) continue;
+                    s.Account = AccountOfPeer(l.Peer, s.Local);
                     s.Away = true;
+                    BotPlays(p);
                     s.Lagging = false;
-                    Match.SetAway(p, Match.KnownUpTo(p) + 1, int.MaxValue);
                     any = true;
                 }
                 if (any) { Notice = name + " " + why + ". A bot plays for them until they're back."; SendAway(); }
@@ -891,6 +905,115 @@ namespace UltraPuck.Core.Net
                 RebuildSeats();
                 Notice = name + " " + why + ".";
             }
+        }
+
+        /// <summary>
+        /// Someone has gone: the bot plays seat <paramref name="p"/> from the first tick we don't have their controls for.
+        /// If they were lagging already (coasting since their controls stopped), that's kept as it was played and the
+        /// bot takes over from now: turning the whole lag into the bot's would change ticks long played (a split).
+        /// </summary>
+        private void BotPlays(int p)
+        {
+            if (Match.CoastOf(p) && Match.AwayUntil(p) == int.MaxValue)
+            {
+                var now = Math.Max(Match.Tick, Match.AwayFrom(p) + 1);
+                Match.SetAway(p, Match.AwayFrom(p), now, true);
+                Match.SetAway(p, now, int.MaxValue);
+            }
+            else Match.SetAway(p, Match.KnownUpTo(p) + 1, int.MaxValue);
+        }
+
+        // ------------------------------------------------------------------ the host leaving mid-match
+
+        /// <summary>
+        /// Steam games: if the host leaves mid-match, the PCs left carry on with one of them hosting. Given the new host's
+        /// account and whether that's this PC: a transport hosting, or joining that account (and the Steam lobby handed
+        /// to them). Null (a game over an address: nobody else's address is known): the match ends for everyone.
+        /// </summary>
+        public Func<ulong, bool, ITransport> Migrate;
+
+        /// <summary>The host left and this PC is waiting to be handed the game by the new one.</summary>
+        public bool Migrating { get; private set; }
+        private double _migrateStarted;
+
+        private bool TryMigrate(string why)
+        {
+            if (Migrate == null || Current != Stage.Playing || Match == null || Migrating) return false;
+            // the new host: the PC with the lowest number with someone playing (every PC works out the same one; the
+            // host was 0)
+            var peer = int.MaxValue;
+            foreach (var s in Seats) if (!s.Bot && !s.Away && s.Peer > 0) peer = Math.Min(peer, s.Peer);
+            if (peer == int.MaxValue) return false;
+            string name = null;
+            ulong account = 0;
+            foreach (var s in Seats)
+                if (!s.Bot && !s.Away && s.Peer == peer)
+                {
+                    if (name == null) name = s.Name;
+                    if (account == 0) account = AccountOfPeer(peer, s.Local);
+                }
+            if (account == 0) return false; // (no Steam account to reach them on)
+            var me = peer == MyPeer;
+            ITransport t;
+            try { t = Migrate(account, me); }
+            catch (Exception) { return false; }
+            if (t == null) return false;
+            try { _t.Dispose(); } catch (Exception) { }
+            _t = t;
+            if (me) BecomeHost(why);
+            else
+            {
+                // join the new host as someone coming back: it hands this PC the game (and its seats) as it is
+                _links.Clear();
+                _links[0] = new Link { Conn = 0, Peer = 0, LastHeard = _now };
+                MyPeer = -1;
+                _layout = -1; // (its hand-over is taken, whatever seating it has)
+                _awayStamp = int.MinValue;
+                _myChecks.Clear(); _theirChecks.Clear(); _theirNewest = int.MinValue;
+                Migrating = true;
+                _migrateStarted = _now;
+                _lastHello = 0;
+                Notice = "The host " + why + ". " + name + " is hosting now.";
+            }
+            if (Log != null) Log("the host " + why + ": " + (me ? "hosting now" : name + " (peer " + peer + ") hosts now"));
+            return true;
+        }
+
+        /// <summary>This PC hosts the match from here: everyone else's seats wait for them (the bot plays) until they're back.</summary>
+        private void BecomeHost(string why)
+        {
+            var mine = MyPeer;
+            _links.Clear();
+            var top = 0;
+            foreach (var s in Seats) top = Math.Max(top, s.Peer);
+            foreach (var k in _accounts.Keys) top = Math.Max(top, k);
+            _nextPeer = top + 1; // (nobody new gets an old number)
+            for (var p = 0; p < Seats.Count && p < Match.Players; p++)
+            {
+                var s = Seats[p];
+                if (s.Bot) continue;
+                if (s.Peer == mine) { s.Peer = 0; continue; }
+                if (s.Away) continue;
+                s.Account = AccountOfPeer(s.Peer, s.Local);
+                s.Away = true;
+                s.Lagging = false;
+                BotPlays(p);
+            }
+            foreach (var s in Seats) if (s.Away && s.Peer == mine) s.Peer = 0;
+            IsHost = true;
+            MyPeer = 0;
+            _styles[0] = _myStyles;
+            _accounts[0] = _myAccounts;
+            _bots.Clear();
+            foreach (var s in Seats) if (s.Bot) _bots.Add(Look(s.Colour, s.Symbol, true));
+            _myChecks.Clear(); _theirChecks.Clear(); _theirNewest = int.MinValue;
+            DesyncTick = -1;
+            HostPlaying = true;
+            _started = _now;
+            _lastHello = 0; _lastLobby = 0;
+            _lobbyVersion++;
+            _anyBack = true;
+            Notice = "The host " + why + ". You're hosting now.";
         }
 
         private void Close(string why)
@@ -940,6 +1063,35 @@ namespace UltraPuck.Core.Net
             return s.Local < a.Length ? a[s.Local] : 0;
         }
 
+        /// <summary>The Steam account of PC <paramref name="peer"/>'s <paramref name="local"/>-th person (0: none, or not known yet).</summary>
+        private ulong AccountOfPeer(int peer, int local)
+        {
+            ulong[] a;
+            if (peer == MyPeer) a = _myAccounts;
+            else if (!_accounts.TryGetValue(peer, out a)) return 0;
+            return local >= 0 && local < a.Length ? a[local] : 0;
+        }
+
+        /// <summary>
+        /// Host, mid-match: PC <paramref name="peer"/>'s <paramref name="local"/>-th person has a seat waiting for them
+        /// (they left and came back), or might have (their PC hasn't said who they are yet while seats with accounts
+        /// wait): they take that back (<see cref="TakeBackSeats"/>) rather than being given a new one.
+        /// </summary>
+        private bool HasSeatWaiting(List<Seat> seats, int peer, int local, string name)
+        {
+            if (peer <= 0) return false;
+            ulong[] a;
+            var known = _accounts.TryGetValue(peer, out a);
+            var account = known && local < a.Length ? a[local] : 0UL;
+            foreach (var s in seats)
+            {
+                if (!s.Away) continue;
+                if (!known && s.Account != 0) return true;
+                if (account != 0 ? s.Account == account : s.Account == 0 && s.Name == name) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// The look of the player in seat <paramref name="seat"/> (0, the plain look, for bots and anyone unknown). The
         /// looks lists hold two numbers a player: the look, then its colours (<see cref="ColoursOf"/>).
@@ -959,6 +1111,13 @@ namespace UltraPuck.Core.Net
             else if (!_styles.TryGetValue(s.Peer, out a)) return 0;
             var k = s.Local * 2 + which;
             return k < a.Length ? a[k] : 0;
+        }
+
+        private static bool Same<T>(T[] a, T[] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (var k = 0; k < a.Length; k++) if (!a[k].Equals(b[k])) return false;
+            return true;
         }
 
         private static int[] ReadStyles(Reader r)
@@ -1261,16 +1420,43 @@ namespace UltraPuck.Core.Net
             if (Match == null || l.Rejoined.Count > 0) return;
             // back on the tick a moment from now, so their controls have time to reach everyone
             var back = Match.Tick + 60;
+            // whose seat is whose goes by Steam account: wait until this PC has said who its people are (its looks
+            // message; it repeats it), unless no seat waiting has an account to match
+            ulong[] mine;
+            var known = _accounts.TryGetValue(l.Peer, out mine);
+            // someone back before their old connection timed out (their PC crashed, or the network dropped): that one's
+            // done with, so their seats wait for them now
+            if (known)
+            {
+                var stale = new List<Link>();
+                foreach (var o in _links.Values)
+                {
+                    if (o == l || o.Peer <= 0) continue;
+                    ulong[] theirs;
+                    if (!_accounts.TryGetValue(o.Peer, out theirs)) continue;
+                    foreach (var a in mine) if (a != 0 && Array.IndexOf(theirs, a) >= 0 && !stale.Contains(o)) stale.Add(o);
+                }
+                foreach (var o in stale) Lost(o, "reconnected");
+            }
+            if (!known)
+                foreach (var s in Seats) if (s.Away && s.Account != 0) return;
             for (var k = 0; k < l.Players.Count; k++)
             {
                 if (Watching(l.Players[k].Value) || SeatOf(Seats, l.Peer, k) >= 0) continue;
                 var want = l.Players[k].Key;
+                var account = known && k < mine.Length ? mine[k] : 0UL;
                 var seat = -1;
-                for (var p = 0; p < Seats.Count && p < Match.Players; p++) if (Seats[p].Away && Seats[p].Name == want) { seat = p; break; }
-                if (seat < 0) for (var p = 0; p < Seats.Count && p < Match.Players; p++) if (Seats[p].Away) { seat = p; break; }
-                if (seat < 0) break;
-                var s = Seats[seat];
-                s.Away = false; s.Peer = l.Peer; s.Local = k; s.Name = want;
+                // the same person (their account; by name only for people without one, e.g. a game over IP without
+                // Steam). Never someone else's seat: a newcomer gets a seat of their own once they ready up (Reseat).
+                for (var p = 0; p < Seats.Count && p < Match.Players; p++)
+                {
+                    var s = Seats[p];
+                    if (!s.Away) continue;
+                    if (account != 0 ? s.Account == account : s.Account == 0 && s.Name == want) { seat = p; break; }
+                }
+                if (seat < 0) continue;
+                var taken = Seats[seat];
+                taken.Away = false; taken.Peer = l.Peer; taken.Local = k; taken.Name = want; taken.Account = 0;
                 Match.SetAway(seat, Match.AwayFrom(seat), back);
                 l.Rejoined.Add(seat);
             }
@@ -1410,7 +1596,7 @@ namespace UltraPuck.Core.Net
             var sim = Match.Sim;
             var seats = new List<Seat>();
             foreach (var s0 in Seats)
-                seats.Add(new Seat { Peer = s0.Peer, Local = s0.Local, Team = s0.Team, Colour = s0.Colour, Symbol = s0.Symbol, Bot = s0.Bot, Away = s0.Away, Ready = s0.Ready, Name = s0.Name });
+                seats.Add(new Seat { Peer = s0.Peer, Local = s0.Local, Team = s0.Team, Colour = s0.Colour, Symbol = s0.Symbol, Bot = s0.Bot, Away = s0.Away, Ready = s0.Ready, Name = s0.Name, Account = s0.Account });
             // bots added during the match have no seats yet
             var bot = 0;
             foreach (var s0 in seats) if (s0.Bot) bot++;
@@ -1487,6 +1673,7 @@ namespace UltraPuck.Core.Net
                     var look = list[k].Value;
                     if (Watching(look) || SeatOf(seats, peer, k) >= 0) continue;
                     if (!inMatch && (look & 64) == 0) continue; // still in the lobby: in once they're ready
+                    if (!inMatch && HasSeatWaiting(seats, peer, k, list[k].Key)) continue; // (coming back: their own seat)
                     if (seats.Count >= MaxPlayers) break;
                     var team = TeamOfColour(look);
                     if (team < 0)
@@ -1570,6 +1757,7 @@ namespace UltraPuck.Core.Net
             }
             // their copy of everyone's controls starts from that tick
             for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = at - 1;
+            if (Log != null) Log((resync ? "resync" : "hand-over") + " to peer " + l.Peer + " at tick " + at + " fingerprint " + state.Checksum().ToString("x16"));
             Send(l.Conn, w.ToArray());
             return true;
         }
@@ -1580,11 +1768,11 @@ namespace UltraPuck.Core.Net
             w.U8(Match.Players);
             // (flags: 1 left, the bot plays them; 2 lag, they coast)
             for (var p = 0; p < Match.Players; p++) w.I32(Match.AwayFrom(p)).I32(Match.AwayUntil(p)).U8((p < Seats.Count && Seats[p].Away ? 1 : 0) | (Match.CoastOf(p) ? 2 : 0)); // (a bot just taken out: the seats are one short for a moment)
-            // and each one's earlier lag that has ended (kept coasted as it was played)
+            // and each one's earlier away time that has ended (kept as it was played: coasting, or the bot)
             for (var p = 0; p < Match.Players; p++)
             {
                 var past = Match.PastLag(p);
-                w.U8(past.Length / 2);
+                w.U8(past.Length / 3);
                 foreach (var t in past) w.I32(t);
             }
         }
@@ -1627,9 +1815,9 @@ namespace UltraPuck.Core.Net
             for (var p = 0; p < n; p++)
             {
                 var c = r.U8();
-                if (c > 16) throw new FormatException("bad lag list");
-                pasts[p] = new int[c * 2];
-                for (var k = 0; k < c * 2; k++) pasts[p][k] = r.I32();
+                if (c > Rollback.MaxPast) throw new FormatException("bad lag list");
+                pasts[p] = new int[c * 3]; // (from, until, kind)
+                for (var k = 0; k < c * 3; k++) pasts[p][k] = r.I32();
             }
             return pasts;
         }
@@ -1693,11 +1881,18 @@ namespace UltraPuck.Core.Net
                 }
             for (var p = 0; p < n; p++) { Match.SetAway(p, spans[p, 0], spans[p, 1], (spans[p, 2] & 2) != 0); Match.SetPastLag(p, pastLag[p]); if (p < Seats.Count) Seats[p].Away = (spans[p, 2] & 1) != 0; }
             _awayStamp = awayStamp;
-            if (resync) { Resynced++; if (Log != null) Log("resynced from the host's game at tick " + at); }
+            if (resync) Resynced++;
+            if (Log != null)
+            {
+                var away = "";
+                for (var p = 0; p < n; p++) if (spans[p, 0] != int.MaxValue) away += " p" + p + " " + spans[p, 0] + ".." + (spans[p, 1] == int.MaxValue ? "" : spans[p, 1].ToString()) + "/" + spans[p, 2];
+                Log((resync ? "resynced from" : "handed") + " the host's game at tick " + at + " (seating " + layout + ", playing up to " + (old != null ? old.Tick : at) + ", " + players + " players, away:" + (away == "" ? " none" : away) + ")");
+            }
             foreach (var l in _links.Values) for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = -1;
             _myChecks.Clear(); _theirChecks.Clear(); _theirNewest = int.MinValue; _lastChecked = at - at % ChecksumEvery;
             DesyncTick = -1;
             Current = Stage.Playing;
+            Migrating = false;
             _started = _now;
             if (old != null) while (Match.Tick < old.Tick) Match.Advance();
         }

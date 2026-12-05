@@ -126,7 +126,7 @@ namespace UltraPuck.Game
                     Toasts.Show("Steam took your " + d.displayName + ". To play with it: Steam > Settings > Controller, turn Steam Input off, then restart Ultra Puck.", 12f);
             };
             Invoke("LogDevicesLater", 3f);
-            SteamNet.OnJoined = host => StartOnline(NetSession.Join(SteamTransport.Join(host), MakeOnlineSim, _fingerprint));
+            SteamNet.OnJoined = host => StartOnline(NetSession.Join(SteamTransport.Join(host), MakeOnlineSim, _fingerprint), true);
             SteamNet.OnFailed = why => _mainMenu.Message = why;
 
             _cardScreen.Local = _local;
@@ -3563,7 +3563,7 @@ namespace UltraPuck.Game
         public void HostSteam()
         {
             if (!SteamNet.Ready) return;
-            StartOnline(NetSession.Host(SteamTransport.Host(), MakeOnlineSim, _fingerprint));
+            StartOnline(NetSession.Host(SteamTransport.Host(), MakeOnlineSim, _fingerprint), true);
             SteamNet.Host(NetSession.MaxPlayers);
         }
 
@@ -3585,7 +3585,7 @@ namespace UltraPuck.Game
             catch (System.Exception ex) { _mainMenu.Message = "Couldn't join: " + ex.Message; }
         }
 
-        private void StartOnline(NetSession session)
+        private void StartOnline(NetSession session, bool steam = false)
         {
             if (_session != null) _session.Dispose();
             PlayersRink();
@@ -3603,6 +3603,14 @@ namespace UltraPuck.Game
             // a desync: this PC's whole game at that tick to a file (compare it with the other PC's to see what differs)
             session.Desynced = (tick, state, mine, theirs) => DesyncDump.Write(session, tick, state, mine, theirs);
             session.Log = line => Debug.Log("Ultra Puck net: " + line);
+            // a Steam game goes on if the host leaves mid-match: the next PC hosts (and gets the lobby), the rest join it
+            // (a game over an address can't: nobody else's address is known)
+            if (steam)
+                session.Migrate = (account, me) =>
+                {
+                    SteamNet.WantOwner = account;
+                    return me ? (ITransport)SteamTransport.Host() : SteamTransport.Join(new Steamworks.CSteamID(account));
+                };
             // a restart from the kick-off: the score and cards come in the rules, for every PC to put in the same way
             session.Prepare = (sim, game) =>
             {
@@ -3686,6 +3694,7 @@ namespace UltraPuck.Game
             s.Update(Time.realtimeSinceStartupAsDouble);
             if (s.Notice != null) { Toasts.Show(s.Notice); s.Notice = null; }
             if (s.Current == NetSession.Stage.Closed) { LeaveOnline(s.Problem ?? "The game ended."); return; }
+            if (s.IsHost && _local.Bots == null) _local.Bots = new SessionBots(s); // (hosting now: the host left mid-match)
             SteamNet.Describe(s.Seats.Count, s.Current == NetSession.Stage.Playing);
 
             if (!OnlinePlaying)

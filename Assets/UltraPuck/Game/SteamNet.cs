@@ -127,7 +127,27 @@ namespace UltraPuck.Game
             }
         }
 
-        public static void Update() { if (Ready) SteamAPI.RunCallbacks(); }
+        public static void Update()
+        {
+            if (!Ready) return;
+            SteamAPI.RunCallbacks();
+            // the host left mid-match and someone else hosts now: the lobby goes to them (only its owner can hand it on,
+            // and Steam picks a new owner by itself when the old one leaves, maybe not the new host)
+            if (WantOwner != 0 && InLobby)
+            {
+                var owner = SteamMatchmaking.GetLobbyOwner(Lobby).m_SteamID;
+                if (owner == WantOwner) WantOwner = 0;
+                else if (owner == MyId && Time.realtimeSinceStartup - _handedAt > 1f)
+                {
+                    _handedAt = Time.realtimeSinceStartup;
+                    SteamMatchmaking.SetLobbyOwner(Lobby, new CSteamID(WantOwner));
+                }
+            }
+        }
+
+        /// <summary>The account the lobby should belong to (the new host after the host left mid-match), 0: none.</summary>
+        public static ulong WantOwner;
+        private static float _handedAt = -10f;
 
         private static void SetGlobal(ESteamNetworkingConfigValue what, int value)
         {
@@ -443,12 +463,24 @@ namespace UltraPuck.Game
         public static SteamTransport Join(CSteamID host)
         {
             var t = new SteamTransport(false, "playing with " + SteamFriends.GetFriendPersonaName(host) + " on Steam");
-            var who = new SteamNetworkingIdentity();
-            who.SetSteamID(host);
-            var c = SteamNetworkingSockets.ConnectP2P(ref who, 0, 0, null);
-            t._ids[c] = 0;
-            t._conns[0] = c;
+            t._hostId = host;
+            t.Connect();
             return t;
+        }
+
+        // client: the host's account, to connect again if the connection fails (a new host mid-match may not be
+        // listening yet when the others first try it)
+        private CSteamID _hostId;
+        private float _lastConnect;
+
+        private void Connect()
+        {
+            _lastConnect = Time.realtimeSinceStartup;
+            var who = new SteamNetworkingIdentity();
+            who.SetSteamID(_hostId);
+            var c = SteamNetworkingSockets.ConnectP2P(ref who, 0, 0, null);
+            _ids[c] = 0;
+            _conns[0] = c;
         }
 
         private void StatusChanged(SteamNetConnectionStatusChangedCallback_t s)
@@ -474,6 +506,7 @@ namespace UltraPuck.Game
         public void Send(int conn, byte[] data)
         {
             HSteamNetConnection c;
+            if (!_host && conn == 0 && !_conns.ContainsKey(0) && _hostId.IsValid() && Time.realtimeSinceStartup - _lastConnect > 1f) Connect();
             if (!_conns.TryGetValue(conn, out c)) return;
             var ptr = Marshal.AllocHGlobal(data.Length);
             try

@@ -161,9 +161,12 @@ namespace UltraPuck.Core.Net
         public FakeNetwork(int seed) { _rng = new Random(seed); }
 
         /// <summary>A node. Node 0 is the host; on clients, connection 0 means the host.</summary>
-        public FakeTransport Add()
+        public FakeTransport Add() { return Add(0); }
+
+        /// <summary>A node whose host is node <paramref name="hostNode"/> (below 0: itself, it hosts; e.g. a new host mid-match).</summary>
+        public FakeTransport Add(int hostNode)
         {
-            var t = new FakeTransport(this, _nodes.Count);
+            var t = new FakeTransport(this, _nodes.Count, hostNode < 0 ? _nodes.Count : hostNode);
             _nodes.Add(t);
             return t;
         }
@@ -194,22 +197,33 @@ namespace UltraPuck.Core.Net
         public readonly int Node;
         internal readonly Queue<KeyValuePair<int, byte[]>> Inbox = new Queue<KeyValuePair<int, byte[]>>();
 
-        internal FakeTransport(FakeNetwork net, int node) { _net = net; Node = node; }
+        /// <summary>The node this one's host is (itself when it hosts).</summary>
+        public readonly int HostNode;
+        private bool _closed;
 
-        // the host's connection numbers are the client nodes' numbers; a client's connection 0 is node 0, the host
-        public void Send(int conn, byte[] data) { _net.Send(this, conn, data); }
+        internal FakeTransport(FakeNetwork net, int node, int hostNode) { _net = net; Node = node; HostNode = hostNode; }
+
+        private bool Hosting { get { return HostNode == Node; } }
+
+        // the host's connection numbers are the client nodes' numbers; a client's connection 0 is its host's node
+        public void Send(int conn, byte[] data) { if (!_closed) _net.Send(this, Hosting ? conn : conn == 0 ? HostNode : -1, data); }
 
         public bool Poll(out int conn, out byte[] data)
         {
             conn = -1; data = null;
-            if (Inbox.Count == 0) return false;
-            var p = Inbox.Dequeue();
-            conn = p.Key; data = p.Value;
-            return true;
+            while (Inbox.Count > 0)
+            {
+                var p = Inbox.Dequeue();
+                if (_closed) continue;
+                if (!Hosting && p.Key != HostNode) continue; // (a client hears only its host)
+                conn = Hosting ? p.Key : 0; data = p.Value;
+                return true;
+            }
+            return false;
         }
 
         public void Drop(int conn) { }
         public string Describe() { return "test network node " + Node; }
-        public void Dispose() { }
+        public void Dispose() { _closed = true; }
     }
 }

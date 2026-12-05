@@ -89,6 +89,24 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.11 (Claude, 5 Dec 2026): **Online stability pass: rejoin by account, last rare desyncs, host migration over Steam
+  (protocol 137).** New `Tests/NetChurnTests.cs` plays long matches with people quitting, vanishing, coming back, joining,
+  changing team and being kicked at random moments over a bad `FakeNetwork`, and checks every PC stays on the host's game
+  with 0 resyncs. Three bugs it found, all fixed: (1) `Rollback`'s controls ring was the same size as the game ring, so
+  late or early controls overwrote ones a deep rewind still needed: now `InputRing = 2 * Ring`. (2) An ended *bot* away
+  span was dropped when a new one began, rewriting history back to the first leave: past spans are now triples
+  (from, until, kind: `PastCoast` / `PastBot`) and both kinds are archived. (3) `Lost` on a player who was lagging turned
+  the whole coast into bot play: `BotPlays` ends the coast at the present first. **Rejoining** (`TakeBackSeats`) now
+  matches by account (`Seat.Account`, name only when neither side has one) and never falls back to "any away seat"; a
+  stale link with the same account is dropped. **Host migration**: when the host is lost mid-match, every PC picks the
+  lowest-numbered seated, connected peer with an account (`TryMigrate`); that PC calls `NetSession.Migrate` (set by
+  GameRunner for Steam games only) and `BecomeHost` (its seats remapped to peer 0, the old host's seats go Away and a
+  bot plays them); the rest join it and are handed the game. `SteamNet.WantOwner` passes the lobby to the new host;
+  `SteamTransport` clients retry `ConnectP2P` every second. IP games still end ("The host left"). Not yet tried on real
+  Steam. Competitive rules from the owner, for later (not built): only the same account may rejoin a ranked match; in
+  2v2/3v3 a leaver's body disappears (no bot) until they rejoin, 5 min queue ban if they don't make it back; in 1v1 the
+  match pauses up to 30 s once a game, else the other player wins and the leaver loses MMR (no ban), a second drop in the
+  same game loses at once (MMR, no ban).
 - 0.2.10 (Claude, 3 Dec 2026): **Desyncs after lag fixed, desync files, resync from the host (protocol 136).** The
   owner saw many "Desync at tick N" online. Cause (found with the new `Tests/DesyncHuntTests.cs`: long card matches over a
   bad `FakeNetwork` with guests freezing 0.2-0.7 s): the lag coasting from 0.1.98 changed ticks already played and
