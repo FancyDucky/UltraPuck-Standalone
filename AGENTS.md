@@ -89,6 +89,10 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.14 (Claude, 5 Dec 2026): **Loyalty loses its loot beam; Loot beam checkbox in the card editor (no protocol change).**
+  Loyalty had picked up `"aura": "beam"` by mistake in 0.2.12 (an edit aimed at Choose matched every prism card); only
+  Choose has it now. `Tools/card_editor.html` has a Loot beam tick (sets `aura` to "beam" or clears it; it shares the
+  field with Purification's "heal") and shows a small glow above beam cards in its list.
 - 0.2.13 (Claude, 5 Dec 2026): **Graphics > Visibility section, Wedge outline, a little more wedge reach (protocol
   139).** Settings rows can be section headings (`Menus.Heading`, never focused). Visibility holds Wedge outline, Player
   glow, Head marker, Coloured name tag, Puck trail, Puck glow, Puck ping and Aim line (moved from Camera). Wedge outline

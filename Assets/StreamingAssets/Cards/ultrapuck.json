@@ -419,7 +419,6 @@
       "name": "Loyalty",
       "tier": "C",
       "finish": "prism",
-      "aura": "beam",
       "glare": false,
       "max": 1,
       "color": "#E6C34A",
