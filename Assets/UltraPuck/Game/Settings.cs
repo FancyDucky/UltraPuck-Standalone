@@ -105,6 +105,19 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("puck_ping", value ? 1 : 0); }
         }
 
+        /// <summary>
+        /// A dark outline (with a thin white edge) round the wedge at the front of every player, so it's easier to see
+        /// (Graphics > Visibility). Display only. On by default.
+        /// </summary>
+        public static bool WedgeOutline
+        {
+            get { if (ShotWedgeOutline >= 0) return ShotWedgeOutline == 1; if (_wedgeOutline < 0) _wedgeOutline = PlayerPrefs.GetInt("wedge_outline", 1) != 0 ? 1 : 0; return _wedgeOutline == 1; }
+            set { _wedgeOutline = value ? 1 : 0; PlayerPrefs.SetInt("wedge_outline", _wedgeOutline); }
+        }
+        private static int _wedgeOutline = -1;
+        /// <summary>Screenshots: 0 / 1 shows the wedge outline off / on without saving anything (-1: the player's own setting).</summary>
+        public static int ShotWedgeOutline = -1;
+
         /// <summary>Online: see (and download) the host's custom arena. On by default.</summary>
         public static bool OtherArenas
         {
@@ -229,11 +242,11 @@ namespace UltraPuck.Game
         }
 
         /// <summary>
-        /// How long the shot aim line is, 0 (off) .. 1 (full). Full is the original length; default is 60% (40% shorter).
+        /// How long the shot aim line is, 0 (off) .. 1 (full). Full is the original length; off by default.
         /// </summary>
         public static float AimLine
         {
-            get { return Mathf.Clamp01(PlayerPrefs.GetFloat("aim_line", 0.6f)); }
+            get { return Mathf.Clamp01(PlayerPrefs.GetFloat("aim_line", 0f)); }
             set { PlayerPrefs.SetFloat("aim_line", Mathf.Clamp01(value)); }
         }
 
@@ -484,10 +497,10 @@ namespace UltraPuck.Game
         public static string RinkSeedText(int seed) { return seed > 0 ? "Random Rink " + seed : "Off"; }
 
 
-        /// <summary>Wavedash for everyone: every player has the Wavedash card's effect all match, and the card is never offered. Off by default.</summary>
+        /// <summary>Wavedash for everyone: every player has the Wavedash card's effect all match, and the card is never offered. On by default.</summary>
         public static bool WavedashForAll
         {
-            get { return PlayerPrefs.GetInt("wavedash_all", 0) != 0; }
+            get { return PlayerPrefs.GetInt("wavedash_all", 1) != 0; }
             set { PlayerPrefs.SetInt("wavedash_all", value ? 1 : 0); }
         }
 

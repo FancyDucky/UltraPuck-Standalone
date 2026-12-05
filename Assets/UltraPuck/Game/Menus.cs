@@ -189,7 +189,11 @@ namespace UltraPuck.Game
             public Action AltPress;               // Controls rebinds: X / Square or a right click binds the alternative
             public Action<Rect> Picture;          // drawn on the right instead of Value (the crosshair in use)
             public Action Paste;                  // Y / Triangle (or Ctrl+V) pastes what was copied (a rink seed)
+            public bool Heading;                  // a section's name between rows (never focused)
         }
+
+        /// <summary>A section's name between the rows (skipped by the focus: it's never enabled).</summary>
+        private static Row Heading(string name) { return new Row { Label = name, Heading = true, Enabled = () => false }; }
 
         // typing your name
         private bool _typing;
@@ -355,14 +359,21 @@ namespace UltraPuck.Game
                     _rows.Add(Switch("Show FPS", () => Settings.ShowFps, v => Settings.ShowFps = v, "A small frame-rate number in the top-left corner."));
                     _rows.Add(Switch("Show speed", () => Settings.ShowSpeed, v => Settings.ShowSpeed = v, "Your player's speed in km/h, in the top-left corner under the FPS."));
                     _rows.Add(Slider("UI size", () => (Settings.UiScale - 0.6f) / 1.4f, v => Settings.UiScale = 0.6f + v * 1.4f, v => Mathf.RoundToInt((0.6f + v * 1.4f) * 100f) + "%"));
-                    _rows.Add(Switch("Puck trail", () => Settings.PuckTrail, v => Settings.PuckTrail = v));
-                    _rows.Add(Switch("Puck glow", () => Settings.PuckGlow, v => Settings.PuckGlow = v, "A bright glow round the puck, so it's easier to see."));
+                    _rows.Add(Switch("Other players' arenas", () => Settings.OtherArenas, v => Settings.OtherArenas = v,
+                        "Online: see the host's custom arena (downloaded from them the first time). Off: you see the plain rink."));
+                    // what makes the players and the puck easier to see
+                    _rows.Add(Heading("Visibility"));
+                    _rows.Add(Switch("Wedge outline", () => Settings.WedgeOutline, v => Settings.WedgeOutline = v,
+                        "A dark outline round the arrow at the front of every player (where they face, and where they pick the puck up)."));
                     _rows.Add(Switch("Player glow", () => Settings.PlayerGlow, v => Settings.PlayerGlow = v, "A glow round your own player, so you're easier to find."));
                     _rows.Add(Switch("Head marker", () => Settings.HeadMarker, v => Settings.HeadMarker = v, "A small arrow over your own player, so you're easier to find."));
                     _rows.Add(Switch("Coloured name tag", () => Settings.ColouredNameTag, v => Settings.ColouredNameTag = v, "Your own name on a tag in your team's colour."));
+                    _rows.Add(Switch("Puck trail", () => Settings.PuckTrail, v => Settings.PuckTrail = v));
+                    _rows.Add(Switch("Puck glow", () => Settings.PuckGlow, v => Settings.PuckGlow = v, "A bright glow round the puck, so it's easier to see."));
                     _rows.Add(Switch("Puck ping", () => Settings.PuckPing, v => Settings.PuckPing = v, "A ring spreads out from the puck now and then, so it's easier to see."));
-                    _rows.Add(Switch("Other players' arenas", () => Settings.OtherArenas, v => Settings.OtherArenas = v,
-                        "Online: see the host's custom arena (downloaded from them the first time). Off: you see the plain rink."));
+                    _rows.Add(Slider("Aim line", () => Settings.AimLine, v => Settings.AimLine = v,
+                        v => v < 0.01f ? "Off" : Mathf.RoundToInt(v * 100f) + "%",
+                        "How long the shot aim line is while you have the puck. 100% is the original length."));
                     break;
                 case 1:
                     _rows.Add(new Row
@@ -402,9 +413,6 @@ namespace UltraPuck.Game
                         "How far charge zoom may pull back from the normal view.");
                     cz.Enabled = () => Settings.ChargeZoom && Settings.FollowCamera;
                     _rows.Add(cz);
-                    _rows.Add(Slider("Aim line", () => Settings.AimLine, v => Settings.AimLine = v,
-                        v => v < 0.01f ? "Off" : Mathf.RoundToInt(v * 100f) + "%",
-                        "How long the shot aim line is while you have the puck. 100% is the original length."));
                     _rows.Add(Switch("Swap rock line", () => Settings.RockLine, v => Settings.RockLine = v,
                         "A faint dotted line from you to your Swap rock while it's on the ice."));
                     break;
@@ -1418,7 +1426,7 @@ namespace UltraPuck.Game
             for (var i = _first; i < last; i++)
             {
                 var r = new Rect(x + 30f, rowsTop + (i - _first) * (rowH + 8f), rowW, rowH);
-                Ui.Box(r, Ui.Row, 12f);
+                if (!_rows[i].Heading) Ui.Box(r, Ui.Row, 12f);
             }
             if (_focus >= _first && _focus < last) Ui.Box(new Rect(x + 30f, _focusY, rowW, rowH), Ui.RowFocus, 12f); // (scrolled out of view: no highlight)
 
@@ -1685,6 +1693,13 @@ namespace UltraPuck.Game
 
         private void DrawRow(Row row, Rect r, bool focused, bool pause, Vector2 mouse)
         {
+            if (row.Heading)
+            {
+                // a section's name, bottom-left of its space, with a thin line under it
+                Ui.Label(new Rect(r.x + 8f, r.y, r.width - 16f, r.height - 6f), row.Label, Ui.Font(19, true, TextAnchor.LowerLeft), Ui.TextDim);
+                Ui.Box(new Rect(r.x + 8f, r.yMax - 4f, r.width - 16f, 2f), new Color(1f, 1f, 1f, 0.14f), 1f);
+                return;
+            }
             var enabled = row.Enabled();
             var textCol = enabled ? (focused ? Ui.Text : new Color(1f, 1f, 1f, 0.8f)) : new Color(1f, 1f, 1f, 0.3f);
             // TakeClick: once per frame, so Layout + Repaint can't double-fire a button. Not while listening for a

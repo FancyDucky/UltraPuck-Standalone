@@ -224,6 +224,9 @@ namespace UltraPuck.Game
 
         // Double Agent's disguise: the body and arrow drawn in the other team's colours, shifting back to the own ones
         private readonly Mesh _fillMesh, _frontMesh;
+        // Settings.WedgeOutline: an outline round the wedge (-1: not looked at yet)
+        private GameObject _wedgeOutline;
+        private int _outlineShown = -1;
         private Mesh _symbolMesh;
         // their own colours (Paint): the body on their team and its lighter arrow, and the symbol
         private Color _ownBody, _ownFront, _accent = Color.white;
@@ -353,6 +356,7 @@ namespace UltraPuck.Game
             // facing marker: a big arrowhead at the front in a light team tint, easy to read on the dark rink
             _frontMesh = Draw.Triangle(new Vector2(radius * 1.8f, 0f), new Vector2(radius * 0.6f, radius * 0.7f), new Vector2(radius * 0.6f, -radius * 0.7f), Palette.TeamTint(team));
             Draw.Make("Front", _body, _frontMesh, 8);
+            BuildWedgeOutline(radius);
             _flashMesh = Draw.Disc(radius, Color.clear);
             _flash = Draw.Make("Flash", _unsquash, _flashMesh, 12).gameObject;
             _flash.SetActive(false);
@@ -464,8 +468,25 @@ namespace UltraPuck.Game
             _haloMesh.colors = cols;
         }
 
+        /// <summary>
+        /// Graphics > Visibility > Wedge outline: a dark outline round the wedge as drawn (and as the game checks it), a
+        /// thin white edge along it (over the arrow's edge, as in the owner's pick).
+        /// </summary>
+        private void BuildWedgeOutline(float r)
+        {
+            var wedge = new List<Vector2> { new Vector2(r * 1.8f, 0f), new Vector2(r * 0.6f, r * 0.7f), new Vector2(r * 0.6f, -r * 0.7f) };
+            _wedgeOutline = new GameObject("WedgeOutline");
+            _wedgeOutline.transform.SetParent(_body, false);
+            // (0.26 wide: reaches 0.13 of a radius past the wedge, as far as a pick-up does, Tuning.WedgeReach)
+            Draw.Make("Dark", _wedgeOutline.transform, Draw.Line(wedge, true, r * 0.26f, new Color(0f, 0f, 0f, 0.9f)), 6);
+            Draw.Make("Edge", _wedgeOutline.transform, Draw.Line(wedge, true, r * 0.07f, Color.white), 9);
+            _wedgeOutline.SetActive(false);
+        }
+
         public void Disguise(float own, float rage = 0f, float counter = 0f)
         {
+            var outline = Settings.WedgeOutline ? 1 : 0;
+            if (outline != _outlineShown) { _wedgeOutline.SetActive(outline == 1); _outlineShown = outline; }
             own = Mathf.Clamp01(own);
             rage = Mathf.Clamp01(rage);
             counter = Mathf.Clamp01(counter);

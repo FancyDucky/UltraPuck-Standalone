@@ -114,7 +114,7 @@ namespace UltraPuck.Core
         /// long; each piece stands <see cref="StoneLife"/> and then crumbles.
         /// </summary>
         public Fix StoneLife = Fix.FromInt(11), StoneLength = Fix.FromInt(45), StoneLayTime = Fix.Ratio(9, 2), StoneSpacing = Fix.Ratio(4, 5), StoneGap = Fix.Ratio(9, 10);
-        public Fix ShotPickupDelay = Fix.Ratio(1, 5);
+        public Fix ShotPickupDelay = Fix.Ratio(9, 50);
         /// <summary>Checking the carrier knocks the puck loose: how fast it pops out, and how long the checker must wait to grab it.</summary>
         public Fix KnockLooseSpeed = Fix.FromInt(4), CheckerPickupDelay = Fix.Ratio(1, 4);
         /// <summary>How hard a Puck Gun shot knocks the puck.</summary>
@@ -185,6 +185,11 @@ namespace UltraPuck.Core
         /// and this wide either side. A loose puck touching it is picked up, like touching the body.
         /// </summary>
         public Fix WedgeTip = Fix.Ratio(9, 5), WedgeBack = Fix.Ratio(3, 5), WedgeHalfWidth = Fix.Ratio(7, 10);
+        /// <summary>
+        /// Picking a loose puck (or rock) up with the wedge reaches this many radii past the wedge all round: as far as
+        /// the wedge outline is drawn (Settings > Graphics > Visibility), so the tip can't pass through the puck.
+        /// </summary>
+        public Fix WedgeReach = Fix.Ratio(13, 100);
         public bool WedgePickup = true;
         /// <summary>
         /// Friendly Fire: a teammate touching your wedge while you hold charge/brake is picked up; they're thrown exactly

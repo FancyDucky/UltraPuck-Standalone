@@ -2743,7 +2743,8 @@ namespace UltraPuck.Core
         private readonly int[] _pushOrder = new int[8];
         private readonly Fix[] _pushD = new Fix[8];
 
-        private bool OnWedge(PlayerState p, FixVec2 puck) { return OnWedge(p, puck, T.PuckRadius); }
+        /// <summary>Picking up: the puck touches the wedge, with <see cref="Tuning.WedgeReach"/> to spare.</summary>
+        private bool OnWedge(PlayerState p, FixVec2 puck) { return OnWedge(p, puck, T.PuckRadius + RadiusOf(p) * T.WedgeReach); }
 
         /// <summary>Whether a circle of radius <paramref name="pr"/> at <paramref name="at"/> touches the player's wedge.</summary>
         private bool OnWedge(PlayerState p, FixVec2 at, Fix pr)
@@ -4496,7 +4497,8 @@ namespace UltraPuck.Core
                     var d2 = (rk.Pos - p.Pos).SqrLength;
                     if (p.NoPickup > Fix.Zero || p.Flung > Fix.Zero) continue;
                     // (an extra puck under the Wedge-only rule: the wedge only, like the puck)
-                    if (T.WedgeOnly && rk.Puck ? !OnWedgeRock(p, rk.Pos, RockR(rk)) : d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, RockR(rk)))) continue;
+                    var reach = RockR(rk) + RadiusOf(p) * T.WedgeReach; // (a little past the wedge, like the puck)
+                    if (T.WedgeOnly && rk.Puck ? !OnWedgeRock(p, rk.Pos, reach) : d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, reach))) continue;
                     if (best < 0 || d2 < bestD) { best = i; bestD = d2; ties = 1; }
                     else if (d2 == bestD && s.NextRandom() % (uint)(++ties) == 0) best = i;
                 }

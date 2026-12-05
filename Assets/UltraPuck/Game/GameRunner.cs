@@ -1944,6 +1944,10 @@ namespace UltraPuck.Game
                 _menus.Tab = 0;
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return Shot("settings-graphics");
+                // further down: the Visibility section
+                _menus.ShotFocus("Puck ping");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("settings-visibility");
                 _menus.Tab = 1;
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return Shot("settings-gameplay");
@@ -2142,6 +2146,31 @@ namespace UltraPuck.Game
                 yield return Shot("glow-play");
                 Settings.ShotGlows = false;
                 _shotNoInput = false;
+                GoMainMenu();
+            }
+
+            if (want("wedges"))
+            {
+                // Settings > Graphics > Visibility > Wedge outline: off and on in a match (shown only, nothing saved)
+                _local.Slots.Clear();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 0, Colour = 0, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return null;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(1.2f);
+                for (var k = 0; k < 2; k++)
+                {
+                    Settings.ShotWedgeOutline = k; // (shown only: nothing saved)
+                    yield return new WaitForSecondsRealtime(0.15f);
+                    yield return Shot(k == 1 ? "wedge-outline" : "wedge-plain");
+                    yield return new WaitForSecondsRealtime(0.35f);
+                }
+                Settings.ShotWedgeOutline = -1;
                 GoMainMenu();
             }
 

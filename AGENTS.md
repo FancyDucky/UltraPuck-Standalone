@@ -89,6 +89,13 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.13 (Claude, 5 Dec 2026): **Graphics > Visibility section, Wedge outline, a little more wedge reach (protocol
+  139).** Settings rows can be section headings (`Menus.Heading`, never focused). Visibility holds Wedge outline, Player
+  glow, Head marker, Coloured name tag, Puck trail, Puck glow, Puck ping and Aim line (moved from Camera). Wedge outline
+  (`Settings.WedgeOutline`, display only, off by default; the owner's pick of five looks tried in game): a dark outline
+  with a thin white edge round the wedge as drawn (`PlayerView.BuildWedgeOutline`). Picking up with the wedge now reaches
+  0.13 of a radius past it all round (`Tuning.WedgeReach`, the outline's edge), puck and rocks; stealing and Friendly
+  Fire grabs unchanged. New defaults: Wedge outline on, Wavedash for everyone on, Aim line off (players who changed them keep theirs). A shot can be picked up again by its shooter after 0.18 s (`Tuning.ShotPickupDelay`, was 0.2). Test `TheWedgeReachesALittlePastItsTip`; screenshot scene `wedges`.
 - 0.2.12 (Claude, 5 Dec 2026): **Card grids for menus, Chaos tab and starting chaos cards, controller fixes, final-goal
   celebration, bot names and defence (protocol 138).** "Toggle cards" and the new "Starting chaos cards" open the free
   play card grid (`CardScreen.OpenGrid`, kinds 1 / 2; `Menus.Page.Grid` hands input over, `MenusInput()` keeps `Menu()`
