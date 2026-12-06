@@ -1881,34 +1881,6 @@ namespace UltraPuck.Game
             for (var k = 0; k < s.Rocks.Length; k++)
             {
                 var rk = s.Rocks[k];
-                if (rk.Puck)
-                {
-                    // an extra puck: the puck's look (edge, fill, soft glow), a shadow under it
-                    var pfill = Dress != null ? Dress.Puck : Palette.Puck;
-                    var pedge = Dress != null ? Dress.PuckEdge : Palette.PuckEdge;
-                    var pkey = "Puck_" + Mathf.RoundToInt(puckRadius * 1000f) + "_" + ColorUtility.ToHtmlStringRGB(pfill) + ColorUtility.ToHtmlStringRGB(pedge);
-                    while (_pool.Count <= k) { _pool.Add(null); _keys.Add(""); }
-                    if (_pool[k] == null || _keys[k] != pkey)
-                    {
-                        if (_pool[k] != null) Object.Destroy(_pool[k]);
-                        var pgo = new GameObject(pkey);
-                        pgo.transform.SetParent(_parent, false);
-                        Draw.Make("Shadow", pgo.transform, Draw.Disc(puckRadius * 1.05f, Palette.Shadow), 7).transform.localPosition = new Vector3(puckRadius * 0.15f, -puckRadius * 0.28f, 0f);
-                        Draw.Make("Glow", pgo.transform, Draw.SoftDisc(puckRadius * 1.6f, new Color(1f, 1f, 1f, 0.3f), Palette.Clear(Color.white)), 31);
-                        Draw.Make("Halo", pgo.transform, Draw.SoftDisc(puckRadius * PuckView.PuckHaloSize, PuckView.PuckHaloColour, Palette.Clear(PuckView.PuckHaloColour)), 5);
-                        Draw.Make("Edge", pgo.transform, Draw.Disc(puckRadius, pedge), 32);
-                        Draw.Make("Fill", pgo.transform, Draw.Disc(puckRadius * 0.68f, pfill), 33);
-                        while (_dims.Count <= k) _dims.Add(null);
-                        _dims[k] = null;
-                        _pool[k] = pgo;
-                        _keys[k] = pkey;
-                    }
-                    _pool[k].SetActive(true);
-                    _pool[k].transform.localPosition = new Vector3(rk.Pos.X.ToFloat(), rk.Pos.Y.ToFloat(), 0f);
-                    var ph = _pool[k].transform.Find("Halo");
-                    if (ph != null && ph.gameObject.activeSelf != Settings.PuckGlow) ph.gameObject.SetActive(Settings.PuckGlow);
-                    continue;
-                }
                 var owner = rk.Owner;
                 var symbol = owner >= 0 ? symbolOf(owner) : 0;
                 var col = owner >= 0 && owner < s.Players.Length ? colourOf(owner) : new Color(0.35f, 0.35f, 0.4f);

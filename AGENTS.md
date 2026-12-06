@@ -89,6 +89,17 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.17 (Claude, 5 Dec 2026): **Extra pucks are full pucks; full charge with Shoot; RAGE 7x (protocol 143).** More Pucks no
+  longer uses rocks (`Rock.Puck`/`Touch` gone): `GameState.ExtraPucks` is a `PuckSlot[]` holding everything per puck (carrier,
+  PassFrom, Cannon, Stone/Ice laying incl. new `IceLayTrail`, hidden, touches as `Held1/2`, portal, ShotSpeed). The puck being
+  worked on is always the one in the puck fields: `Simulation.In/Out` trade an extra one in (`GameState.SwapPuck`), and
+  `PuckOf(s, i)` finds a player's own. Step runs Control, MovePuck, goals/touches and per-tick puck timers once per puck;
+  checks, Shockwave, Puck Gun, Enrage, KnockOut swap in the hit player's puck; a goal by an extra puck makes it the puck
+  (`_extraScored`). `LayIce`/`LayStones` are per puck, melting/crumbling once. `BouncePucks`: pucks bounce off each other.
+  One puck per player (pickup/steal skip holders of another). Bots think with their puck swapped in (`Route`). Drawing:
+  `GameRunner.DrawPuck` for the puck and `_extraPucks` views. Full-charge Stone Wall / Cannon Ball no longer need `released`.
+  `RageKnock` 7, `RageHitHarder` 1. Tests `ExtraPucksWorkLikeThePuck`, `ExtraPucksGoWithTheHandOver`,
+  `FullChargeFiredWithShootStillCounts`; shot scene "extrapucks". Not yet played online.
 - 0.2.16 (Claude, 5 Dec 2026): **Counter stun, Puck Gun RAGE, Loyal teammates keep the puck (protocol 141).** `Countered(s, q, by)`
   now stuns whoever was turned back for `Tuning.CounterStun` (1 s; Stun = a quarter of the control, no dash). The other team's
   Puck Gun hit calls `Enrage(..., T.RageGunPart)` (a quarter of a check; `Enrage` takes an optional part). `LoyalTo(s, by, j)`:

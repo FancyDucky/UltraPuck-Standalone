@@ -38,6 +38,8 @@ namespace UltraPuck.Game
         private Transform _entities;
         private readonly List<PlayerView> _players = new List<PlayerView>();
         private PuckView _puck;
+        /// <summary>More Pucks: the extra pucks, drawn just like the puck.</summary>
+        private readonly List<PuckView> _extraPucks = new List<PuckView>();
         private Camera _cam;
         private Hud _hud;
         private Celebration _celebration;
@@ -2334,6 +2336,50 @@ namespace UltraPuck.Game
                 yield return Shot("stone-1");
                 yield return new WaitForSecondsRealtime(0.3f);
                 yield return Shot("stone-2");
+                _shotNoInput = false;
+                _shotWholeRink = false;
+                GoMainMenu();
+            }
+
+            if (want("extrapucks"))
+            {
+                // More Pucks: an extra puck shot at a full charge (Stone Wall, Ice Trail, Cannon Ball), another carried by
+                // the other team, the puck loose: all drawn the same
+                _shotWholeRink = true;
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _shotNoInput = true;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                if (_state.Players.Length > 1)
+                {
+                    foreach (var id in new[] { "ultrapuck.icetrail", "ultrapuck.stonewall", "ultrapuck.cannonball", "ultrapuck.morepucks", "ultrapuck.morepucks" })
+                    {
+                        var c = _cards != null ? _cards.ById(id) : null;
+                        if (c != null) _sim.GiveCard(_state, _state.Players[0], c.Index);
+                    }
+                    _cards.Recompute(_state);
+                    _sim.FaceOff(_state);
+                    while (_state.Phase == Phase.Countdown) yield return null;
+                    System.Func<double, double, FixVec2> at = (x, y) => new FixVec2(Fix.FromDecimal((decimal)x), Fix.FromDecimal((decimal)y));
+                    var me = _state.Players[0];
+                    var them = _state.Players[1];
+                    me.Pos = at(-12, -4); me.Vel = FixVec2.Zero; me.Facing = new FixVec2(Fix.One, Fix.Ratio(1, 5)).Normalized;
+                    them.Pos = at(6, 6); them.Vel = FixVec2.Zero;
+                    _state.Carrier = -1; _state.PuckPos = at(2, 8); _state.PuckVel = FixVec2.Zero;
+                    if (_state.ExtraPucks.Length >= 2)
+                    {
+                        _state.ExtraPucks[0].Carrier = 1; _state.ExtraPucks[0].Pos = them.Pos;
+                        _state.ExtraPucks[1].Carrier = 0; _state.ExtraPucks[1].Pos = me.Pos;
+                        me.Charge = Fix.One; // (let go next tick: a full-charge shot)
+                    }
+                    yield return new WaitForSecondsRealtime(0.35f);
+                    yield return Shot("extrapucks-1");
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    yield return Shot("extrapucks-2");
+                }
                 _shotNoInput = false;
                 _shotWholeRink = false;
                 GoMainMenu();
@@ -4968,6 +5014,50 @@ namespace UltraPuck.Game
             return true;
         }
 
+        /// <summary>
+        /// Draw one puck (the puck, or one of More Pucks' extra ones) between two moments: Invisible Shot's outline or
+        /// hiding, Cannon Ball's charge drawn into it, its team colour and trail. Returns where it's drawn.
+        /// </summary>
+        private Vector2 DrawPuck(PuckView view, PuckSlot pa, PuckSlot pb, float t, bool main, out int ghost)
+        {
+            var pa2 = V.Of(pa.Pos); var pb2 = V.Of(pb.Pos);
+            // Invisible Shot: hidden from a screen with only the other team on it; an outline for the shooter's
+            // team (and in replays, so everyone can follow it)
+            ghost = 0;
+            if (pb.Hidden > Fix.Zero && pb.HiddenTeam >= 0 && pb.Carrier < 0)
+            {
+                bool red, blue;
+                LocalTeams(out red, out blue);
+                var mine = pb.HiddenTeam == 0 ? red : blue;
+                var theirs = pb.HiddenTeam == 0 ? blue : red;
+                ghost = theirs && !mine && !_hud.Replay ? 2 : 1;
+            }
+            view.Ghost(ghost);
+            // Cannon Ball: energy drawn into the puck while its carrier charges
+            var absorb = 0f; var absorbFull = false; var absorbColour = Color.white;
+            var players = _drawPlayers;
+            if (pb.Carrier >= 0 && players != null && pb.Carrier < players.Length)
+            {
+                var cp = players[pb.Carrier];
+                if (cp.Stats.CannonBall > 0 && cp.Charge > Fix.Zero)
+                {
+                    // full is 1 plus Over Charge (as the sim has it)
+                    var top = Fix.One + Fix.Clamp(cp.Stats.OverCharge, Fix.Zero, Fix.FromInt(5));
+                    absorb = (cp.Charge / top).ToFloat(); absorbFull = cp.Charge >= top; absorbColour = Palette.Team(cp.Team);
+                }
+            }
+            if (main && _shotAbsorb > 0f) { absorb = Mathf.Min(1f, _shotAbsorb); absorbFull = _shotAbsorb >= 1f; absorbColour = Palette.Team(0); }
+            view.Absorb(absorb, absorbFull, absorbColour);
+            // a puck that just jumped (face-off) shouldn't slide across the rink
+            var at = (pb2 - pa2).sqrMagnitude > 4f ? pb2 : Vector2.Lerp(pa2, pb2, t);
+            view.Look(_rink != null ? _rink.Dress : null);
+            view.Show(at, pb.PuckTeam);
+            return at;
+        }
+
+        /// <summary>The players of the moment being drawn (for <see cref="DrawPuck"/>).</summary>
+        private PlayerState[] _drawPlayers;
+
         /// <summary>Where the replay's puck(s) and players are drawn (the HUD fades the scorer's banner over them).</summary>
         private void ReplayCover(GameState a, GameState b, float t)
         {
@@ -4977,7 +5067,7 @@ namespace UltraPuck.Game
             System.Func<FixVec2, FixVec2, Vector2> mix = (p, q) => Vector2.Lerp(V.Of(p), V.Of(q), t);
             list.Add(mix(a.PuckPos, b.PuckPos));
             for (var i = 0; i < a.Players.Length && i < b.Players.Length; i++) list.Add(mix(a.Players[i].Pos, b.Players[i].Pos));
-            for (var i = 0; i < a.Rocks.Length && i < b.Rocks.Length; i++) if (a.Rocks[i].Puck) list.Add(mix(a.Rocks[i].Pos, b.Rocks[i].Pos));
+            for (var i = 0; i < a.ExtraPucks.Length && i < b.ExtraPucks.Length; i++) list.Add(mix(a.ExtraPucks[i].Pos, b.ExtraPucks[i].Pos));
         }
 
         /// <summary>A person on this PC (not a bot) who's charging a shot: the goal they're attacking and how far charged (0..1, Over Charge doesn't add).</summary>
@@ -5606,47 +5696,35 @@ namespace UltraPuck.Game
                 _shake = Mathf.Max(_shake, 0.7f);
             }
             _puck.Visible(b.Phase != Phase.Scored);
-            // Invisible Shot: hidden from a screen with only the other team on it; an outline for the shooter's
-            // team (and in replays, so everyone can follow it)
-            var ghost = 0;
-            if (b.PuckHidden > Fix.Zero && b.PuckHiddenTeam >= 0 && b.Carrier < 0)
-            {
-                bool red, blue;
-                LocalTeams(out red, out blue);
-                var mine = b.PuckHiddenTeam == 0 ? red : blue;
-                var theirs = b.PuckHiddenTeam == 0 ? blue : red;
-                ghost = theirs && !mine && !_hud.Replay ? 2 : 1;
-            }
-            _puck.Ghost(ghost);
-            // Cannon Ball: energy drawn into the puck while its carrier charges
-            var absorb = 0f; var absorbFull = false; var absorbColour = Color.white;
-            if (b.Carrier >= 0 && b.Carrier < b.Players.Length)
-            {
-                var cp = b.Players[b.Carrier];
-                if (cp.Stats.CannonBall > 0 && cp.Charge > Fix.Zero)
-                {
-                    // full is 1 plus Over Charge (as the sim has it)
-                    var top = Fix.One + Fix.Clamp(cp.Stats.OverCharge, Fix.Zero, Fix.FromInt(5));
-                    absorb = (cp.Charge / top).ToFloat(); absorbFull = cp.Charge >= top; absorbColour = Palette.Team(cp.Team);
-                }
-            }
-            if (_shotAbsorb > 0f) { absorb = Mathf.Min(1f, _shotAbsorb); absorbFull = _shotAbsorb >= 1f; absorbColour = Palette.Team(0); }
-            _puck.Absorb(absorb, absorbFull, absorbColour);
-            var puckAt = (pb2 - pa2).sqrMagnitude > 4f ? pb2 : Vector2.Lerp(pa2, pb2, t);
-            _puck.Look(_rink != null ? _rink.Dress : null);
             RinkNets(b);
             if (_rink != null) _rink.Settle();
             RefreshArena();
-            _puck.Show(puckAt, b.PuckTeam);
+            int ghost;
+            _drawPlayers = b.Players;
+            var puckAt = DrawPuck(_puck, a.MainPuck(), b.MainPuck(), t, true, out ghost);
+            // More Pucks: every extra puck drawn just like the puck
+            while (_extraPucks.Count < b.ExtraPucks.Length) _extraPucks.Add(new PuckView(_sim.T.PuckRadius.ToFloat(), _entities));
+            var extraAt = new Vector2[b.ExtraPucks.Length];
+            var extraGhost = new int[b.ExtraPucks.Length];
+            for (var k = 0; k < _extraPucks.Count; k++)
+            {
+                if (k >= b.ExtraPucks.Length) { _extraPucks[k].Visible(false); continue; }
+                _extraPucks[k].Visible(true);
+                var xb = b.ExtraPucks[k];
+                var xa = k < a.ExtraPucks.Length ? a.ExtraPucks[k] : xb;
+                extraAt[k] = DrawPuck(_extraPucks[k], xa, xb, t, false, out extraGhost[k]);
+            }
             // anything half way through a portal: cut at one, coming out of the other
             var wallHalf = _sim.T.WallThickness.ToFloat() * 0.5f;
             SwapTrails(b);
             _split.Begin();
             for (var i = 0; i < b.Players.Length && i < _players.Count; i++) _split.Show(_players[i].Root, b.Players[i].PortalVia, b, wallHalf);
             _split.Show(_puck.Root, b.PuckPortal, b, wallHalf);
+            for (var k = 0; k < b.ExtraPucks.Length && k < _extraPucks.Count; k++) _split.Show(_extraPucks[k].Root, b.ExtraPucks[k].Portal, b, wallHalf);
             for (var k = 0; k < b.Rocks.Length; k++) _split.Show(_rocks.At(k), b.Rocks[k].Carrier < 0 ? b.Rocks[k].PortalVia : 0, b, wallHalf);
             _split.End();
             if (b.Phase != Phase.Scored && ghost != 2) _hud.Under.Add(new Vector4(puckAt.x, puckAt.y, _sim.T.PuckRadius.ToFloat(), -1));
+            for (var k = 0; k < extraAt.Length; k++) if (extraGhost[k] != 2) _hud.Under.Add(new Vector4(extraAt[k].x, extraAt[k].y, _sim.T.PuckRadius.ToFloat(), -1));
             if (InMatch) MatchSounds(b); // the bots playing behind the menus are silent
         }
     }

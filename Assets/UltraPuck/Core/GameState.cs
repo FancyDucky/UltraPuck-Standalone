@@ -477,13 +477,32 @@ namespace UltraPuck.Core
         public Fix Life;
         /// <summary>Going through a portal: the Id of the portal it's in (0 = none).</summary>
         public int PortalVia;
-        /// <summary>
-        /// An extra puck (More Pucks chaos card) instead of a Swap rock: the puck's size, weight and glide, nobody's
-        /// (Owner -1), never runs out, and scores in a net like the puck. Back to the kick-off at every face-off.
-        /// </summary>
-        public bool Puck;
-        /// <summary>An extra puck: the last player who carried it (its goal is theirs if they're on the scoring team), or -1.</summary>
-        public int Touch;
+    }
+
+    /// <summary>
+    /// Everything about one puck. The puck being worked on lives in GameState's own puck fields (PuckPos, Carrier,
+    /// PassFrom, CannonTeam, ...); More Pucks' extra pucks wait here in <see cref="GameState.ExtraPucks"/>, and
+    /// <see cref="GameState.SwapPuck"/> trades one in, so every rule written for the puck works for them too.
+    /// </summary>
+    [Serializable]
+    public struct PuckSlot
+    {
+        public FixVec2 Pos, Vel;
+        public int Carrier, PuckTeam, Held1, Held2, TeamTouch0, TeamTouch1;
+        public Fix Hidden;
+        public int HiddenTeam, CannonTeam, CannonFrom;
+        public Fix IceLaying, IceAge;
+        public int IceTrail;
+        public Fix StoneLaying, StoneLeft;
+        public FixVec2 StoneTip, StoneDir;
+        public int PassFrom, Portal;
+        public Fix ShotSpeed;
+
+        /// <summary>A still, loose puck at <paramref name="at"/> that nobody has touched.</summary>
+        public static PuckSlot At(FixVec2 at)
+        {
+            return new PuckSlot { Pos = at, Carrier = -1, PuckTeam = -1, Held1 = -1, Held2 = -1, TeamTouch0 = -1, TeamTouch1 = -1, HiddenTeam = -1, CannonTeam = -1, CannonFrom = -1, PassFrom = -1 };
+        }
     }
 
     public enum Phase : byte
@@ -561,6 +580,8 @@ namespace UltraPuck.Core
         public Fix IceLaying;
         /// <summary>Ice Trail: how long ago the trail being laid was shot.</summary>
         public Fix IceAge;
+        /// <summary>Ice Trail: the number of the trail this puck is laying (0: none).</summary>
+        public int IceLayTrail;
         /// <summary>Ice Trail: number of the newest trail.</summary>
         public int IceTrails;
         /// <summary>Stone Wall: the walls standing, and the one being raised behind the puck (time and length left, its end, its way).</summary>
@@ -615,6 +636,50 @@ namespace UltraPuck.Core
         /// <summary>A Black Hole goal: where it is, and how long it keeps swallowing anyone who reaches it.</summary>
         public FixVec2 HoleAt;
         public Fix HoleTime;
+        /// <summary>
+        /// More Pucks: the extra pucks (everything about each, as for the puck). The puck fields above are the one being
+        /// worked on; <see cref="SwapPuck"/> trades an extra one in and out again.
+        /// </summary>
+        public PuckSlot[] ExtraPucks = new PuckSlot[0];
+
+        /// <summary>The puck fields as a <see cref="PuckSlot"/>.</summary>
+        public PuckSlot MainPuck()
+        {
+            return new PuckSlot
+            {
+                Pos = PuckPos, Vel = PuckVel, Carrier = Carrier, PuckTeam = PuckTeam, Held1 = Touch1, Held2 = Touch2,
+                TeamTouch0 = TeamTouch0, TeamTouch1 = TeamTouch1, Hidden = PuckHidden, HiddenTeam = PuckHiddenTeam,
+                CannonTeam = CannonTeam, CannonFrom = CannonFrom, IceLaying = IceLaying, IceAge = IceAge, IceTrail = IceLayTrail,
+                StoneLaying = StoneLaying, StoneLeft = StoneLeft, StoneTip = StoneTip, StoneDir = StoneDir,
+                PassFrom = PassFrom, Portal = PuckPortal, ShotSpeed = ShotSpeed,
+            };
+        }
+
+        /// <summary>Put <paramref name="p"/> in the puck fields.</summary>
+        public void SetMainPuck(PuckSlot p)
+        {
+            PuckPos = p.Pos; PuckVel = p.Vel; Carrier = p.Carrier; PuckTeam = p.PuckTeam; Touch1 = p.Held1; Touch2 = p.Held2;
+            TeamTouch0 = p.TeamTouch0; TeamTouch1 = p.TeamTouch1; PuckHidden = p.Hidden; PuckHiddenTeam = p.HiddenTeam;
+            CannonTeam = p.CannonTeam; CannonFrom = p.CannonFrom; IceLaying = p.IceLaying; IceAge = p.IceAge; IceLayTrail = p.IceTrail;
+            StoneLaying = p.StoneLaying; StoneLeft = p.StoneLeft; StoneTip = p.StoneTip; StoneDir = p.StoneDir;
+            PassFrom = p.PassFrom; PuckPortal = p.Portal; ShotSpeed = p.ShotSpeed;
+        }
+
+        /// <summary>Trade extra puck <paramref name="k"/> with the puck fields (doing it again trades them back).</summary>
+        public void SwapPuck(int k)
+        {
+            var was = MainPuck();
+            SetMainPuck(ExtraPucks[k]);
+            ExtraPucks[k] = was;
+        }
+
+        /// <summary>The extra puck player <paramref name="i"/> carries, or -1 (the puck fields' one isn't counted).</summary>
+        public int ExtraCarriedBy(int i)
+        {
+            if (i < 0) return -1;
+            for (var k = 0; k < ExtraPucks.Length; k++) if (ExtraPucks[k].Carrier == i) return k;
+            return -1;
+        }
 
         public GameState Clone()
         {
@@ -630,6 +695,7 @@ namespace UltraPuck.Core
             s.Stones = (Stone[])Stones.Clone();
             s.Portals = (Portal[])Portals.Clone();
             s.PortalShots = (Shot[])PortalShots.Clone();
+            s.ExtraPucks = (PuckSlot[])ExtraPucks.Clone();
             return s;
         }
 
@@ -651,13 +717,21 @@ namespace UltraPuck.Core
             Mix(ref h, PuckPos); Mix(ref h, PuckVel); Mix(ref h, PassFrom); Mix(ref h, KickOffTurn); Mix(ref h, Purifications); foreach (var a in Always) Mix(ref h, a); Mix(ref h, MapNow); Mix(ref h, MapMoved ? 1 : 0); Mix(ref h, MapChanges);
             foreach (var sh in Shots) { Mix(ref h, sh.Pos); Mix(ref h, sh.Vel); Mix(ref h, sh.Owner); Mix(ref h, sh.Life); }
             foreach (var py in Pylons) { Mix(ref h, py.Pos); Mix(ref h, py.Vel); Mix(ref h, py.Team); Mix(ref h, py.Radius); }
-            foreach (var rk in Rocks) { Mix(ref h, rk.Pos); Mix(ref h, rk.Vel); Mix(ref h, rk.Owner); Mix(ref h, rk.Carrier); Mix(ref h, rk.Life); Mix(ref h, rk.PortalVia); Mix(ref h, rk.Puck ? 1 : 0); Mix(ref h, rk.Touch); }
+            foreach (var rk in Rocks) { Mix(ref h, rk.Pos); Mix(ref h, rk.Vel); Mix(ref h, rk.Owner); Mix(ref h, rk.Carrier); Mix(ref h, rk.Life); Mix(ref h, rk.PortalVia); }
             foreach (var po in Portals) { Mix(ref h, po.Pos); Mix(ref h, po.Normal); Mix(ref h, po.Owner); Mix(ref h, po.Colour); Mix(ref h, po.Wall); Mix(ref h, po.At); Mix(ref h, po.Uses); Mix(ref h, po.Id); }
             foreach (var sh in PortalShots) { Mix(ref h, sh.Pos); Mix(ref h, sh.Vel); Mix(ref h, sh.Owner); Mix(ref h, sh.Life); Mix(ref h, sh.Kind); }
             Mix(ref h, PortalsMade); Mix(ref h, PuckPortal); Mix(ref h, CarryOn ? 1 : 0); Mix(ref h, CarryPercent); Mix(ref h, KnockPercent); Mix(ref h, ShotSpeed); Mix(ref h, PuckKnocks); Mix(ref h, PuckKnockSpeed); Mix(ref h, HoleAt); Mix(ref h, HoleTime);
             Mix(ref h, IceLaying); Mix(ref h, IceAge); Mix(ref h, IceTrails);
             Mix(ref h, CannonFrom); Mix(ref h, StoneLaying); Mix(ref h, StoneLeft); Mix(ref h, StoneTip); Mix(ref h, StoneDir); Mix(ref h, StoneWalls);
             foreach (var st in Stones) { Mix(ref h, st.A); Mix(ref h, st.B); Mix(ref h, st.Life); Mix(ref h, st.Wall); }
+            Mix(ref h, IceLayTrail);
+            foreach (var x in ExtraPucks)
+            {
+                Mix(ref h, x.Pos); Mix(ref h, x.Vel); Mix(ref h, x.Carrier); Mix(ref h, x.PuckTeam); Mix(ref h, x.Held1); Mix(ref h, x.Held2);
+                Mix(ref h, x.TeamTouch0); Mix(ref h, x.TeamTouch1); Mix(ref h, x.Hidden); Mix(ref h, x.HiddenTeam); Mix(ref h, x.CannonTeam); Mix(ref h, x.CannonFrom);
+                Mix(ref h, x.IceLaying); Mix(ref h, x.IceAge); Mix(ref h, x.IceTrail); Mix(ref h, x.StoneLaying); Mix(ref h, x.StoneLeft); Mix(ref h, x.StoneTip); Mix(ref h, x.StoneDir);
+                Mix(ref h, x.PassFrom); Mix(ref h, x.Portal); Mix(ref h, x.ShotSpeed);
+            }
             foreach (var ice in Ice) { Mix(ref h, ice.Pos); Mix(ref h, ice.Trail); Mix(ref h, ice.Team); Mix(ref h, ice.Slow); Mix(ref h, ice.Melt); Mix(ref h, ice.Laying ? 1 : 0); }
             foreach (var sc in Score) Mix(ref h, sc);
             foreach (var r in TeamRounds) Mix(ref h, r);

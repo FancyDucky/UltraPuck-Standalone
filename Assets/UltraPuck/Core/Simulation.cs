@@ -118,12 +118,15 @@ namespace UltraPuck.Core
             s.MapChanges++;
             s.Stones = new Stone[0]; s.StoneLaying = Fix.Zero; s.StoneLeft = Fix.Zero;
             s.Portals = new Portal[0]; s.PortalShots = new Shot[0]; s.PuckPortal = 0;
-            s.Ice = new IcePoint[0]; s.IceLaying = Fix.Zero;
+            s.Ice = new IcePoint[0]; s.IceLaying = Fix.Zero; s.IceLayTrail = 0;
             s.Shots = new Shot[0];
             s.HoleTime = Fix.Zero;
-            var rocks = new System.Collections.Generic.List<Rock>();
-            foreach (var rk in s.Rocks) if (rk.Puck) rocks.Add(rk);
-            if (rocks.Count != s.Rocks.Length) s.Rocks = rocks.ToArray();
+            s.Rocks = new Rock[0];
+            for (var k = 0; k < s.ExtraPucks.Length; k++)
+            {
+                s.ExtraPucks[k].Portal = 0; s.ExtraPucks[k].StoneLaying = Fix.Zero; s.ExtraPucks[k].StoneLeft = Fix.Zero;
+                s.ExtraPucks[k].IceLaying = Fix.Zero; s.ExtraPucks[k].IceTrail = 0;
+            }
             Use(s);
         }
 
@@ -140,9 +143,52 @@ namespace UltraPuck.Core
         /// <summary>More Pucks stacks to this many extra pucks (three on the ice); past it, it isn't offered.</summary>
         public const int MaxExtraPucks = 2;
 
-        private Fix RockR(Rock rk) { return rk.Puck ? T.PuckRadius : T.RockRadius; }
-        private Fix RockW(Rock rk) { return rk.Puck ? Fix.One : T.RockWeight; }
-        private Fix RockDragOf(Rock rk) { return rk.Puck ? T.PuckDrag : T.RockDrag; }
+        // Every puck the same: the puck being worked on is always the one in GameState's puck fields. The rules written for
+        // the puck run for each extra puck by trading it in (In) and back out again (Out), so every card works on all of them.
+
+        /// <summary>How many extra pucks are traded into the puck fields right now (0: the puck itself is there).</summary>
+        private int _extraIn;
+        /// <summary>A goal went in with an extra puck traded in: once it's traded back out, it becomes the puck (it's the one in the net).</summary>
+        private bool _extraScored;
+
+        /// <summary>Trade extra puck <paramref name="k"/> into the puck fields (k below 0: nothing to do).</summary>
+        private void In(GameState s, int k)
+        {
+            if (k < 0) return;
+            s.SwapPuck(k);
+            _extraIn++;
+        }
+
+        /// <summary>Trade extra puck <paramref name="k"/> back out (after <see cref="In"/>).</summary>
+        private void Out(GameState s, int k)
+        {
+            if (k < 0) return;
+            s.SwapPuck(k);
+            _extraIn--;
+            if (_extraIn == 0 && _extraScored) { _extraScored = false; s.SwapPuck(k); } // the one that went in is the puck now
+        }
+
+        /// <summary>The extra puck to trade in so player <paramref name="i"/>'s puck is in the puck fields (-1: it's there already, or they have none).</summary>
+        private static int PuckOf(GameState s, int i)
+        {
+            return i < 0 || s.Carrier == i ? -1 : s.ExtraCarriedBy(i);
+        }
+
+        /// <summary>Player <paramref name="i"/> lets go of whatever puck they hold, where it is (and any pass of theirs ends).</summary>
+        private static void DropPucks(GameState s, int i, bool passesToo, FixVec2 vel, bool setVel)
+        {
+            if (s.Carrier == i) { s.Carrier = -1; s.PassFrom = -1; if (setVel) s.PuckVel = vel; }
+            if (passesToo && s.PassFrom == i) s.PassFrom = -1;
+            for (var k = 0; k < s.ExtraPucks.Length; k++)
+            {
+                if (s.ExtraPucks[k].Carrier == i) { s.ExtraPucks[k].Carrier = -1; s.ExtraPucks[k].PassFrom = -1; if (setVel) s.ExtraPucks[k].Vel = vel; }
+                if (passesToo && s.ExtraPucks[k].PassFrom == i) s.ExtraPucks[k].PassFrom = -1;
+            }
+        }
+
+        private Fix RockR(Rock rk) { return T.RockRadius; }
+        private Fix RockW(Rock rk) { return T.RockWeight; }
+        private Fix RockDragOf(Rock rk) { return T.RockDrag; }
 
         /// <summary>
         /// The extra pucks: <paramref name="reset"/> (a kick-off) takes them all away and puts the right number back,
@@ -152,15 +198,9 @@ namespace UltraPuck.Core
         private void SyncExtraPucks(GameState s, bool reset)
         {
             var want = ExtraPucks(s);
-            var list = new System.Collections.Generic.List<Rock>();
-            var have = 0;
-            foreach (var rk in s.Rocks)
-            {
-                if (!rk.Puck) { list.Add(rk); continue; }
-                if (reset || have >= want) continue;
-                list.Add(rk);
-                have++;
-            }
+            var list = new System.Collections.Generic.List<PuckSlot>();
+            if (!reset) for (var k = 0; k < s.ExtraPucks.Length && k < want; k++) list.Add(s.ExtraPucks[k]);
+            var have = list.Count;
             // across the ice: square to the line from one net to the other
             FixVec2 g0 = FixVec2.Zero, g1 = FixVec2.Right;
             foreach (var g in Map.Goals) { var c = (g.Min + g.Max) / Fix.Two; if (g.Team == 0) g0 = c; else g1 = c; }
@@ -177,8 +217,7 @@ namespace UltraPuck.Core
                 if (Map.Inside(up) && Map.Inside(down) && RockFits(Map.PuckSpot, up, T.PuckRadius) && RockFits(Map.PuckSpot, down, T.PuckRadius))
                 {
                     s.PuckPos = up;
-                    list.Add(new Rock { Pos = down, Vel = FixVec2.Zero, Owner = -1, Carrier = -1, Life = Fix.One, Puck = true, Touch = -1 });
-                    s.Rocks = list.ToArray();
+                    s.ExtraPucks = new[] { PuckSlot.At(down) };
                     return;
                 }
             }
@@ -191,9 +230,9 @@ namespace UltraPuck.Core
                     var tryAt = Map.PuckSpot + across * (far * side);
                     if (Map.Inside(tryAt) && RockFits(Map.PuckSpot, tryAt, T.PuckRadius)) { at = tryAt; break; }
                 }
-                list.Add(new Rock { Pos = at, Vel = FixVec2.Zero, Owner = -1, Carrier = -1, Life = Fix.One, Puck = true, Touch = -1 });
+                list.Add(PuckSlot.At(at));
             }
-            if (reset || list.Count != s.Rocks.Length) s.Rocks = list.ToArray();
+            if (reset || list.Count != s.ExtraPucks.Length) s.ExtraPucks = list.ToArray();
         }
         public readonly Tuning T;
         /// <summary>
@@ -338,6 +377,7 @@ namespace UltraPuck.Core
                     if (had) s.TeamRounds[team]++;
                 }
             s.Carrier = -1;
+            for (var k = 0; k < s.ExtraPucks.Length; k++) s.ExtraPucks[k].Carrier = -1;
             s.Phase = Phase.Picking;
             s.PhaseTime = T.PickTime;
         }
@@ -804,9 +844,7 @@ namespace UltraPuck.Core
                 q.Cards = keep.ToArray();
                 q.Damage = Fix.Zero; q.SmashFlight = Fix.Zero; q.TechWindow = Fix.Zero; q.TechLock = Fix.Zero; q.SmashFirst = false;
             }
-            var rocks = new System.Collections.Generic.List<Rock>();
-            foreach (var rk in s.Rocks) if (!rk.Puck) rocks.Add(rk);
-            if (rocks.Count != s.Rocks.Length) s.Rocks = rocks.ToArray();
+            s.ExtraPucks = new PuckSlot[0]; // (More Pucks gone)
             s.Purifications++;
             if (s.MapNow != 0) MoveRink(s, 0); // (New Map undone: back to the match's own rink)
             Cards.Recompute(s);
@@ -864,7 +902,7 @@ namespace UltraPuck.Core
                     p.Vel = FixVec2.Zero;
                     p.Charge = Fix.Zero;
                     p.NoPickup = Fix.Max(p.NoPickup, T.CheckerPickupDelay);
-                    if (s.Carrier == i) { s.Carrier = -1; s.PassFrom = -1; }
+                    DropPucks(s, i, false, FixVec2.Zero, false);
                 }
             }
             if (changed && Cards != null) Cards.Recompute(s);
@@ -1053,7 +1091,7 @@ namespace UltraPuck.Core
             s.HoleTime = Fix.Zero;
             s.Shots = new Shot[0];
             s.Ice = new IcePoint[0];
-            s.IceLaying = Fix.Zero;
+            s.IceLaying = Fix.Zero; s.IceLayTrail = 0;
             s.Stones = new Stone[0];
             s.StoneLaying = Fix.Zero;
             s.Phase = Phase.Countdown;
@@ -1231,7 +1269,7 @@ namespace UltraPuck.Core
             if (s.Rocks.Length == 0) return;
             var keep = new System.Collections.Generic.List<Rock>();
             foreach (var rk in s.Rocks)
-                if (rk.Puck || (rk.Owner >= 0 && rk.Owner < s.Players.Length && s.Players[rk.Owner].Stats.Swap > 0)) keep.Add(rk); // (extra pucks stay)
+                if (rk.Owner >= 0 && rk.Owner < s.Players.Length && s.Players[rk.Owner].Stats.Swap > 0) keep.Add(rk);
             if (keep.Count != s.Rocks.Length) s.Rocks = keep.ToArray();
         }
 
@@ -1339,10 +1377,9 @@ namespace UltraPuck.Core
             // More Pucks: the extra pucks go to that team too, one each to the next nearest (same order: Double Agents
             // last, nobody raging). Nobody left to hold one: it waits loose, still, just beside the one with the puck.
             var taken = new System.Collections.Generic.List<int> { best };
-            for (var k = 0; k < s.Rocks.Length; k++)
+            for (var k = 0; k < s.ExtraPucks.Length; k++)
             {
-                var rk = s.Rocks[k];
-                if (!rk.Puck) continue;
+                var x = s.ExtraPucks[k];
                 var next = -1;
                 var nextD = Fix.Zero;
                 for (var agents = 0; agents < 2 && next < 0; agents++)
@@ -1352,13 +1389,13 @@ namespace UltraPuck.Core
                         var d = (s.Players[i].Pos - Map.PuckSpot).SqrLength;
                         if (next < 0 || d < nextD) { next = i; nextD = d; }
                     }
-                rk.Vel = FixVec2.Zero;
+                x.Vel = FixVec2.Zero;
                 if (next >= 0)
                 {
                     taken.Add(next);
-                    rk.Carrier = next;
-                    rk.Touch = next;
-                    rk.Pos = RockCarrySpot(s.Players[next], T.PuckRadius);
+                    x.Carrier = next;
+                    x.PuckTeam = team;
+                    x.Pos = CarrySpot(s.Players[next]);
                 }
                 else
                 {
@@ -1366,9 +1403,9 @@ namespace UltraPuck.Core
                     var side = new FixVec2(-c.Facing.Y, c.Facing.X);
                     var gap = RadiusOf(c) + T.PuckRadius + Fix.Ratio(3, 10);
                     foreach (var at in new[] { c.Pos + side * gap, c.Pos - side * gap })
-                        if (Map.Inside(at) && RockFits(c.Pos, at, T.PuckRadius)) { rk.Pos = at; break; }
+                        if (Map.Inside(at) && RockFits(c.Pos, at, T.PuckRadius)) { x.Pos = at; break; }
                 }
-                s.Rocks[k] = rk;
+                s.ExtraPucks[k] = x;
             }
         }
 
@@ -1380,6 +1417,7 @@ namespace UltraPuck.Core
         private void PuckDrill(GameState s, int i, byte drill)
         {
             var p = s.Players[i];
+            for (var k = 0; k < s.ExtraPucks.Length; k++) if (s.ExtraPucks[k].Carrier == i) s.ExtraPucks[k].Carrier = -1; // (an extra puck they hold is let go: one puck at a time)
             var had = s.Carrier;
             s.PassFrom = -1;
             s.CannonTeam = -1;
@@ -1518,8 +1556,7 @@ namespace UltraPuck.Core
             team &= 1;
             var p = s.Players[index];
             if (p.Team == team) return;
-            if (s.Carrier == index) { s.Carrier = -1; s.PassFrom = -1; s.PuckVel = p.Vel; }
-            if (s.PassFrom == index) s.PassFrom = -1;
+            DropPucks(s, index, true, p.Vel, true);
             foreach (var q in s.Players)
             {
                 if (q.HeldBy == index) { q.HeldBy = -1; q.HeldTime = Fix.Zero; }
@@ -1559,6 +1596,15 @@ namespace UltraPuck.Core
             s.LastGoalBy = Shift(s.LastGoalBy, index);
             s.LastAssist = Shift(s.LastAssist, index);
             s.CannonFrom = Shift(s.CannonFrom, index);
+            for (var k = 0; k < s.ExtraPucks.Length; k++)
+            {
+                var x = s.ExtraPucks[k];
+                x.Carrier = Shift(x.Carrier, index); x.PassFrom = Shift(x.PassFrom, index);
+                x.Held1 = Shift(x.Held1, index); x.Held2 = Shift(x.Held2, index);
+                x.TeamTouch0 = Shift(x.TeamTouch0, index); x.TeamTouch1 = Shift(x.TeamTouch1, index);
+                x.CannonFrom = Shift(x.CannonFrom, index);
+                s.ExtraPucks[k] = x;
+            }
             foreach (var p in players)
             {
                 // Friendly Fire: whoever they carried is let go
@@ -1576,7 +1622,6 @@ namespace UltraPuck.Core
                 var r = rk;
                 r.Owner = Shift(r.Owner, index);
                 r.Carrier = Shift(r.Carrier, index);
-                r.Touch = Shift(r.Touch, index);
                 rocks.Add(r);
             }
             s.Rocks = rocks.ToArray();
@@ -1678,7 +1723,16 @@ namespace UltraPuck.Core
 
             if (s.Phase == Phase.Scored && T.Replays) SkipVotes(s, inputs, dt);
             Disguises(s, dt);
-            for (var i = 0; i < s.Players.Length; i++) Control(s, i, InputOf(inputs, i), dt);
+            _extraIn = 0; _extraScored = false;
+            for (var i = 0; i < s.Players.Length; i++)
+            {
+                // with their own puck in the puck fields (an extra one, More Pucks), so carrying and shooting work the same
+                var input = InputOf(inputs, i);
+                var mine = T.FreePlay && ((input.Buttons & PlayerInput.ResetPuck) != 0 || input.Pick >= PlayerInput.PuckToMe) ? -1 : PuckOf(s, i);
+                In(s, mine);
+                Control(s, i, input, dt);
+                Out(s, mine);
+            }
 
             // the match clock (timed matches): runs while the puck is in play; level at zero: next goal wins
             if (T.TimeLimit > Fix.Zero && s.Phase == Phase.Play && !s.Overtime)
@@ -1746,13 +1800,24 @@ namespace UltraPuck.Core
                 MovePylons(s, sub);
                 MoveRocks(s, sub);
                 Bumps(s);
-                MovePuck(s, sub);
-                BouncePuckAndRocks(s); // rock ↔ puck (after both have moved)
+                for (var pk = -1; pk < s.ExtraPucks.Length; pk++)
+                {
+                    In(s, pk);
+                    MovePuck(s, sub);
+                    BouncePuckAndRocks(s); // rock ↔ puck (after both have moved)
+                    Out(s, pk);
+                }
+                if (s.ExtraPucks.Length > 0) BouncePucks(s);
                 MoveShots(s, sub);
                 if (s.PortalShots.Length > 0) MovePortalShots(s, sub);
-                TeamTouches(s);
-                if (s.Phase == Phase.Play) CheckGoal(s);
-                NoteTouch(s);
+                for (var pk = -1; pk < s.ExtraPucks.Length; pk++)
+                {
+                    In(s, pk);
+                    TeamTouches(s);
+                    if (s.Phase == Phase.Play) CheckGoal(s);
+                    NoteTouch(s);
+                    Out(s, pk);
+                }
             }
 
             // shots run out
@@ -1764,17 +1829,24 @@ namespace UltraPuck.Core
                 else for (var k = 0; k < alive.Count; k++) s.Shots[k] = alive[k];
             }
 
-            if (s.Ice.Length > 0 || s.IceLaying > Fix.Zero) Ice(s, dt);
-            if (s.Stones.Length > 0 || s.StoneLaying > Fix.Zero) Stones(s, dt);
+            for (var pk = -1; pk < s.ExtraPucks.Length; pk++)
+            {
+                In(s, pk);
+                if (s.IceLaying > Fix.Zero) LayIce(s, dt);
+                if (s.StoneLaying > Fix.Zero) LayStones(s, dt);
 
-            // Invisible Shot runs out (or ends once someone has the puck); a Cannon Ball ends once it's slowed down
-            if (s.PuckHidden > Fix.Zero) { s.PuckHidden -= dt; if (s.PuckHidden <= Fix.Zero || s.Carrier >= 0) { s.PuckHidden = Fix.Zero; s.PuckHiddenTeam = -1; } }
-            if (s.CannonTeam >= 0 && (s.Carrier >= 0 || s.PuckVel.SqrLength < T.ShotSpeed * T.ShotSpeed)) s.CannonTeam = -1;
+                // Invisible Shot runs out (or ends once someone has the puck); a Cannon Ball ends once it's slowed down
+                if (s.PuckHidden > Fix.Zero) { s.PuckHidden -= dt; if (s.PuckHidden <= Fix.Zero || s.Carrier >= 0) { s.PuckHidden = Fix.Zero; s.PuckHiddenTeam = -1; } }
+                if (s.CannonTeam >= 0 && (s.Carrier >= 0 || s.PuckVel.SqrLength < T.ShotSpeed * T.ShotSpeed)) s.CannonTeam = -1;
 
-            // the puck slows down on its own
-            s.PuckVel -= s.PuckVel * Fix.Min(Fix.One, T.PuckDrag * dt);
-            Momentum(s);
-            s.PuckVel = s.PuckVel.ClampLength(T.PuckMaxSpeed);
+                // the puck slows down on its own
+                s.PuckVel -= s.PuckVel * Fix.Min(Fix.One, T.PuckDrag * dt);
+                Momentum(s);
+                s.PuckVel = s.PuckVel.ClampLength(T.PuckMaxSpeed);
+                Out(s, pk);
+            }
+            if (s.Ice.Length > 0) Ice(s, dt);
+            if (s.Stones.Length > 0) Stones(s, dt);
 
             if (s.HoleTime > Fix.Zero) Swallow(s, dt);
 
@@ -1907,7 +1979,15 @@ namespace UltraPuck.Core
             for (var i = 0; i < n; i++)
             {
                 var d = DriverOf(s, i);
-                if (d < 0) { inputs[i] = Bot.Think(this, s, i); continue; }
+                if (d < 0)
+                {
+                    // (with their own extra puck in the puck fields, so they play it like the puck)
+                    var mine = PuckOf(s, i);
+                    if (mine >= 0) s.SwapPuck(mine);
+                    inputs[i] = Bot.Think(this, s, i);
+                    if (mine >= 0) s.SwapPuck(mine);
+                    continue;
+                }
                 var x = InputOf(raw, d);
                 x.Buttons &= unchecked((byte)~(PlayerInput.Swap | PlayerInput.NoAutoSwap));
                 inputs[i] = x;
@@ -2188,9 +2268,9 @@ namespace UltraPuck.Core
             if (s.Carrier == i) from = s.PuckPos;
             else
             {
-                var k = RockCarriedBy(s, i);
-                if (k < 0 || !s.Rocks[k].Puck) return;
-                from = s.Rocks[k].Pos;
+                var k = s.ExtraCarriedBy(i);
+                if (k < 0) return;
+                from = s.ExtraPucks[k].Pos;
             }
             Use(s);
             var p = s.Players[i];
@@ -2209,9 +2289,7 @@ namespace UltraPuck.Core
         public static bool HoldsAPuck(GameState s, int i)
         {
             if (s == null || i < 0 || i >= s.Players.Length) return false;
-            if (s.Carrier == i) return true;
-            var k = RockCarriedBy(s, i);
-            return k >= 0 && s.Rocks[k].Puck;
+            return s.Carrier == i || s.ExtraCarriedBy(i) >= 0;
         }
 
         /// <summary>
@@ -2300,13 +2378,13 @@ namespace UltraPuck.Core
             p.ShotStrength = Fix.Clamp01(speed / T.ChargedShotMax);
             // Ice Trail: every shot lays ice behind the puck
             if (p.Stats.IceTrail > 0) StartIce(s, p);
-            // Stone Wall: a full charge raises a wall along the puck's path
-            if (released && p.Charge >= Fix.One && p.Stats.StoneWall > 0) StartStone(s);
+            // Stone Wall: a full charge raises a wall along the puck's path (let go, or fired with Shoot: the same shot)
+            if (p.Charge >= Fix.One && p.Stats.StoneWall > 0) StartStone(s);
             // Invisible Shot: a quick shot hides the puck from the other team for a moment
             s.PuckHidden = Fix.Zero; s.PuckHiddenTeam = -1;
             if (!released && p.Stats.GhostShot > 0) { s.PuckHidden = T.GhostShotTime; s.PuckHiddenTeam = p.Team; }
             // Cannon Ball: a full charge knocks back whoever on the other team catches it
-            s.CannonTeam = released && p.Charge >= Fix.One && p.Stats.CannonBall > 0 ? p.Team : -1;
+            s.CannonTeam = p.Charge >= Fix.One && p.Stats.CannonBall > 0 ? p.Team : -1;
             s.CannonFrom = s.CannonTeam >= 0 ? i : -1;
             p.Charge = Fix.Zero;
             p.NoPickup = T.ShotPickupDelay;
@@ -2328,7 +2406,8 @@ namespace UltraPuck.Core
             s.StoneWalls++;
         }
 
-        private void Stones(GameState s, Fix dt)
+        /// <summary>Stone Wall: the wall being raised behind this puck (the one in the puck fields).</summary>
+        private void LayStones(GameState s, Fix dt)
         {
             // raising: a piece at a time, a little behind the puck, until it's long enough, the time's up, someone
             // has the puck, or it turned (off the boards, a body): a wall must never trap its own puck
@@ -2365,6 +2444,11 @@ namespace UltraPuck.Core
                     }
                 }
             }
+        }
+
+        /// <summary>Stone Wall: the pieces crumble as their time runs out.</summary>
+        private void Stones(GameState s, Fix dt)
+        {
             // crumbling
             var gone = 0;
             for (var k = 0; k < s.Stones.Length; k++)
@@ -2426,6 +2510,7 @@ namespace UltraPuck.Core
         {
             StopLaying(s, false); // a new trail: the last one carries on melting as it was
             s.IceTrails++;
+            s.IceLayTrail = s.IceTrails;
             s.IceLaying = T.IceTime;
             s.IceAge = Fix.Zero;
             AddIce(s, new IcePoint { Pos = s.PuckPos, Trail = s.IceTrails, Team = shooter.Team, Slow = T.IceSlow * Math.Min(3, shooter.Stats.IceTrail), Laying = true, Melt = T.IceLife });
@@ -2444,10 +2529,12 @@ namespace UltraPuck.Core
         private void StopLaying(GameState s, bool pickedUp)
         {
             s.IceLaying = Fix.Zero;
-            for (var i = 0; i < s.Ice.Length; i++) s.Ice[i].Laying = false;
+            for (var i = 0; i < s.Ice.Length; i++) if (s.Ice[i].Trail == s.IceLayTrail) s.Ice[i].Laying = false;
+            s.IceLayTrail = 0;
         }
 
-        private void Ice(GameState s, Fix dt)
+        /// <summary>Ice Trail: the trail being laid behind this puck (the one in the puck fields).</summary>
+        private void LayIce(GameState s, Fix dt)
         {
             // laying: a point every so often behind the loose puck, until the time's up or someone picks it up.
             // The first point lasts IceLife; the melting then creeps along the trail IceMeltPace times slower than it was laid.
@@ -2460,7 +2547,7 @@ namespace UltraPuck.Core
                 else
                 {
                     var last = s.Ice.Length - 1;
-                    while (last >= 0 && !s.Ice[last].Laying) last--;
+                    while (last >= 0 && !(s.Ice[last].Laying && s.Ice[last].Trail == s.IceLayTrail)) last--;
                     if (last < 0) StopLaying(s, false);
                     else if ((s.PuckPos - s.Ice[last].Pos).SqrLength >= T.IceSpacing * T.IceSpacing)
                     {
@@ -2471,6 +2558,10 @@ namespace UltraPuck.Core
                     }
                 }
             }
+        }
+
+        private void Ice(GameState s, Fix dt)
+        {
             // melting
             var melted = 0;
             for (var i = 0; i < s.Ice.Length; i++)
@@ -2544,7 +2635,7 @@ namespace UltraPuck.Core
 
         private void MovePuck(GameState s, Fix sub)
         {
-            if (s.Phase == Phase.Scored) { s.PuckVel = FixVec2.Zero; return; } // gone into the net: nothing moves it
+            if (s.Phase == Phase.Scored && _extraIn == 0) { s.PuckVel = FixVec2.Zero; return; } // gone into the net: nothing moves it (the others play on)
             if (s.Carrier >= 0)
             {
                 var c = s.Players[s.Carrier];
@@ -2631,6 +2722,7 @@ namespace UltraPuck.Core
                     var d2 = (s.PuckPos - p.Pos).SqrLength;
                     // already holding a Swap rock or a teammate: can't pick the puck up until they shoot/drop it
                     if (RockCarriedBy(s, i) >= 0 || MateHeldBy(s, i) >= 0) continue;
+                    if (s.ExtraCarriedBy(i) >= 0) continue; // (already has another puck: More Pucks)
                     if (p.RageTime > Fix.Zero || p.Flung > Fix.Zero) continue; // no hands for the puck: raging, or knocked flying
                     if (p.NoPickup > Fix.Zero) continue;
                     // (the Wedge-only rule: touching the body isn't enough, the puck has to reach the wedge)
@@ -2927,6 +3019,7 @@ namespace UltraPuck.Core
             {
                 var q = s.Players[j];
                 if (j == s.Carrier || q.Team == c.Team || q.NoPickup > Fix.Zero || q.Stun > Fix.Zero || MateHeldBy(s, j) >= 0 || q.HeldBy >= 0 || q.RageTime > Fix.Zero || q.Flung > Fix.Zero) continue;
+                if (s.ExtraCarriedBy(j) >= 0) continue; // (they have a puck of their own: More Pucks)
                 if (!OnWedge(q, s.PuckPos, T.PuckRadius + T.StealReach)) continue;
                 var mid = q.Pos + q.Facing * (RadiusOf(q) * (T.WedgeTip + T.WedgeBack) / Fix.FromInt(2));
                 var d2 = (s.PuckPos - mid).SqrLength;
@@ -2993,34 +3086,6 @@ namespace UltraPuck.Core
                 Goal(s, 1 - g.Team, -1);
                 return;
             }
-            // MORE PUCKS: an extra puck in a net is a goal too (safe in a defender's wedge, like the puck). It's the
-            // goal of whoever last carried it if they're on the scoring team, else an own goal (nobody's).
-            for (var k = 0; k < s.Rocks.Length; k++)
-            {
-                var rk = s.Rocks[k];
-                if (!rk.Puck || rk.PortalVia != 0) continue;
-                foreach (var g in Map.Goals)
-                {
-                    if (!g.Touches(rk.Pos, T.PuckRadius)) continue;
-                    if (rk.Carrier >= 0 && rk.Carrier < s.Players.Length && s.Players[rk.Carrier].Team == g.Team) continue;
-                    var by = rk.Touch >= 0 && rk.Touch < s.Players.Length && s.Players[rk.Touch].Team != g.Team ? rk.Touch : -1;
-                    // it and the puck trade places, so everything after a goal (the blast, the sound, the replay) happens
-                    // where it went in: the puck sits in the net, the extra puck carries on where the puck was
-                    var was = s.PuckPos;
-                    s.LastGoalSpeed = rk.Carrier >= 0 && rk.Carrier < s.Players.Length ? s.Players[rk.Carrier].Vel.Length : rk.Vel.Length;
-                    s.PuckPos = rk.Pos;
-                    rk.Pos = was;
-                    rk.Vel = s.PuckVel;
-                    rk.Carrier = s.Carrier;
-                    rk.Touch = s.Carrier;
-                    rk.PortalVia = s.PuckPortal;
-                    s.PuckPortal = 0;
-                    s.Carrier = -1;
-                    s.Rocks[k] = rk;
-                    Goal(s, 1 - g.Team, by, true);
-                    return;
-                }
-            }
         }
 
         /// <summary>A goal for <paramref name="scorer"/>: by <paramref name="by"/> if known (a Cannon Ball), else worked out.</summary>
@@ -3066,6 +3131,7 @@ namespace UltraPuck.Core
                 s.PuckHidden = Fix.Zero; s.PuckHiddenTeam = -1; s.CannonTeam = -1;
                 s.Phase = Phase.Scored;
                 s.PhaseTime = Celebration(s);
+                if (_extraIn > 0) _extraScored = true; // (an extra puck: it becomes the puck once traded back, see Out)
                 foreach (var p in s.Players) p.SkipVote = false;
                 // goal explosion: shove everyone and loose rocks away from the puck (puck stays in the net); a scorer
                 // with the Black Hole look pulls them in instead (and keeps pulling: Swallow)
@@ -3206,7 +3272,10 @@ namespace UltraPuck.Core
                     src.Vel += dir * (push * falloff);
                     Hit(src, -dir, Fix.Ratio(4, 5));
                     Fling(src, q.Team, src.HitLag);
+                    var srcPuck = PuckOf(s, _blastFrom);
+                    In(s, srcPuck);
                     if (s.Carrier == _blastFrom) KnockLoose(s, _blastFrom, dir, -1);
+                    Out(s, srcPuck);
                     DropMate(s, _blastFrom);
                     Countered(s, q, _blastFrom);
                     continue;
@@ -3223,13 +3292,20 @@ namespace UltraPuck.Core
                 {
                     // Shockwave: a carrier it reaches loses the puck (it pops out the way they were blown), and
                     // anyone carrying a teammate (Friendly Fire) drops them
+                    var held = PuckOf(s, j);
+                    In(s, held);
                     if (s.Carrier == j && !LoyalTo(s, _blastFrom, j)) KnockLoose(s, j, n, -1); // (Loyal: a teammate keeps it)
+                    Out(s, held);
                     DropMate(s, j);
                     q.HeldBy = -1; q.HeldTime = Fix.Zero;
                 }
                 if (foe) Enrage(s, j, _blastFrom); // (after the puck has been knocked away: a rage starting drops it)
             }
-            if (shovePuck && s.Carrier < 0)
+            // the loose pucks (each of them, More Pucks; a goal blast leaves the one in the net)
+            for (var pk = shovePuck ? -1 : 0; pk < s.ExtraPucks.Length && (shovePuck || shoveRocks); pk++)
+            {
+            In(s, pk);
+            if (s.Carrier < 0)
             {
                 var d = s.PuckPos - at;
                 var dist = d.Length;
@@ -3256,6 +3332,8 @@ namespace UltraPuck.Core
                         if (s.Touch1 != o) { s.Touch2 = s.Touch1; s.Touch1 = o; }
                     }
                 }
+            }
+            Out(s, pk);
             }
             if (!shoveRocks) return;
             for (var r = 0; r < s.Rocks.Length; r++)
@@ -3417,7 +3495,10 @@ namespace UltraPuck.Core
                 b.HitLag = Fix.Max(b.HitLag, lagC);
                 Hit(a, n, Fix.One);
                 Fling(a, b.Team, a.HitLag);
+                var fromPuck = PuckOf(s, from);
+                In(s, fromPuck);
                 if (s.Carrier == from) KnockLoose(s, from, -n, -1, true); // (the countering player may take it straight away)
+                Out(s, fromPuck);
                 s.Players[Credit(s, to)].Bumps++;
                 Countered(s, b, from);
                 return;
@@ -3471,12 +3552,15 @@ namespace UltraPuck.Core
             // no daze from a check (only the Puck Gun stuns): the hit lag above is the pause
             Hit(b, -n, power);
             Hit(a, n, power * Fix.Half);
+            var toPuck = PuckOf(s, to);
+            In(s, toPuck);
             if (s.Carrier == to && !LoyalTo(s, from, to)) // (Loyal: a teammate keeps it)
             {
                 // checking the carrier knocks the puck loose: it pops out the way the check was going, and nobody
                 // owns it until someone picks it up (the checker has to wait a moment, so it doesn't just change hands)
                 KnockLoose(s, to, n, from, true);
             }
+            Out(s, toPuck);
             if (a.Team != b.Team) Enrage(s, to, from); // (after the puck has been knocked away: a rage starting drops it)
             if (a.RageTime > Fix.Zero && a.Team != b.Team) Launch(s, to, n);
         }
@@ -3709,7 +3793,10 @@ namespace UltraPuck.Core
             p.RageFill = Fix.Zero;
             p.RageNeed = 0;
             p.RageTime = T.RageTime;
+            var mine = PuckOf(s, i);
+            In(s, mine);
             if (s.Carrier == i) KnockLoose(s, i, p.Facing, -1); // no hands for the puck while raging
+            Out(s, mine);
             if (Cards == null) return;
             Cards.RageSize = T.RageSize; Cards.RageWeight = T.RageWeight; Cards.RageSpeed = T.RageSpeed;
             Cards.RageKnock = T.RageKnock; Cards.RageTaken = T.RageTaken;
@@ -3801,8 +3888,11 @@ namespace UltraPuck.Core
             Use(s);
             var p = s.Players[i];
             if (p.OutTime > Fix.Zero) return;
+            var mine = PuckOf(s, i);
+            In(s, mine);
             if (s.Carrier == i) KnockLoose(s, i, dir, -1);
-            if (s.PassFrom == i) s.PassFrom = -1;
+            Out(s, mine);
+            DropPucks(s, i, true, FixVec2.Zero, false);
             DropMate(s, i);
             p.HeldBy = -1; p.HeldTime = Fix.Zero;
             foreach (var q in s.Players) if (q.HeldBy == i) { q.HeldBy = -1; q.HeldTime = Fix.Zero; }
@@ -4220,48 +4310,36 @@ namespace UltraPuck.Core
                     var r = py.Radius + T.ShotRadius;
                     if (!gone && (sh.Pos - py.Pos).SqrLength < r * r) gone = true;
                 }
-                // the puck: a loose one gets knocked along; a carried one is knocked loose
+                // the puck (each of them, More Pucks): a loose one gets knocked along; a carried one is knocked loose
                 var pr = T.PuckRadius + T.ShotRadius;
-                if (!gone && s.Carrier >= 0 && Countering(s, s.Players[s.Carrier], sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
+                for (var pk = -1; pk < s.ExtraPucks.Length && !gone; pk++)
                 {
-                    // Counter: a Puck Gun shot at the puck you carry turns round too (you keep it)
-                    var q = s.Players[s.Carrier];
-                    var shooter = sh.Owner;
-                    var back = s.Players[sh.Owner].Pos - q.Pos;
-                    sh.Vel = (back.SqrLength.Raw > 0 ? back.Normalized : -sh.Vel.Normalized) * sh.Vel.Length;
-                    sh.Owner = s.Carrier;
-                    Countered(s, q, shooter);
-                }
-                else if (!gone && s.Carrier >= 0 && LoyalTo(s, sh.Owner, s.Carrier) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
-                    gone = true; // Loyal: a teammate's puck stays put
-                else if (!gone && (s.Carrier < 0 || s.Carrier != sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
-                {
-                    var dir = sh.Vel.Normalized;
-                    if (s.Carrier >= 0) KnockLoose(s, s.Carrier, dir, -1);
-                    s.PuckVel += dir * T.GunPuckPush;
-                    s.PassFrom = -1;
-                    Touched(s, sh.Owner);
-                    gone = true;
-                }
-                // an extra puck (More Pucks) the same way: a loose one knocked along, a carried one knocked loose
-                for (var k = 0; k < s.Rocks.Length && !gone; k++)
-                {
-                    var rk = s.Rocks[k];
-                    if (!rk.Puck || (rk.Carrier >= 0 && rk.Carrier == sh.Owner) || (sh.Pos - rk.Pos).SqrLength >= pr * pr) continue;
-                    if (rk.Carrier >= 0 && LoyalTo(s, sh.Owner, rk.Carrier)) { gone = true; break; } // Loyal: a teammate keeps it
-                    var dir = sh.Vel.Normalized;
-                    if (rk.Carrier >= 0 && rk.Carrier < s.Players.Length)
+                    In(s, pk);
+                    var turned = false;
+                    if (s.Carrier >= 0 && Countering(s, s.Players[s.Carrier], sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
                     {
-                        var c = s.Players[rk.Carrier];
-                        rk.Vel = c.Vel;
-                        c.NoPickup = Fix.Max(c.NoPickup, T.StolenPickupDelay);
-                        c.Charge = Fix.Zero;
+                        // Counter: a Puck Gun shot at the puck you carry turns round too (you keep it)
+                        var q = s.Players[s.Carrier];
+                        var shooter = sh.Owner;
+                        var back = s.Players[sh.Owner].Pos - q.Pos;
+                        sh.Vel = (back.SqrLength.Raw > 0 ? back.Normalized : -sh.Vel.Normalized) * sh.Vel.Length;
+                        sh.Owner = s.Carrier;
+                        Countered(s, q, shooter);
+                        turned = true;
                     }
-                    rk.Carrier = -1;
-                    rk.Vel += dir * T.GunPuckPush;
-                    if (sh.Owner >= 0 && sh.Owner < s.Players.Length) rk.Touch = sh.Owner;
-                    s.Rocks[k] = rk;
-                    gone = true;
+                    else if (s.Carrier >= 0 && LoyalTo(s, sh.Owner, s.Carrier) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
+                        gone = true; // Loyal: a teammate's puck stays put
+                    else if ((s.Carrier < 0 || s.Carrier != sh.Owner) && (s.Phase != Phase.Scored || _extraIn > 0) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
+                    {
+                        var dir = sh.Vel.Normalized;
+                        if (s.Carrier >= 0) KnockLoose(s, s.Carrier, dir, -1);
+                        s.PuckVel += dir * T.GunPuckPush;
+                        s.PassFrom = -1;
+                        Touched(s, sh.Owner);
+                        gone = true;
+                    }
+                    Out(s, pk);
+                    if (turned) break;
                 }
                 if (!gone)
                     for (var j = 0; j < s.Players.Length; j++)
@@ -4289,6 +4367,8 @@ namespace UltraPuck.Core
                         if (sh.Owner >= 0 && sh.Owner < s.Players.Length) Fling(q, s.Players[sh.Owner].Team, q.HitLag);
                         q.HeldBy = -1; q.HeldTime = Fix.Zero;
                         DropMate(s, j);
+                        var theirs = PuckOf(s, j);
+                        In(s, theirs);
                         if (s.Carrier == j && !LoyalTo(s, sh.Owner, j)) // (Loyal: a teammate keeps it)
                         {
                             s.Carrier = -1;
@@ -4297,6 +4377,7 @@ namespace UltraPuck.Core
                             q.NoPickup = T.StolenPickupDelay;
                             q.Charge = Fix.Zero;
                         }
+                        Out(s, theirs);
                         // RAGE: the other team's Puck Gun fills a little (Tuning.RageGunPart of a check)
                         if (sh.Owner >= 0 && sh.Owner < s.Players.Length && s.Players[sh.Owner].Team != q.Team && q.OutTime <= Fix.Zero) Enrage(s, j, sh.Owner, T.RageGunPart);
                         gone = true;
@@ -4471,7 +4552,7 @@ namespace UltraPuck.Core
                 var rk = s.Rocks[k];
                 if (rk.Carrier >= 0)
                 {
-                    if (rk.Carrier >= s.Players.Length || s.Carrier == rk.Carrier)
+                    if (rk.Carrier >= s.Players.Length || s.Carrier == rk.Carrier || s.ExtraCarriedBy(rk.Carrier) >= 0)
                     {
                         // carrier gone, or they picked up the real puck: drop the rock
                         rk.Carrier = -1;
@@ -4501,12 +4582,6 @@ namespace UltraPuck.Core
                     if (s.Stones.Length > 0) CollideStones(s, ref rk.Pos, ref rk.Vel, RockR(rk), T.WallBounce);
                     s.Rocks[k] = rk;
                 }
-                // an extra puck (More Pucks) bounces off pylon goalies like the puck does (also when one is pushed into it)
-                if (rk.Puck && s.Pylons.Length > 0)
-                {
-                    CollidePylons(s, ref rk.Pos, ref rk.Vel, RockR(rk), T.PuckWallBounce);
-                    s.Rocks[k] = rk;
-                }
             }
 
             // pick-up: anyone not carrying the puck (or another rock) may take a loose rock into their wedge
@@ -4518,20 +4593,18 @@ namespace UltraPuck.Core
                 var bestD = Fix.Zero;
                 for (var i = 0; i < s.Players.Length; i++)
                 {
-                    if (s.Carrier == i || RockCarriedBy(s, i) >= 0 || MateHeldBy(s, i) >= 0) continue;
+                    if (s.Carrier == i || s.ExtraCarriedBy(i) >= 0 || RockCarriedBy(s, i) >= 0 || MateHeldBy(s, i) >= 0) continue;
                     var p = s.Players[i];
                     var r = RadiusOf(p) + RockR(rk);
                     var d2 = (rk.Pos - p.Pos).SqrLength;
                     if (p.NoPickup > Fix.Zero || p.Flung > Fix.Zero) continue;
-                    // (an extra puck under the Wedge-only rule: the wedge only, like the puck)
                     var reach = RockR(rk) + RadiusOf(p) * T.WedgeReach; // (a little past the wedge, like the puck)
-                    if (T.WedgeOnly && rk.Puck ? !OnWedgeRock(p, rk.Pos, reach) : d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, reach))) continue;
+                    if (d2 >= r * r && !(T.WedgePickup && OnWedgeRock(p, rk.Pos, reach))) continue;
                     if (best < 0 || d2 < bestD) { best = i; bestD = d2; ties = 1; }
                     else if (d2 == bestD && s.NextRandom() % (uint)(++ties) == 0) best = i;
                 }
                 if (best < 0) continue;
                 rk.Carrier = best;
-                if (rk.Puck) { rk.Touch = best; PickedUp(s.Players[best]); }
                 rk.Pos = RockCarrySpot(s.Players[best], RockR(rk));
                 rk.Vel = s.Players[best].Vel;
                 s.Rocks[k] = rk;
@@ -4542,7 +4615,7 @@ namespace UltraPuck.Core
             for (var k = 0; k < s.Rocks.Length; k++)
             {
                 var rk = s.Rocks[k];
-                if (!rk.Puck) rk.Life -= sub; // extra pucks never run out
+                rk.Life -= sub;
                 s.Rocks[k] = rk;
                 if (rk.Life <= Fix.Zero) gone++;
             }
@@ -4616,7 +4689,7 @@ namespace UltraPuck.Core
         /// </summary>
         private void BouncePuckAndRocks(GameState s)
         {
-            if (s.Phase == Phase.Scored) return; // the puck is gone
+            if (s.Phase == Phase.Scored && _extraIn == 0) return; // the puck is gone
             for (var k = 0; k < s.Rocks.Length; k++)
             {
                 var rk = s.Rocks[k];
@@ -4662,6 +4735,64 @@ namespace UltraPuck.Core
                 }
                 s.Rocks[k] = rk;
             }
+        }
+
+        /// <summary>
+        /// More Pucks: pucks bounce off each other. Two loose ones share the bounce (they weigh the same); a loose one
+        /// bounces off a carried one (that stays in its wedge). One in a portal, or the one in the net, is left alone.
+        /// </summary>
+        private void BouncePucks(GameState s)
+        {
+            var n = s.ExtraPucks.Length + 1;
+            var all = new PuckSlot[n];
+            all[0] = s.MainPuck();
+            for (var k = 1; k < n; k++) all[k] = s.ExtraPucks[k - 1];
+            var min = T.PuckRadius * 2;
+            var any = false;
+            for (var a = 0; a < n; a++)
+                for (var b = a + 1; b < n; b++)
+                {
+                    PuckSlot pa = all[a], pb = all[b];
+                    if (pa.Portal != 0 || pb.Portal != 0 || (pa.Carrier >= 0 && pb.Carrier >= 0)) continue;
+                    if (s.Phase == Phase.Scored && a == 0) continue; // (in the net)
+                    var d = pb.Pos - pa.Pos;
+                    if (d.SqrLength >= min * min) continue;
+                    var dist = d.Length;
+                    var nn = dist.Raw > 0 ? d / dist : FixVec2.Right;
+                    var overlap = min - dist;
+                    var rv = FixVec2.Dot(pb.Vel - pa.Vel, nn);
+                    if (pa.Carrier >= 0 || pb.Carrier >= 0)
+                    {
+                        // off the carried one, like off a body
+                        var aHeld = pa.Carrier >= 0;
+                        var held = aHeld ? pa : pb;
+                        var loose = aHeld ? pb : pa;
+                        var away = aHeld ? nn : -nn;
+                        loose.Pos = held.Pos + away * min;
+                        var into = FixVec2.Dot(loose.Vel - held.Vel, away);
+                        if (into < Fix.Zero) loose.Vel -= away * ((Fix.One + T.PuckWallBounce) * into);
+                        CollideWalls(ref loose.Pos, ref loose.Vel, T.PuckRadius, T.PuckWallBounce);
+                        if (aHeld) pb = loose; else pa = loose;
+                    }
+                    else
+                    {
+                        pa.Pos -= nn * (overlap * Fix.Half);
+                        pb.Pos += nn * (overlap * Fix.Half);
+                        if (rv < Fix.Zero)
+                        {
+                            var j = -(Fix.One + T.PuckWallBounce) * rv * Fix.Half;
+                            pa.Vel -= nn * j;
+                            pb.Vel += nn * j;
+                        }
+                        CollideWalls(ref pa.Pos, ref pa.Vel, T.PuckRadius, T.PuckWallBounce);
+                        CollideWalls(ref pb.Pos, ref pb.Vel, T.PuckRadius, T.PuckWallBounce);
+                    }
+                    all[a] = pa; all[b] = pb;
+                    any = true;
+                }
+            if (!any) return;
+            s.SetMainPuck(all[0]);
+            for (var k = 1; k < n; k++) s.ExtraPucks[k - 1] = all[k];
         }
 
         /// <summary>Push a circle out of any loose rock it overlaps (used when placing a carried puck).</summary>

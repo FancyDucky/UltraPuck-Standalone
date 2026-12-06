@@ -233,7 +233,7 @@ namespace UltraPuck.Core
         /// <summary>RAGE: a hit by the other team's Puck Gun fills this much of what a check would.</summary>
         public Fix RageGunPart = Fix.Ratio(1, 4);
         public Fix RageTime = Fix.Ratio(28, 3), RageCooldown = Fix.FromInt(10), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
-            RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(10);
+            RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(7);
         /// <summary>
         /// Not a limit: the fastest a player can move with the usual <see cref="Substeps"/> without going through the
         /// boards. Anyone faster (a hard check) and that tick is cut into more steps (up to 16 times as many).
@@ -247,7 +247,7 @@ namespace UltraPuck.Core
         /// player never knocks a teammate about (they bounce off each other). Raging, you can't take the puck, and you
         /// smash through Stone Walls.
         /// </summary>
-        public Fix RageHitHarder = Fix.Ratio(3, 2), FlungTime = Fix.Ratio(3, 2);
+        public Fix RageHitHarder = Fix.One, FlungTime = Fix.Ratio(3, 2);
         /// <summary>RAGE: the dash cooldown while raging, times this (90% shorter).</summary>
         public Fix RageDashCooldown = Fix.Ratio(1, 10);
         /// <summary>

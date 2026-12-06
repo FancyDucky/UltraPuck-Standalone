@@ -224,7 +224,7 @@
         { "label": "Size, weight", "value": "[good]x2.5 for 9.3 s[/]" },
         { "label": "Speed", "value": "[good]x2[/]" },
         { "label": "Dash cooldown", "value": "[good]-90%[/]" },
-        { "label": "Knockback", "value": "[good]x15, take ~0[/]" }
+        { "label": "Knockback", "value": "[good]x7, take ~0[/]" }
       ],
       "text": "[note]No puck while enraged.[/]",
       "stats": { "Rage": "+1" }

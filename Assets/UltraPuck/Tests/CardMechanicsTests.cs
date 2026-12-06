@@ -543,7 +543,7 @@ namespace UltraPuck.Tests
             Assert.AreEqual(2.5, st.Weight.ToDouble(), 1e-3, "2.5x heavier");
             Assert.AreEqual(2.0, st.MoveSpeed.ToDouble(), 1e-3, "twice as fast");
             Assert.AreEqual(1.0, st.ShotPower.ToDouble(), 1e-3, "no extra shot power (no puck while raging)");
-            Assert.AreEqual(10.0, st.KnockbackGiven.ToDouble(), 1e-3, "10x knockback");
+            Assert.AreEqual(7.0, st.KnockbackGiven.ToDouble(), 1e-3, "7x knockback");
             Assert.AreEqual(0.05, st.KnockbackTaken.ToDouble(), 1e-3, "next to no knockback taken");
             var plainCd = _sim.T.DashCooldown.ToDouble() * st.DashCooldown.ToDouble();
             Assert.AreEqual(plainCd * 0.1, _sim.DashRecharge(s.Players[0]).ToDouble(), 1e-3, "dashes back 90% sooner");
@@ -2995,6 +2995,28 @@ namespace UltraPuck.Tests
             Assert.AreEqual(Phase.Play, s.Phase, "no goal");
         }
 
+        /// <summary>A full charge fired with Shoot (not by letting go) still raises a Stone Wall and makes a Cannon Ball.</summary>
+        [Test]
+        public void FullChargeFiredWithShootStillCounts()
+        {
+            foreach (var quick in new[] { false, true })
+            {
+                var s = Game(0, 1);
+                Give(s, 0, "ultrapuck.stonewall", "ultrapuck.cannonball");
+                Play(s);
+                s.Players[0].Pos = At(-10, -5); s.Players[0].Facing = FixVec2.Right;
+                s.Players[1].Pos = At(10, 8);
+                s.Carrier = 0;
+                var hold = new PlayerInput { Buttons = PlayerInput.ChargeBrake };
+                for (var t = 0; t < 130; t++) _sim.Step(s, new[] { hold, default(PlayerInput) });
+                var fire = quick ? new PlayerInput { Buttons = PlayerInput.ChargeBrake | PlayerInput.ShootCheck } : default(PlayerInput);
+                _sim.Step(s, new[] { fire, default(PlayerInput) });
+                Assert.AreEqual(-1, s.Carrier, "shot");
+                Assert.AreEqual(1, s.StoneWalls, (quick ? "Shoot" : "let go") + ": a wall");
+                Assert.AreEqual(0, s.CannonTeam, (quick ? "Shoot" : "let go") + ": a Cannon Ball");
+            }
+        }
+
         [Test]
         public void StoneWallRisesBehindAFullChargeAndCrumbles()
         {
@@ -4334,14 +4356,12 @@ namespace UltraPuck.Tests
             Assert.IsNotNull(card);
             Assert.IsTrue(card.Chaos, "More Pucks is a chaos card");
             var s = Game(0, 1);
-            Assert.AreEqual(0, s.Rocks.Length, "one puck to start with");
+            Assert.AreEqual(0, s.ExtraPucks.Length, "one puck to start with");
             _sim.GiveCard(s, s.Players[1], card.Index);
             _lib.Recompute(s);
             _sim.FaceOff(s);
-            Assert.AreEqual(1, s.Rocks.Length, "an extra puck at the kick-off");
-            var x = s.Rocks[0];
-            Assert.IsTrue(x.Puck);
-            Assert.AreEqual(-1, x.Owner, "nobody's");
+            Assert.AreEqual(1, s.ExtraPucks.Length, "an extra puck at the kick-off");
+            var x = s.ExtraPucks[0];
             Assert.IsTrue(_sim.Map.Inside(x.Pos));
             Assert.Greater((x.Pos - _sim.Map.PuckSpot).Length.ToDouble(), 1.0, "beside the puck, not on it");
 
@@ -4350,9 +4370,9 @@ namespace UltraPuck.Tests
             GoalDef blue = null;
             foreach (var g in _sim.Map.Goals) if (g.Team == 1) blue = g;
             var mouth = new FixVec2(blue.Min.X - Fix.FromInt(2), (blue.Min.Y + blue.Max.Y) / 2);
-            s.Rocks[0].Pos = mouth;
-            s.Rocks[0].Vel = new FixVec2(Fix.FromInt(12), Fix.Zero);
-            s.Rocks[0].Touch = 0;
+            s.ExtraPucks[0].Pos = mouth;
+            s.ExtraPucks[0].Vel = new FixVec2(Fix.FromInt(12), Fix.Zero);
+            s.ExtraPucks[0].PassFrom = 0; s.ExtraPucks[0].PuckTeam = 0;
             for (var k = 0; k < 120 && s.Phase == Phase.Play; k++) _sim.Step(s, new PlayerInput[2]);
             Assert.AreEqual(Phase.Scored, s.Phase, "the extra puck scored");
             Assert.AreEqual(1, s.Score[0]);
@@ -4362,12 +4382,12 @@ namespace UltraPuck.Tests
 
             // back beside the kick-off spot at the next face-off; gone once nobody holds the card
             _sim.FaceOff(s);
-            Assert.AreEqual(1, s.Rocks.Length);
-            Assert.AreEqual(x.Pos, s.Rocks[0].Pos);
+            Assert.AreEqual(1, s.ExtraPucks.Length);
+            Assert.AreEqual(x.Pos, s.ExtraPucks[0].Pos);
             s.Players[1].Cards = new int[0];
             _lib.Recompute(s);
             _sim.FaceOff(s);
-            Assert.AreEqual(0, s.Rocks.Length, "no extra puck without the card");
+            Assert.AreEqual(0, s.ExtraPucks.Length, "no extra puck without the card");
         }
 
         /// <summary>The extra puck from More Pucks is knocked along by a Puck Gun shot, like the puck.</summary>
@@ -4378,18 +4398,18 @@ namespace UltraPuck.Tests
             Give(s, 0, "ultrapuck.puckgun");
             Give(s, 1, "ultrapuck.morepucks");
             _sim.FaceOff(s);
-            Assert.AreEqual(1, s.Rocks.Length, "an extra puck");
+            Assert.AreEqual(1, s.ExtraPucks.Length, "an extra puck");
             Play(s);
             s.PuckPos = At(14, 8); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
             s.Players[0].Pos = At(-4, -6); s.Players[0].Facing = FixVec2.Right; s.Players[0].Vel = FixVec2.Zero;
             s.Players[1].Pos = At(0, 6); s.Players[1].Vel = FixVec2.Zero;
-            s.Rocks[0].Pos = At(0, -6); s.Rocks[0].Vel = FixVec2.Zero; s.Rocks[0].Carrier = -1; s.Rocks[0].Touch = -1;
+            s.ExtraPucks[0].Pos = At(0, -6); s.ExtraPucks[0].Vel = FixVec2.Zero; s.ExtraPucks[0].Carrier = -1; s.ExtraPucks[0].TeamTouch0 = -1;
             _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
             Assert.AreEqual(1, s.Shots.Length, "fired");
             Run(s, 60, default(PlayerInput), default(PlayerInput));
             Assert.AreEqual(0, s.Shots.Length, "the shot hit something");
-            Assert.Greater(s.Rocks[0].Pos.X.ToDouble(), 0.5, "the extra puck was knocked along");
-            Assert.AreEqual(0, s.Rocks[0].Touch, "and counts as touched by the shooter");
+            Assert.Greater(s.ExtraPucks[0].Pos.X.ToDouble(), 0.5, "the extra puck was knocked along");
+            Assert.AreEqual(0, s.ExtraPucks[0].TeamTouch0, "and counts as touched by the shooter");
         }
 
         /// <summary>The extra puck from More Pucks bounces off a pylon goalie, like the puck.</summary>
@@ -4400,24 +4420,24 @@ namespace UltraPuck.Tests
             Give(s, 0, "ultrapuck.pylongoalie");
             Give(s, 1, "ultrapuck.morepucks");
             _sim.FaceOff(s);
-            Assert.AreEqual(1, s.Rocks.Length, "an extra puck");
+            Assert.AreEqual(1, s.ExtraPucks.Length, "an extra puck");
             Assert.AreEqual(1, s.Pylons.Length, "a pylon goalie");
             Play(s);
             var py = s.Pylons[0];
             var toward = (_sim.Map.PuckSpot - py.Pos).Normalized;
             s.PuckPos = _sim.Map.PuckSpot - toward * Fix.FromInt(6); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
             for (var k = 0; k < s.Players.Length; k++) { s.Players[k].Pos = _sim.Map.PuckSpot + new FixVec2(Fix.Zero, Fix.FromInt(k == 0 ? 5 : -5)); s.Players[k].Vel = FixVec2.Zero; }
-            s.Rocks[0].Pos = py.Pos + toward * (py.Radius + Fix.FromInt(2));
-            s.Rocks[0].Vel = -toward * Fix.FromInt(8);
-            s.Rocks[0].Carrier = -1;
+            s.ExtraPucks[0].Pos = py.Pos + toward * (py.Radius + Fix.FromInt(2));
+            s.ExtraPucks[0].Vel = -toward * Fix.FromInt(8);
+            s.ExtraPucks[0].Carrier = -1;
             var closest = 1000.0;
             for (var t = 0; t < 60; t++)
             {
                 _sim.Step(s, new PlayerInput[2]);
-                closest = System.Math.Min(closest, (s.Rocks[0].Pos - s.Pylons[0].Pos).Length.ToDouble());
+                closest = System.Math.Min(closest, (s.ExtraPucks[0].Pos - s.Pylons[0].Pos).Length.ToDouble());
             }
             Assert.GreaterOrEqual(closest, (s.Pylons[0].Radius + _sim.T.PuckRadius).ToDouble() - 0.05, "never went into the pylon");
-            Assert.Greater(FixVec2.Dot(s.Rocks[0].Vel, toward).ToDouble(), 0.1, "it bounced back off it");
+            Assert.Greater(FixVec2.Dot(s.ExtraPucks[0].Vel, toward).ToDouble(), 0.1, "it bounced back off it");
         }
 
         [Test]
@@ -4585,6 +4605,99 @@ namespace UltraPuck.Tests
             }
         }
 
+        /// <summary>An extra puck from More Pucks: everything the puck does, the same way (cards, checks, passes).</summary>
+        [Test]
+        public void ExtraPucksWorkLikeThePuck()
+        {
+            System.Func<string[], GameState> setUp = cards =>
+            {
+                var g = Game(0, 0, 1);
+                Give(g, 2, "ultrapuck.morepucks");
+                if (cards.Length > 0) Give(g, 0, cards);
+                _sim.FaceOff(g);
+                Play(g);
+                g.PuckPos = At(14, 9); g.PuckVel = FixVec2.Zero; g.Carrier = -1;
+                g.Players[0].Pos = At(-10, -5); g.Players[0].Facing = FixVec2.Right; g.Players[0].Vel = FixVec2.Zero;
+                g.Players[1].Pos = At(-10, 8); g.Players[1].Vel = FixVec2.Zero;
+                g.Players[2].Pos = At(10, 8); g.Players[2].Vel = FixVec2.Zero;
+                g.ExtraPucks[0].Carrier = 0; g.ExtraPucks[0].Pos = At(-9.3, -5); g.ExtraPucks[0].Vel = FixVec2.Zero;
+                return g;
+            };
+            var hold = new PlayerInput { Buttons = PlayerInput.ChargeBrake };
+            var none = new PlayerInput[3];
+
+            // a full charge with Stone Wall, Cannon Ball and Ice Trail
+            var s = setUp(new[] { "ultrapuck.stonewall", "ultrapuck.cannonball", "ultrapuck.icetrail" });
+            Assert.AreEqual(1, s.ExtraPucks.Length);
+            for (var t = 0; t < 130; t++) _sim.Step(s, new[] { hold, default(PlayerInput), default(PlayerInput) });
+            Assert.AreEqual(0, s.ExtraPucks[0].Carrier, "still carrying the extra puck while charging");
+            _sim.Step(s, none);
+            Assert.AreEqual(-1, s.ExtraPucks[0].Carrier, "shot");
+            Assert.Greater(s.ExtraPucks[0].Vel.X.ToDouble(), 20.0, "a full-charge shot");
+            Assert.AreEqual(1, s.StoneWalls, "Stone Wall");
+            Assert.AreEqual(0, s.ExtraPucks[0].CannonTeam, "Cannon Ball");
+            Assert.AreEqual(-1, s.CannonTeam, "(not the other puck)");
+            Assert.Greater(s.ExtraPucks[0].IceLaying.ToDouble(), 0.0, "Ice Trail");
+            Run(s, 40, none);
+            Assert.Greater(s.Stones.Length, 2, "a wall behind it");
+            Assert.Greater(s.Ice.Length, 2, "ice behind it");
+
+            // a check knocks it loose
+            s = setUp(new string[0]);
+            s.Players[2].Pos = At(-12.2, -5); s.Players[2].Facing = FixVec2.Right; s.Players[2].DashCharge = Fix.One;
+            _sim.Step(s, new[] { default(PlayerInput), default(PlayerInput), Press(PlayerInput.ShootCheck) });
+            Run(s, 30, none);
+            Assert.AreEqual(-1 == s.ExtraPucks[0].Carrier || s.ExtraPucks[0].Carrier == 2, true, "knocked off the carrier");
+            Assert.AreNotEqual(0, s.ExtraPucks[0].Carrier);
+
+            // Team Play: a pass to a teammate speeds you both up
+            s = setUp(new[] { "ultrapuck.teamplay" });
+            s.Players[1].Pos = At(-4, -5); s.Players[1].Facing = -FixVec2.Right;
+            _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput), default(PlayerInput) });
+            for (var t = 0; t < 60 && s.ExtraPucks[0].Carrier != 1; t++) _sim.Step(s, none);
+            Assert.AreEqual(1, s.ExtraPucks[0].Carrier, "the teammate took the pass");
+            Assert.Greater(s.Players[0].FastTime.ToDouble(), 0.0, "Team Play: the passer is faster");
+            Assert.Greater(s.Players[1].FastTime.ToDouble(), 0.0, "and the one who took it");
+
+            // one puck at a time: holding the extra puck, the other one isn't picked up
+            s = setUp(new string[0]);
+            s.PuckPos = At(-9.1, -5.4); s.PuckVel = FixVec2.Zero;
+            Run(s, 10, none);
+            Assert.AreEqual(-1, s.Carrier, "the puck isn't taken by someone already holding one");
+            Assert.AreEqual(0, s.ExtraPucks[0].Carrier);
+
+            // two loose pucks bounce off each other
+            s = setUp(new string[0]);
+            s.ExtraPucks[0].Carrier = -1; s.ExtraPucks[0].Pos = At(0, -2); s.ExtraPucks[0].Vel = new FixVec2(Fix.FromInt(10), Fix.Zero);
+            s.PuckPos = At(2, -2); s.PuckVel = FixVec2.Zero;
+            s.Players[0].Pos = At(-10, 8);
+            Run(s, 30, none);
+            Assert.Greater(s.PuckVel.X.ToDouble(), 3.0, "the puck was knocked along");
+            Assert.Less(s.ExtraPucks[0].Vel.X.ToDouble(), 3.0, "and the extra one slowed");
+        }
+
+        /// <summary>The extra pucks go with the game when it's handed to another PC (rejoining, a resync), and play out the same.</summary>
+        [Test]
+        public void ExtraPucksGoWithTheHandOver()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.icetrail", "ultrapuck.stonewall");
+            Give(s, 1, "ultrapuck.morepucks", "ultrapuck.morepucks");
+            _sim.FaceOff(s);
+            Play(s);
+            Assert.AreEqual(2, s.ExtraPucks.Length);
+            s.ExtraPucks[1].Carrier = 0; s.ExtraPucks[1].PassFrom = 0; s.ExtraPucks[1].Held1 = 0;
+            var hold = new PlayerInput { Buttons = PlayerInput.ChargeBrake };
+            for (var t = 0; t < 130; t++) _sim.Step(s, new[] { hold, default(PlayerInput) });
+            _sim.Step(s, new PlayerInput[2]);
+            var copy = UltraPuck.Core.Net.StateCodec.Read(UltraPuck.Core.Net.StateCodec.Write(s));
+            Assert.AreEqual(s.Checksum(), copy.Checksum(), "the same game on the other PC");
+            var clone = s.Clone();
+            for (var t = 0; t < 120; t++) { _sim.Step(s, new PlayerInput[2]); _sim.Step(copy, new PlayerInput[2]); _sim.Step(clone, new PlayerInput[2]); }
+            Assert.AreEqual(s.Checksum(), copy.Checksum(), "and it plays out the same");
+            Assert.AreEqual(s.Checksum(), clone.Checksum(), "a copy too (rollback)");
+        }
+
         [Test]
         public void HeadStartGivesTheExtraPucksToo()
         {
@@ -4597,9 +4710,9 @@ namespace UltraPuck.Tests
             _sim.GiveCard(s, s.Players[2], more.Index);
             _lib.Recompute(s);
             _sim.FaceOff(s);
-            Assert.AreEqual(1, s.Rocks.Length);
+            Assert.AreEqual(1, s.ExtraPucks.Length);
             Assert.IsTrue(s.Carrier == 0 || s.Carrier == 1, "red has the puck");
-            Assert.AreEqual(1 - s.Carrier, s.Rocks[0].Carrier, "and the other red player the extra puck");
+            Assert.AreEqual(1 - s.Carrier, s.ExtraPucks[0].Carrier, "and the other red player the extra puck");
             // alone on red: the extra puck waits right beside them
             s = Game(0, 1);
             _sim.GiveCard(s, s.Players[0], head.Index);
@@ -4607,8 +4720,8 @@ namespace UltraPuck.Tests
             _lib.Recompute(s);
             _sim.FaceOff(s);
             Assert.AreEqual(0, s.Carrier);
-            Assert.AreEqual(-1, s.Rocks[0].Carrier);
-            Assert.Less((s.Rocks[0].Pos - s.Players[0].Pos).Length.ToDouble(), 2.0, "beside red's player");
+            Assert.AreEqual(-1, s.ExtraPucks[0].Carrier);
+            Assert.Less((s.ExtraPucks[0].Pos - s.Players[0].Pos).Length.ToDouble(), 2.0, "beside red's player");
         }
 
         [Test]

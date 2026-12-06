@@ -243,7 +243,7 @@ namespace UltraPuck.Core
         }
 
         /// <summary>Set from the match's tuning by the simulation: what raging does (RAGE).</summary>
-        public Fix RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2), RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(10), RageTaken = Fix.Ratio(1, 20);
+        public Fix RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2), RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(7), RageTaken = Fix.Ratio(1, 20);
 
         /// <summary>Slot Machine prizes (<see cref="PlayerState.SlotPrize"/>).</summary>
         public const int SlotSpeed = 1, SlotGiant = 2, SlotInvisible = 3, SlotStrong = 4;
