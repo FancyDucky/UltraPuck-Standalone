@@ -14,7 +14,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class Menus : MonoBehaviour
     {
-        public enum Page { None, Pause, Settings, Cards, Match, Team, Crosshair, Players, Grid }
+        public enum Page { None, Pause, Settings, Cards, Match, Team, Crosshair, Players, Grid, Bots }
 
         /// <summary>The card list for the Toggle Cards page (set by GameRunner).</summary>
         public UltraPuck.Core.CardLibrary Cards;
@@ -80,9 +80,10 @@ namespace UltraPuck.Game
         /// <summary>The pause menu's Back to lobby (everyone back to the players screen), and whether it's offered.</summary>
         public Action OnBackToLobby;
         public Func<bool> CanBackToLobby;
-        public Func<int> BotCount, MaxBots;
-        public Action<int> SetBots;
         public bool FreePlay;
+        /// <summary>Free play's Bots menu: what the bots do (a <see cref="UltraPuck.Core.BotMode"/>), and changing it.</summary>
+        public Func<int> BotBehaviour;
+        public Action<int> SetBotBehaviour;
         /// <summary>The pause menu offers the match settings (the host online, anyone in a match on this PC).</summary>
         public Func<bool> CanEditMatch;
         /// <summary>Match settings: add a bot to a team now (0 red, 1 blue), and whether there's room for one.</summary>
@@ -237,13 +238,7 @@ namespace UltraPuck.Game
                 _rows.Add(Button("Resume", Close));
                 if (FreePlay)
                 {
-                    _rows.Add(new Row
-                    {
-                        Label = "Bots",
-                        Value = () => BotCount() == 0 ? "None" : BotCount().ToString(),
-                        Step = d => SetBots(Mathf.Clamp(BotCount() + d, 0, MaxBots())),
-                        Press = () => SetBots(BotCount() >= MaxBots() ? 0 : BotCount() + 1),
-                    });
+                    _rows.Add(Button("Bots", OpenBots));
                     if (MapCount != null && MapCount() > 0)
                     {
                         _rows.Add(new Row
@@ -275,6 +270,15 @@ namespace UltraPuck.Game
             if (Current == Page.Team)
             {
                 TeamRows();
+                _rows.Add(Button("Back", ToPause));
+                return;
+            }
+            if (Current == Page.Bots)
+            {
+                BotTeamRows();
+                if (BotBehaviour != null && SetBotBehaviour != null)
+                    _rows.Add(Choice("Behaviour", BotBehaviourNames, BotBehaviour, SetBotBehaviour,
+                        "Normal: they play the game. Bump player: they skate at you and check you (practise taking hits and countering). Sit still: they stay where they are, as targets."));
                 _rows.Add(Button("Back", ToPause));
                 return;
             }
@@ -760,6 +764,30 @@ namespace UltraPuck.Game
         /// <summary>Match settings, Players (in a match): bots for each team, and Manage players.</summary>
         private void PlayerRows()
         {
+            BotTeamRows();
+            if (ManagedCount != null)
+                _rows.Add(new Row
+                {
+                    Label = "Manage players", Value = () => ManagedCount() == 1 ? "1 player" : ManagedCount() + " players",
+                    Press = () => { Current = Page.Players; _focus = 0; _first = 0; _focusY = -1f; _kickArmed = -1; _openedAt = Time.unscaledTime; },
+                    Hint = "Move anyone to the other team, set them to watch, or remove them from the game.",
+                });
+        }
+
+        /// <summary>The bot behaviours, in <see cref="UltraPuck.Core.BotMode"/> order.</summary>
+        private static readonly string[] BotBehaviourNames = { "Normal", "Bump player", "Sit still" };
+
+        /// <summary>Free play's Bots menu (from the pause menu): bots for each team and what they do.</summary>
+        public void OpenBots()
+        {
+            Current = Page.Bots;
+            _focus = 0; _first = 0; _focusY = -1f;
+            _openedAt = Time.unscaledTime;
+        }
+
+        /// <summary>A row each for the red and blue bots: right adds one, left takes one off (Players tab, free play's Bots menu).</summary>
+        private void BotTeamRows()
+        {
             if (AddBotNow != null && CanAddBot != null)
                 for (var t = 0; t < 2; t++)
                 {
@@ -778,13 +806,6 @@ namespace UltraPuck.Game
                         Hint = "Right adds a bot to this team, left takes one off. Straight away.",
                     });
                 }
-            if (ManagedCount != null)
-                _rows.Add(new Row
-                {
-                    Label = "Manage players", Value = () => ManagedCount() == 1 ? "1 player" : ManagedCount() + " players",
-                    Press = () => { Current = Page.Players; _focus = 0; _first = 0; _focusY = -1f; _kickArmed = -1; _openedAt = Time.unscaledTime; },
-                    Hint = "Move anyone to the other team, set them to watch, or remove them from the game.",
-                });
         }
 
         /// <summary>Manage players: a row each (left / right: team or watching; press twice: remove).</summary>
@@ -1186,7 +1207,7 @@ namespace UltraPuck.Game
                 if (Current == Page.Cards) { Current = _cardsFrom; _focus = 0; _first = 0; _focusY = -1f; }
                 else if (Current == Page.Players) { Current = Page.Match; _focus = 0; _first = 0; _focusY = -1f; _kickArmed = -1; }
                 else if (Current == Page.Match) { _kickArmed = -1; if (MatchFromLobby) Close(); else ToPause(); }
-                else if (Current == Page.Team) ToPause();
+                else if (Current == Page.Team || Current == Page.Bots) ToPause();
                 else Back();
                 return;
             }
@@ -1348,8 +1369,9 @@ namespace UltraPuck.Game
             var panelW = pause ? 440f : 780f;
             var top = pause ? 110f : 150f;
             // the settings panel is as tall as its longest tab, so it doesn't jump about between tabs
-            var matchPage = Current == Page.Match || Current == Page.Team || Current == Page.Players;
+            var matchPage = Current == Page.Match || Current == Page.Team || Current == Page.Players || Current == Page.Bots;
             var teamPage = Current == Page.Team;
+            var botsPage = Current == Page.Bots;
             var playersPage = Current == Page.Players;
             var tabbedMatch = Current == Page.Match;
             var panelH = top + (pause ? _rows.Count : tabbedMatch ? Mathf.Min(MaxVisible, MatchRowsMax()) : matchPage ? Mathf.Min(MaxVisible, _rows.Count) : Mathf.Min(MaxVisible, SettingsRows())) * (rowH + 8f) + (pause ? 30f : 92f);
@@ -1384,7 +1406,7 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(x, y, panelW, panelH), panel, 21f);
 
             var cardsPage = Current == Page.Cards;
-            var title = pause ? "Paused" : cardsPage ? "Toggle cards" : teamPage ? "Change team" : playersPage ? "Manage players" : matchPage ? "Match settings" : "Settings";
+            var title = pause ? "Paused" : cardsPage ? "Toggle cards" : teamPage ? "Change team" : botsPage ? "Bots" : playersPage ? "Manage players" : matchPage ? "Match settings" : "Settings";
             var titleStyle = Ui.Font(38, true, TextAnchor.MiddleCenter);
             if (!pause && CanSwap && (title == "Match settings" || title == "Settings"))
             {
@@ -1410,7 +1432,7 @@ namespace UltraPuck.Game
             if (cardsPage) Ui.Label(new Rect(x, y + 82f, panelW, 40f), "Which cards can be offered   (" + CardsOnCount() + ")", Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
             else if (tabbedMatch) MatchTabs(x, y + 82f, panelW);
             else if (matchPage) Ui.Label(new Rect(x, y + 82f, panelW, 40f),
-                teamPage ? "Pick a side for each of you" : "Left / right moves someone; press twice to remove them",
+                teamPage ? "Pick a side for each of you" : botsPage ? "Who you practise against" : "Left / right moves someone; press twice to remove them",
                 Ui.Font(17, false, TextAnchor.MiddleCenter), Ui.TextDim);
             else if (!pause) Tabs_(x, y + 82f, panelW);
 

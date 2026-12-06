@@ -1169,6 +1169,70 @@ namespace UltraPuck.Tests
             }
         }
 
+        /// <summary>
+        /// Free play with one person (red, standing still on the left) and one blue bot on the right, the puck loose at
+        /// the bottom, away from both, the bots doing <paramref name="mode"/>.
+        /// </summary>
+        private static GameState BotPractice(Simulation sim, BotMode mode)
+        {
+            var s = sim.NewGame(new[] { 0, 1 }, 4242u, new[] { false, true });
+            s.BotMode = mode;
+            sim.Step(s, new PlayerInput[2]); // (no countdown in free play)
+            Assert.AreEqual(Phase.Play, s.Phase);
+            s.Players[0].Pos = new FixVec2(Fix.FromInt(-8), Fix.FromInt(2)); s.Players[0].Vel = FixVec2.Zero;
+            s.Players[1].Pos = new FixVec2(Fix.FromInt(8), Fix.FromInt(2)); s.Players[1].Vel = FixVec2.Zero;
+            s.PuckPos = new FixVec2(Fix.Zero, Fix.FromInt(-5)); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
+            return s;
+        }
+
+        /// <summary>Normal bots play the game: with nobody else going for it, the bot goes and gets the loose puck.</summary>
+        [Test]
+        public void NormalBotsGoForThePuck()
+        {
+            var sim = new Simulation(LoadRink(), Tuning.ForFreePlay());
+            var s = BotPractice(sim, BotMode.Normal);
+            for (var t = 0; t < 5 * sim.T.TicksPerSecond && s.Carrier != 1; t++) sim.Step(s, sim.Route(s, new PlayerInput[2]));
+            Assert.AreEqual(1, s.Carrier, "the bot picked the puck up");
+        }
+
+        /// <summary>Bump player: the bot leaves the puck alone, skates at the person and checks them.</summary>
+        [Test]
+        public void BumpBotsCheckThePerson()
+        {
+            var sim = new Simulation(LoadRink(), Tuning.ForFreePlay());
+            var s = BotPractice(sim, BotMode.Bump);
+            var start = (s.Players[1].Pos - s.Players[0].Pos).Length;
+            for (var t = 0; t < 6 * sim.T.TicksPerSecond && s.Players[1].Bumps == 0; t++)
+            {
+                sim.Step(s, sim.Route(s, new PlayerInput[2]));
+                Assert.AreNotEqual(1, s.Carrier, "it doesn't go for the puck");
+            }
+            Assert.Greater(s.Players[1].Bumps, 0, "the bot checked the person");
+            Assert.Greater(s.Players[0].Hits, 0, "and the person was hit");
+            Assert.Less((s.Players[1].Pos - s.Players[0].Pos).Length.ToDouble(), start.ToDouble(), "it skated over to them");
+            // the same from the same start: it's part of the rules, so every PC sees the same bumps
+            var again = BotPractice(sim, BotMode.Bump);
+            for (var t = 0; t < 6 * sim.T.TicksPerSecond && again.Players[1].Bumps == 0; t++) sim.Step(again, sim.Route(again, new PlayerInput[2]));
+            Assert.AreEqual(s.Checksum(), again.Checksum());
+        }
+
+        /// <summary>Sit still: the bot stays exactly where it is, even with the puck loose and a person to go after.</summary>
+        [Test]
+        public void SitStillBotsStayPut()
+        {
+            var sim = new Simulation(LoadRink(), Tuning.ForFreePlay());
+            var s = BotPractice(sim, BotMode.SitStill);
+            var spot = s.Players[1].Pos;
+            for (var t = 0; t < 5 * sim.T.TicksPerSecond; t++) sim.Step(s, sim.Route(s, new PlayerInput[2]));
+            Assert.AreEqual(spot, s.Players[1].Pos, "it hasn't moved");
+            Assert.AreEqual(-1, s.Carrier);
+            // the behaviour is part of the game: copied with it, and two games that differ only in it don't match
+            Assert.AreEqual(BotMode.SitStill, s.Clone().BotMode);
+            var other = s.Clone();
+            other.BotMode = BotMode.Normal;
+            Assert.AreNotEqual(s.Checksum(), other.Checksum());
+        }
+
         /// <summary>Bots play the same game on every PC from the same seed, and a different game from a different seed.</summary>
         [Test]
         public void BotsFollowTheMatchSeed()

@@ -536,6 +536,17 @@ namespace UltraPuck.Core
     /// rollback works: keep copies, and when a late input turns out different from the guess, go back and replay.
     /// </summary>
     [Serializable]
+    /// <summary>Free play's bot behaviour (GameState.BotMode).</summary>
+    public enum BotMode : byte
+    {
+        /// <summary>Plays the game as usual.</summary>
+        Normal = 0,
+        /// <summary>Skates at the nearest person and checks them (practice taking hits and countering).</summary>
+        Bump = 1,
+        /// <summary>Stays where it is (a target).</summary>
+        SitStill = 2,
+    }
+
     public sealed class GameState
     {
         public int Tick;
@@ -657,6 +668,8 @@ namespace UltraPuck.Core
         /// worked on; <see cref="SwapPuck"/> trades an extra one in and out again.
         /// </summary>
         public PuckSlot[] ExtraPucks = new PuckSlot[0];
+        /// <summary>Free play: what the bots do (Normal plays the game, Bump goes after the people, SitStill stays put).</summary>
+        public BotMode BotMode;
 
         /// <summary>The puck fields as a <see cref="PuckSlot"/>.</summary>
         public PuckSlot MainPuck()
@@ -739,7 +752,7 @@ namespace UltraPuck.Core
             foreach (var po in Portals) { Mix(ref h, po.Pos); Mix(ref h, po.Normal); Mix(ref h, po.Owner); Mix(ref h, po.Colour); Mix(ref h, po.Wall); Mix(ref h, po.At); Mix(ref h, po.Uses); Mix(ref h, po.Id); }
             foreach (var sh in PortalShots) { Mix(ref h, sh.Pos); Mix(ref h, sh.Vel); Mix(ref h, sh.Owner); Mix(ref h, sh.Life); Mix(ref h, sh.Kind); }
             Mix(ref h, PortalsMade); Mix(ref h, PuckPortal); Mix(ref h, CarryOn ? 1 : 0); Mix(ref h, CarryPercent); Mix(ref h, KnockPercent); Mix(ref h, ShotSpeed); Mix(ref h, PuckKnocks); Mix(ref h, PuckKnockSpeed); Mix(ref h, HoleAt); Mix(ref h, HoleTime);
-            Mix(ref h, IceLaying); Mix(ref h, IceAge); Mix(ref h, IceTrails);
+            Mix(ref h, IceLaying); Mix(ref h, IceAge); Mix(ref h, IceTrails); Mix(ref h, (int)BotMode);
             Mix(ref h, CannonFrom); Mix(ref h, StoneLaying); Mix(ref h, StoneLeft); Mix(ref h, StoneTip); Mix(ref h, StoneDir); Mix(ref h, StoneWalls);
             foreach (var st in Stones) { Mix(ref h, st.A); Mix(ref h, st.B); Mix(ref h, st.Life); Mix(ref h, st.Wall); }
             Mix(ref h, IceLayTrail);

@@ -89,6 +89,13 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- unreleased (Claude, 6 Dec 2026): **Free play Bots menu and bot behaviour (protocol 147).** The pause menu's Bots
+  count row is now a "Bots" button opening `Menus.Page.Bots`: Red bots / Blue bots (`Menus.BotTeamRows`, shared with the
+  match settings' Players tab) and Behaviour: Normal, Bump player, Sit still (`GameState.BotMode`, in the checksum; set
+  from `GameRunner._botMode`, kept for the session, not saved). `Bot.Think` returns nothing for Sit still and `Bot.Bump`
+  for Bump (the nearest person, the other team first, checked when close; ties by `s.NextRandom()`). The old
+  `GameRunner.SetBots` is gone. Tests NormalBotsGoForThePuck / BumpBotsCheckThePerson / SitStillBotsStayPut; shot
+  scene "freebots".
 - 0.2.18 (Claude, 6 Dec 2026): **Crit Glasses and Ukulele cards (protocol 144).** `Stats.Crit` (max 3) / `Stats.Ukulele`.
   `Simulation.Crit(s, by, victim)` rolls on hits on the other team (n in `Tuning.CritOdds`, 3 cards always) and returns the
   knockback multiplier (`CritBase + n`: 5x/6x/7x), counting `PlayerState.CritHits`; it's in Knock (RAGE checks too), the Puck

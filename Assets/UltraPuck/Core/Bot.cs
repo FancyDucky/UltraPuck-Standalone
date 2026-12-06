@@ -28,6 +28,9 @@ namespace UltraPuck.Core
                     return new PlayerInput { Buttons = PlayerInput.Utility, Hover = hover };
                 return new PlayerInput { Pick = pick, Hover = hover };
             }
+            // free play's bot behaviour: a target that stays put, or one that comes after the people
+            if (s.BotMode == BotMode.SitStill) return default(PlayerInput);
+            if (s.BotMode == BotMode.Bump) return Bump(sim, s, i);
             var pos = me.Pos;
             var attack = GoalCentre(sim.Map, 1 - me.Team);
             var defend = GoalCentre(sim.Map, me.Team);
@@ -304,6 +307,48 @@ namespace UltraPuck.Core
             // a net in the way (out on the ice): round its nearest corner, not into its back
             if (sim.Map.Route.Count <= 1 && sim.Map.Blocked(pos, target)) target = RoundNets(sim, pos, target); // (bent rinks: the route)
 
+            var m = target - pos;
+            if (m.SqrLength > Fix.One) m = m.Normalized;
+            return new PlayerInput { MoveX = Axis(m.X), MoveY = Axis(m.Y), AimX = Axis(aim.X), AimY = Axis(aim.Y), Buttons = b };
+        }
+
+        /// <summary>
+        /// Free play's Bump behaviour: skate at the nearest person (one on the other team first) and check them when
+        /// close, so they can practise taking hits and countering. Nobody to go after: stay put.
+        /// </summary>
+        private static PlayerInput Bump(Simulation sim, GameState s, int i)
+        {
+            var me = s.Players[i];
+            var pos = me.Pos;
+            var who = -1;
+            var best = Fix.Zero;
+            var bestFoe = false;
+            for (var j = 0; j < s.Players.Length; j++)
+            {
+                var q = s.Players[j];
+                if (j == i || q.Bot || q.OutTime > Fix.Zero) continue;
+                var foe = q.Team != me.Team;
+                var d = (q.Pos - pos).SqrLength;
+                // the other team before teammates, then the nearest (a dead heat: a coin toss, so no slot is favoured)
+                if (who < 0 || (foe && !bestFoe) || (foe == bestFoe && (d < best || (d == best && (s.NextRandom() & 1u) == 0u))))
+                {
+                    who = j; best = d; bestFoe = foe;
+                }
+            }
+            if (who < 0) return default(PlayerInput);
+            var them = s.Players[who];
+            // where they'll be in a moment (not where they were), like a chaser going after a carrier
+            var eta = Fix.Min(TimeTo(sim, me, them.Pos), Fix.Ratio(2, 5));
+            var target = them.Pos + them.Vel * eta;
+            var aim = (them.Pos - pos).Normalized;
+            if (aim.SqrLength.Raw <= 0) aim = me.Facing;
+            byte b = 0;
+            // close enough with a check ready: check them; a long way off: chain dashes to get there
+            if (best < Fix.FromInt(9) && me.DashCharge >= Fix.One) b |= PlayerInput.ShootCheck;
+            else if (best > Fix.FromInt(64) && me.DashCharge >= Fix.One) b |= (byte)(PlayerInput.ShootCheck | PlayerInput.DashMove);
+            target = OutOfNets(sim, target);
+            if (sim.Map.Route.Count > 1 && sim.Map.Blocked(pos, target)) target = AlongRoute(sim.Map, pos, target);
+            if (sim.Map.Route.Count <= 1 && sim.Map.Blocked(pos, target)) target = RoundNets(sim, pos, target);
             var m = target - pos;
             if (m.SqrLength > Fix.One) m = m.Normalized;
             return new PlayerInput { MoveX = Axis(m.X), MoveY = Axis(m.Y), AimX = Axis(aim.X), AimY = Axis(aim.Y), Buttons = b };

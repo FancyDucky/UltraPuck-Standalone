@@ -28,6 +28,8 @@ namespace UltraPuck.Game
         /// <summary>The rules in use: <see cref="_matchSim"/> (first to 5, cards after goals) or <see cref="_freeSim"/> (free play).</summary>
         private Simulation _sim, _matchSim, _freeSim;
         private bool _free;
+        /// <summary>Free play's bot behaviour (the Bots menu), kept for the rest of the session: every new free play starts with it.</summary>
+        private BotMode _botMode;
         private GameState _state, _prev;
         private float _acc;
         private string _error;
@@ -159,9 +161,8 @@ namespace UltraPuck.Game
                 if (_mode == Mode.Online) { if (_session != null && _session.IsHost) _session.BackToLobby(); }
                 else if (_mode == Mode.Match) BackToLobby();
             };
-            _menus.BotCount = () => _local.BotCount;
-            _menus.MaxBots = () => LocalPlayers.MaxPlayers - _local.HumanCount;
-            _menus.SetBots = SetBots;
+            _menus.BotBehaviour = () => (int)_botMode;
+            _menus.SetBotBehaviour = v => { _botMode = (BotMode)v; if (_free && _state != null) _state.BotMode = _botMode; };
             _menus.OnGetCard = EditCards;
             // Toggle cards and Starting chaos cards: a card grid over the menu, which waits for it
             _menus.OpenCardGrid = kind => _cards != null && _cardScreen.OpenGrid(_cards, kind);
@@ -1890,6 +1891,35 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("freeplay-pause");
                 _menus.Close();
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("freebots"))
+            {
+                // free play's Bots menu (red and blue bots, what they do), then the bots skating in to bump you
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(0.5f);
+                _menus.FreePlay = true;
+                _menus.OpenPause("Free play");
+                _menus.ShotFocus("Bots");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("freeplay-pause-bots");
+                _menus.OpenBots();
+                _menus.ShotFocus("Behaviour");
+                _botMode = BotMode.Bump;
+                _state.BotMode = _botMode;
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("freeplay-bots");
+                _menus.Close();
+                yield return new WaitForSecondsRealtime(1.6f);
+                yield return Shot("freeplay-bump");
+                _botMode = BotMode.Normal; // (the session's choice, not saved: back as it was)
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -4374,6 +4404,7 @@ namespace UltraPuck.Game
             var bots = new bool[_local.Slots.Count];
             for (var i = 0; i < bots.Length; i++) bots[i] = _local.Slots[i].Demo;
             _state = _sim.NewGame(_local.Teams(), (uint)System.Environment.TickCount * 2654435761u | 1u, bots);
+            if (free) _state.BotMode = _botMode;
             _prev = _state.Clone();
             _acc = 0f;
             _seenCarrier = -1;
@@ -4833,21 +4864,6 @@ namespace UltraPuck.Game
             sl.Team = team & 1;
             sl.Colour = Palette.TeamColour(team & 1);
             _sim.ChangeTeam(_state, k, team & 1);
-            if (_cards != null) _cards.Recompute(_state);
-            _prev = _state.Clone();
-        }
-
-        /// <summary>Free play: add or remove computer players until there are <paramref name="want"/>.</summary>
-        private void SetBots(int want)
-        {
-            want = Mathf.Clamp(want, 0, LocalPlayers.MaxPlayers - _local.HumanCount);
-            while (_local.BotCount < want && _local.AddBot()) _sim.AddPlayer(_state, _local.Slots[_local.Slots.Count - 1].Team, true);
-            while (_local.BotCount > want)
-            {
-                var i = _local.LastBot();
-                _local.Slots.RemoveAt(i);
-                _sim.RemovePlayer(_state, i);
-            }
             if (_cards != null) _cards.Recompute(_state);
             _prev = _state.Clone();
         }
