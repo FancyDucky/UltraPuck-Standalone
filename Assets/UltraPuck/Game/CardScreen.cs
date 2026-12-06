@@ -3044,6 +3044,8 @@ namespace UltraPuck.Game
             public readonly List<TextMesh> Motes = new List<TextMesh>();
             /// <summary>Choose's loot beam ("aura": "beam"): a column of light rising out of the card.</summary>
             public Material Beam;
+            /// <summary>Ukulele's lightning ("aura": "lightning"): bolts crackling round the card's edge.</summary>
+            public Material Bolts;
             /// <summary>How much of its height the beam fills (short in grids and on the small cards, where it would cover other cards).</summary>
             public float BeamReach = 1f;
             /// <summary>A dark veil over the card (picked another one and waiting for the team: this one dimmed).</summary>
@@ -3126,6 +3128,7 @@ namespace UltraPuck.Game
                     var calm = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 1.6f + Phase);
                     Aura.SetFloat("_Alpha", 0.45f + 0.35f * calm);
                     AuraT.localScale = Vector3.one * (1f + 0.035f * calm);
+                    if (Bolts != null) Bolts.SetFloat("_Alpha", 0.85f + GlowBoost * 0.5f);
                     if (Beam != null)
                     {
                         Beam.SetFloat("_Alpha", 0.8f + 0.2f * calm + GlowBoost * 0.4f);
@@ -3234,15 +3237,19 @@ namespace UltraPuck.Game
 
             if (def.Aura == "heal") HealAura(v);
             else if (def.Aura == "beam") LootBeam(v, accent);
+            else if (def.Aura == "lightning") LightningAura(v, accent);
             else if (def.Chaos) ChaosGlitch(v, def, accent);
 
             // title, flavour, coloured rule, then face rows (label left / value right) and optional footnote
             var hasFlavor = !string.IsNullOrEmpty(def.Flavor);
             var hasFace = def.Face != null && def.Face.Count > 0;
-            Text(v, def.Name, new Vector3(0f, hasFlavor ? -0.54f : -0.66f, -0.006f), 170, 0.0158f, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter, v.Texts);
+            // a flavour on more than one line ("\n" in it): the title moves up and the rule down to make room
+            var flavorLines = hasFlavor ? def.Flavor.Split('\n').Length : 0;
+            var extra = Mathf.Max(0, flavorLines - 1) * 0.14f;
+            Text(v, def.Name, new Vector3(0f, (hasFlavor ? -0.54f : -0.66f) + extra * 0.4f, -0.006f), 170, 0.0158f, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter, v.Texts);
             if (hasFlavor)
-                Text(v, Markup(def.Flavor), new Vector3(0f, -0.76f, -0.006f), 110, 0.0094f, new Color(0.78f, 0.78f, 0.82f), FontStyle.Normal, TextAnchor.MiddleCenter, v.Texts);
-            var ruleY = hasFlavor ? -0.88f : -0.87f;
+                Text(v, Markup(def.Flavor), new Vector3(0f, -0.76f - extra * 0.35f, -0.006f), 110, 0.0094f, new Color(0.78f, 0.78f, 0.82f), FontStyle.Normal, TextAnchor.MiddleCenter, v.Texts);
+            var ruleY = (hasFlavor ? -0.88f : -0.87f) - extra * 0.75f;
             var rule = Part(v, "Rule", new Vector2(1.55f, 0.022f), new Vector3(0f, ruleY, -0.005f), 2, 0f);
             rule.SetColor("_Color", new Color(accent.r, accent.g, accent.b, 0.85f));
             rule.SetColor("_Color2", new Color(accent.r, accent.g, accent.b, 0.85f));
@@ -3411,6 +3418,39 @@ namespace UltraPuck.Game
         }
 
         private Shader _beamShader;
+
+        /// <summary>
+        /// Ukulele ("aura": "lightning"): electric-blue bolts crawling round the card's edge, jumping to new shapes many
+        /// times a second with forks flicking out, over a soft glow in the card's colour.
+        /// </summary>
+        private void LightningAura(CardView v, Color accent)
+        {
+            var aura = Part(v, "Aura", new Vector2(3.9f, 4.9f), new Vector3(0f, 0f, 0.012f), -2, 0.9f);
+            aura.SetColor("_Color", new Color(accent.r, accent.g, accent.b, 1f));
+            aura.SetFloat("_Shadow", 0.6f);
+            aura.SetFloat("_SrcBlend", 5f); aura.SetFloat("_DstBlend", 1f); // additive, like the border glow
+            v.Aura = aura;
+            v.AuraT = v.Tilt.Find("Aura");
+            if (_lightningShader == null) _lightningShader = Resources.Load<Shader>("UltraPuck/CardLightning");
+            if (_lightningShader == null) return;
+            var size = new Vector2(3.7f, 4.7f);
+            var go = Quad("Bolts", v.Tilt, size);
+            go.transform.localPosition = new Vector3(0f, 0f, -0.01f);
+            var m = new Material(_lightningShader);
+            m.SetVector("_Size", new Vector4(size.x, size.y, 0f, 0f));
+            m.SetVector("_Card", new Vector4(1.25f, 1.75f, 0.17f, 0f));
+            m.SetColor("_Colour", new Color(0.55f, 0.8f, 1f));
+            m.SetColor("_Colour2", accent);
+            m.SetFloat("_Seed", v.Phase);
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = m;
+            r.sortingOrder = 7;
+            v.Front.Add(r);
+            v.FrontOrder.Add(7);
+            v.Bolts = m;
+        }
+
+        private Shader _lightningShader;
 
         /// <summary>Screenshots: added to every card's finish tilt (to see a finish react without a mouse).</summary>
         public static Vector2 ShotTilt;

@@ -210,6 +210,11 @@ namespace UltraPuck.Game
         /// <summary>The dash streaks' and rim's colour (the player's Profile dash trail; white by default).</summary>
         public Color DashColour = Color.white;
         private Color _dashColourShown = Color.white;
+        // checking (a dash counts as a check): a white-hot bow shock hugging the front, narrowing as the check time runs out
+        private readonly Mesh[] _bowMesh = new Mesh[2];
+        public static readonly Color BowFront = new Color(1f, 0.95f, 0.77f), BowBack = new Color(1f, 0.7f, 0.28f);
+        /// <summary>How far either side of straight ahead the bow shock reaches (radians), for a dash this far left (0..1).</summary>
+        public static float BowHalf(float dash) { return 0.3f + 1.3f * Mathf.Clamp01(dash); }
         private readonly Transform _cdRoot;
         private readonly Mesh[] _cdBack = new Mesh[3], _cdFill = new Mesh[3];
         private readonly Transform[] _cdFillT = new Transform[3];
@@ -338,6 +343,16 @@ namespace UltraPuck.Game
             }
             _dashMesh[3] = Draw.Ring(radius * 1.02f, radius * 1.18f, 1f, Color.clear);
             Draw.Make("DashRim", _dashRoot, _dashMesh[3], 12);
+            for (var k = 0; k < 2; k++)
+            {
+                // the bright front arc, and a thinner amber one just behind it
+                var bow = new GameObject("Bow" + k).transform;
+                bow.SetParent(_dashRoot, false);
+                bow.localPosition = new Vector3(k == 0 ? 0f : -radius * 0.1f, 0f, 0f);
+                _bowMesh[k] = k == 0 ? Draw.Arc(radius * 1.2f, radius * 1.46f, 0f, 1f, Color.clear)
+                                     : Draw.Arc(radius * 1.5f, radius * 1.62f, 0f, 1f, Color.clear);
+                Draw.Make("Bow", bow, _bowMesh[k], 13 - k);
+            }
             _dashRoot.gameObject.SetActive(false);
             var tint = Palette.TeamTint(team); tint.a = 0.45f;
             _ghost = Draw.Make("Ghost", Root.transform, Draw.Ring(radius * 0.86f, radius, 1f, tint), 10).gameObject;
@@ -700,6 +715,11 @@ namespace UltraPuck.Game
                         _streak[k].localScale = new Vector3(Mathf.Max(0.001f, grow), 1f, 1f);
                     }
                     Draw.Recolor(_dashMesh[3], new Color(DashColour.r, DashColour.g, DashColour.b, 0.9f * dash));
+                    var half = BowHalf(dash);
+                    var f = BowFront; f.a = 0.95f;
+                    var bk = BowBack; bk.a = 0.65f;
+                    Draw.Arc(_r * 1.2f, _r * 1.46f, 0f, half, f, _bowMesh[0]);
+                    Draw.Arc(_r * 1.5f, _r * 1.62f, 0f, half + 0.08f, bk, _bowMesh[1]);
                 }
             }
             if (dash > 0f)
@@ -996,6 +1016,25 @@ namespace UltraPuck.Game
                 _sparks.Add(s);
                 StepSpark(s, 0f);
             }
+        }
+
+        /// <summary>One spark flying off at a set velocity (the sparks off a checking player's bow shock).</summary>
+        public void BowSpark(Vector2 at, Vector2 vel, Color colour, float life)
+        {
+            Spark s;
+            if (_spareSparks.Count > 0) { s = _spareSparks[_spareSparks.Count - 1]; _spareSparks.RemoveAt(_spareSparks.Count - 1); }
+            else
+            {
+                s = new Spark { Mesh = Draw.Rect(new Vector2(-1f, -0.5f), new Vector2(0f, 0.5f), Color.white) };
+                s.Go = Draw.Make("Spark", _parent, s.Mesh, 23).gameObject;
+            }
+            s.Pos = at; s.Vel = vel; s.Age = 0f; s.Life = life;
+            s.Length = Random.Range(0.12f, 0.24f);
+            s.Width = Random.Range(0.04f, 0.06f);
+            s.Colour = colour;
+            s.Go.SetActive(true);
+            _sparks.Add(s);
+            StepSpark(s, 0f);
         }
 
         /// <summary>Forked lightning crackling out of a hard hit.</summary>

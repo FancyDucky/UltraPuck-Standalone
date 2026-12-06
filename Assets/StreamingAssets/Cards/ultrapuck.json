@@ -499,7 +499,7 @@
       "face": [
         { "label": "Pick up the puck", "value": "[good]Dashes refill[/]" }
       ],
-      "text": "[note]Stealing it and extra pucks count too.[/]",
+      "text": "[note]Stealing it counts too.[/]",
       "stats": { "Wavedash": "+1" }
     },
     {
@@ -526,7 +526,7 @@
       "glare": false,
       "max": 3,
       "color": "#2E7EFF",
-      "flavor": "Coming through!",
+      "flavor": "Yet another movement card.",
       "face": [
         { "label": "Dash speed", "value": "[good]+50%[/]" },
         { "label": "Check strength", "value": "[good]+50%[/]" }
@@ -574,26 +574,27 @@
     {
       "id": "ultrapuck.critglasses",
       "name": "Crit Glasses",
-      "tier": "B",
+      "tier": "A",
+      "finish": "polychrome",
       "glare": false,
       "max": 3,
       "color": "#FF3B3B",
-      "flavor": "I see your weak spot.",
+      "flavor": "\"If it wasn’t for that shot,\nI wouldn’t be here telling this story.”",
       "face": [
-        { "label": "Crit chance", "value": "[good]1 in 4[/] a card" },
-        { "label": "Crit knockback", "value": "[good]5x[/] (+1x a card)" }
+        { "label": "Crit chance", "value": "[good]+33%[/]" },
+        { "label": "Crit damage", "value": "[good]5x[/]" }
       ],
-      "text": "Checks, Puck Gun, Shockwave and lightning can crit. 2 cards: 2 in 4 for 6x. 3 cards: [good]every hit[/] for 7x.",
       "stats": { "Crit": "+1" }
     },
     {
       "id": "ultrapuck.ukulele",
       "name": "Ukulele",
       "tier": "A",
+      "aura": "lightning",
       "glare": false,
       "max": 1,
       "color": "#3FE07A",
-      "flavor": "Feel the rhythm!",
+      "flavor": "\"...and his music was electric.\"",
       "face": [
         { "label": "Lightning jumps", "value": "[good]3[/]" },
         { "label": "Lightning power", "value": "[good]80%[/] of a check" }

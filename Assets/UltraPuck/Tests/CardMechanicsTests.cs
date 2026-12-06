@@ -2118,7 +2118,10 @@ namespace UltraPuck.Tests
             return best;
         }
 
-        /// <summary>Crit Glasses: three always crit a check, 7x the knockback; one crits about 1 in 4, two about 2 in 4.</summary>
+        /// <summary>
+        /// Crit Glasses: three always crit a check for 5x the knockback and Smash damage; one crits about 1 in 3, two about
+        /// 2 in 3; never on a teammate.
+        /// </summary>
         [Test]
         public void CritGlassesCritChecks()
         {
@@ -2128,10 +2131,22 @@ namespace UltraPuck.Tests
             Assert.Greater(normal, 1.0, "the check landed");
             var three = Game(0, 1);
             Give(three, 0, "ultrapuck.critglasses", "ultrapuck.critglasses", "ultrapuck.critglasses");
-            Assert.AreEqual(3, three.Players[0].Stats.Crit);
             var crit = CheckKick(three);
             Assert.AreEqual(1, three.Players[1].CritHits, "three always crit");
-            Assert.AreEqual(7.0, crit / normal, 1.0, "7x the knockback");
+            Assert.AreEqual(5.0, crit / normal, 0.5, "5x the knockback");
+            // Smash damage too
+            System.Func<int, double> damage = n =>
+            {
+                var s = Game(0, 1);
+                var ids = new System.Collections.Generic.List<string> { "ultrapuck.smash" };
+                for (var k = 0; k < n; k++) ids.Add("ultrapuck.critglasses");
+                Give(s, 0, ids.ToArray());
+                CheckKick(s);
+                return s.Players[1].Damage.ToDouble();
+            };
+            var d0 = damage(0);
+            Assert.Greater(d0, 1.0, "a check does Smash damage");
+            Assert.AreEqual(5.0, damage(3) / d0, 0.3, "a crit: 5x the damage");
             var counts = new int[3];
             for (var n = 1; n <= 2; n++)
                 for (uint seed = 1; seed <= 80; seed++)
@@ -2140,11 +2155,15 @@ namespace UltraPuck.Tests
                     s.Rng = seed * 2654435761u;
                     if (n == 1) Give(s, 0, "ultrapuck.critglasses"); else Give(s, 0, "ultrapuck.critglasses", "ultrapuck.critglasses");
                     var kick = CheckKick(s);
-                    if (s.Players[1].CritHits > 0) { counts[n]++; Assert.AreEqual(4.0 + n, kick / normal, 1.0, "a crit with " + n); }
+                    if (s.Players[1].CritHits > 0) { counts[n]++; Assert.AreEqual(5.0, kick / normal, 0.5, "a crit with " + n); }
                     else Assert.AreEqual(1.0, kick / normal, 0.3, "no crit: the usual check");
                 }
-            Assert.That(counts[1], Is.InRange(8, 34), "one card: about 1 in 4 of 80");
-            Assert.That(counts[2], Is.InRange(26, 54), "two cards: about 2 in 4 of 80");
+            Assert.That(counts[1], Is.InRange(14, 40), "one card: about 1 in 3 of 80");
+            Assert.That(counts[2], Is.InRange(40, 67), "two cards: about 2 in 3 of 80");
+            var mates = Game(0, 0);
+            Give(mates, 0, "ultrapuck.critglasses", "ultrapuck.critglasses", "ultrapuck.critglasses");
+            CheckKick(mates);
+            Assert.AreEqual(0, mates.Players[1].CritHits, "never on a teammate");
         }
 
         /// <summary>Crit Glasses work on Puck Gun hits and Shockwaves too (on the other team only).</summary>
@@ -2209,6 +2228,26 @@ namespace UltraPuck.Tests
                 Run(s, 60, inputs);
                 Assert.AreEqual(0, s.Zaps.Length, "the bolts fade");
             }
+        }
+
+        /// <summary>Counter: a raging checker it turns back is stunned 2.5x as long (2.5 s).</summary>
+        [Test]
+        public void CounterStunsARagingCheckerLonger()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.counter");
+            Give(s, 1, "ultrapuck.rage");
+            Play(s);
+            var me = s.Players[0];
+            var them = s.Players[1];
+            them.RageTime = Fix.FromInt(60);
+            me.Pos = At(0, 0); me.Vel = FixVec2.Zero; me.Facing = FixVec2.Right;
+            them.Pos = At(-2.2, 0); them.Vel = FixVec2.Zero; them.Facing = FixVec2.Right; them.DashCharge = Fix.One;
+            s.Carrier = 0; s.PuckTeam = 0;
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), Press(PlayerInput.ShootCheck) });
+            for (var t = 0; t < 30 && me.CounterHits == 0; t++) _sim.Step(s, new[] { default(PlayerInput), default(PlayerInput) });
+            Assert.AreEqual(1, me.CounterHits, "countered");
+            Assert.Greater(them.Stun.ToDouble(), 2.2, "a raging checker is stunned 2.5 s");
         }
 
         /// <summary>The other team's Puck Gun fills RAGE a quarter as much as an even check.</summary>
@@ -2350,6 +2389,7 @@ namespace UltraPuck.Tests
             Assert.IsTrue(turned, "countered");
             Assert.AreNotEqual(0, s.Carrier, "not caught");
             Assert.Less(s.PuckVel.X.ToDouble(), -5.0, "back the way it came");
+            Assert.Greater(s.PuckVel.Length.ToDouble(), _sim.T.ShotSpeed.ToDouble() * 1.6, "twice as fast");
             Assert.AreEqual(0, s.PassFrom, "my shot now");
         }
 

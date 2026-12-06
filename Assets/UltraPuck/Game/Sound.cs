@@ -40,6 +40,8 @@ namespace UltraPuck.Game
         /// stinger stuttering as it winds down, G a sharper, dissonant one with a shimmer, H short and punchy.
         /// </summary>
         ChaosA, ChaosB, ChaosC, ChaosD, ChaosE, ChaosF, ChaosG, ChaosH,
+        /// <summary>Crit Glasses: a crit lands: a quick blade swish, a ringing steel tone and a meaty punch.</summary>
+        Crit,
     }
 
     /// <summary>
@@ -494,6 +496,19 @@ namespace UltraPuck.Game
                         Tone(s, at, 0.35f, 1f, Wave.Sine, t => Glide(120f, 42f, t, 0.06f), t => Pluck(t, 0.002f, 9f));
                         Noise(s, at, 0.05f, 0.6f, t => 3000f, 100f, t => Mathf.Exp(-t * 60f), 242u);
                     }
+                    break;
+
+                case Sfx.Crit:
+                    // a crit: a sharp swish sweeping down (a blade), a ringing steel tone over it, and a heavy punch
+                    s = New(0.45f);
+                    Noise(s, 0f, 0.16f, 0.9f, t => Glide(13000f, 2600f, t, 0.03f), 1800f, t => Pluck(t, 0.004f, 20f), 72u);
+                    Tone(s, 0f, 0.35f, 0.35f, Wave.Triangle, t => 2100f + 25f * Mathf.Sin(t * 50f), t => Pluck(t, 0.001f, 11f));
+                    Tone(s, 0f, 0.3f, 0.18f, Wave.Sine, t => 3150f, t => Pluck(t, 0.001f, 14f));
+                    Tone(s, 0f, 0.3f, 1.1f, Wave.Sine, t => Glide(130f, 38f, t, 0.06f), t => Pluck(t, 0.002f, 12f));
+                    Tone(s, 0f, 0.3f, 1f, Wave.Sine, t => Glide(150f, 42f, t, 0.05f), t => Pluck(t, 0.002f, 14f));
+                    Noise(s, 0f, 0.1f, 0.7f, t => Glide(4000f, 600f, t, 0.03f), 0f, t => Pluck(t, 0.001f, 40f), 51u);
+                    Drive(s, 2f);
+                    Reverb(s, 0.1f);
                     break;
 
                 default:

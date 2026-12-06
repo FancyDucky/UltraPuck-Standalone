@@ -7,6 +7,7 @@
 #              them to the live (latest) GitHub release (gh release upload --clobber). The version number stays the same.
 #
 # Standard library only. Serves on 127.0.0.1 (this PC only).
+import base64
 import io
 import json
 import os
@@ -299,6 +300,30 @@ class Handler(BaseHTTPRequestHandler):
             with open(CARD_FILE, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(file_text(header, data))
             self.send({'ok': True, 'synced': sync_builds()})
+        elif self.path == '/api/art':
+            # a picture for a card, from the page's file picker: saved as Cards/Art/<name>.jpg (or .png), replacing
+            # the old one (and any of the other kind, so only one picture has that name)
+            name = os.path.basename(str(body.get('name', '')))
+            if not re.fullmatch(r'[\w.\-]+', name):
+                return self.send({'error': 'Bad picture name: ' + name})
+            ext = 'png' if body.get('ext') == 'png' else 'jpg'
+            try:
+                raw = base64.b64decode(body.get('data', ''))
+            except ValueError:
+                return self.send({'error': 'That file could not be read.'})
+            if not (raw[:3] == b'\xff\xd8\xff' or raw[:8] == b'\x89PNG\r\n\x1a\n'):
+                return self.send({'error': "That isn't a JPG or PNG picture."})
+            ext = 'png' if raw[:4] == b'\x89PNG' else 'jpg'
+            for folder in [ART] + [os.path.join(b, 'Art') for b in BUILDS]:
+                for e in ('jpg', 'jpeg', 'png'):
+                    if e == ext:
+                        continue
+                    for old in (os.path.join(folder, name + '.' + e), os.path.join(folder, name + '.' + e + '.meta')):
+                        if os.path.isfile(old):
+                            os.remove(old)
+            with open(os.path.join(ART, name + '.' + ext), 'wb') as f:
+                f.write(raw)
+            self.send({'ok': True, 'art': art_files(), 'synced': sync_builds()})
         elif self.path == '/api/publish':
             if job['busy']:
                 return self.send({'error': 'already publishing'})

@@ -153,17 +153,24 @@ namespace UltraPuck.Core
         public Fix CounterTime = Fix.Ratio(7, 20), CounterKnock = Fix.Two;
         /// <summary>Counter: whoever it turned something back on is stunned this long (a quarter of the control, no dash).</summary>
         public Fix CounterStun = Fix.One;
+        /// <summary>Counter: a raging player (RAGE) it turned something back on is stunned this many times as long.</summary>
+        public Fix CounterRageStun = Fix.Ratio(5, 2);
+        /// <summary>Counter: a shot or hard pass it sends back goes this many times as fast as it came.</summary>
+        public Fix CounterPuckSpeed = Fix.Two;
         /// <summary>
-        /// Crit Glasses: with n cards (up to 3) a hit on the other team crits n in <see cref="CritOdds"/> times (3 cards:
-        /// always) for <see cref="CritBase"/> + n times the knockback (5x, 6x, 7x).
+        /// Crit Glasses: a hit on the other team (check, Puck Gun, Shockwave, Ukulele lightning) crits n in
+        /// <see cref="CritOdds"/> times with n cards (+33% a card, 3 cards: always), landing <see cref="CritKnock"/> times
+        /// as hard: knockback and Smash damage.
         /// </summary>
-        public int CritOdds = 4, CritBase = 4;
+        public int CritOdds = 3;
+        public Fix CritKnock = Fix.FromInt(5);
         /// <summary>
         /// Ukulele: a check on the other team sends lightning on to up to <see cref="UkuleleJumps"/> more of them, each the
-        /// nearest within <see cref="ShockMax"/> of the last one hit, each hit at <see cref="UkulelePower"/> of a check. A
-        /// bolt is drawn for <see cref="ZapLife"/> seconds.
+        /// nearest within <see cref="UkuleleRange"/> of the last one hit (the Shockwave's full reach +40%), each hit at
+        /// <see cref="UkulelePower"/> of a check. A bolt is drawn for <see cref="ZapLife"/> seconds.
         /// </summary>
         public int UkuleleJumps = 3;
+        public Fix UkuleleRange = Fix.Ratio(9, 2) * Fix.Ratio(7, 5);
         public Fix UkulelePower = Fix.Ratio(4, 5), ZapLife = Fix.Ratio(7, 20);
         /// <summary>
         /// Shockwave (utility): no cooldown. Hold the button to grow it and let go to fire: from <see cref="ShockMin"/>

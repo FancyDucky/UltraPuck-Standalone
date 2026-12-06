@@ -2742,7 +2742,7 @@ namespace UltraPuck.Core
                     var speed = s.PuckVel.Length;
                     var back = sender.Pos - s.PuckPos;
                     var dir = back.SqrLength.Raw > 0 ? back.Normalized : -s.PuckVel.Normalized;
-                    s.PuckVel = dir * speed;
+                    s.PuckVel = dir * (speed * T.CounterPuckSpeed); // (twice as fast as it came)
                     s.PuckPos = q.Pos + dir * (RadiusOf(q) + T.PuckRadius);
                     var cannon = s.CannonTeam >= 0;
                     s.CannonTeam = cannon ? q.Team : -1;
@@ -3286,8 +3286,8 @@ namespace UltraPuck.Core
                 // it counts as a check taken for RAGE
                 var foe = _blastFrom >= 0 && _blastFrom < s.Players.Length && s.Players[_blastFrom].Team != q.Team && q.OutTime <= Fix.Zero;
                 var smashed = foe && SmashOn(s);
-                if (smashed) Smashed(q, _blastSmash * falloff);
                 var critS = foe ? Crit(s, _blastFrom, q) : Fix.One; // (Crit Glasses)
+                if (smashed) Smashed(q, _blastSmash * falloff * critS);
                 q.Vel += n * (push * falloff * (smashed ? SmashKnock(q) : Fix.One) * critS);
                 if (markHit) Hit(q, -n, critS > Fix.One ? Fix.One : Fix.Half);
                 if (_blastFrom >= 0 && _blastFrom < s.Players.Length) Fling(q, s.Players[_blastFrom].Team, q.HitLag); // (Shockwave)
@@ -3458,7 +3458,9 @@ namespace UltraPuck.Core
         {
             q.CounterHits++;
             q.CounterCooldown = Fix.Zero;
-            if (by >= 0 && by < s.Players.Length) s.Players[by].Stun = Fix.Max(s.Players[by].Stun, T.CounterStun);
+            if (by < 0 || by >= s.Players.Length) return;
+            var b = s.Players[by];
+            b.Stun = Fix.Max(b.Stun, T.CounterStun * (b.RageTime > Fix.Zero ? T.CounterRageStun : Fix.One)); // (RAGE: 2.5x as long)
         }
 
         /// <summary>Loyal: player <paramref name="by"/> holds Loyal and <paramref name="j"/> is a teammate (they never knock the puck off them).</summary>
@@ -3519,9 +3521,11 @@ namespace UltraPuck.Core
             // Smash: the other team's check adds damage, and the more damage, the further it sends you (weight still
             // counts: a heavier player takes the same damage but goes less far)
             var smash = a.Team != b.Team && SmashOn(s);
+            // Crit Glasses: the other team's check lands harder (knockback and Smash damage)
+            var crit = a.Team != b.Team ? Crit(s, from, b) : Fix.One;
             if (smash)
             {
-                Smashed(b, hard * Fix.Clamp(a.Stats.KnockbackGiven, Fix.Half, Fix.FromInt(3)));
+                Smashed(b, hard * Fix.Clamp(a.Stats.KnockbackGiven, Fix.Half, Fix.FromInt(3)) * crit);
                 // a bigger hit pause the more damage they have
                 var longer = Fix.Min(T.SmashLagMax, Fix.One + b.Damage / T.SmashLagPer) * lag;
                 a.HitLag = Fix.Max(a.HitLag, longer);
@@ -3532,8 +3536,6 @@ namespace UltraPuck.Core
             // checker's team are walls to them
             var raged = a.RageTime > Fix.Zero && a.Team != b.Team;
             // (a check faster than 1.5 dashes' speed pushes harder too, with Uncapped hits: the usual push at the usual speeds)
-            // Crit Glasses: the other team's check may crit (5x-7x the knockback)
-            var crit = a.Team != b.Team ? Crit(s, from, b) : Fix.One;
             b.Vel += n * (T.DashKnockback * heavier * Fix.Max(Fix.One, hard) * (smash ? SmashKnock(b) : Fix.One) * (raged ? T.RageHitHarder : Fix.One) * crit);
             if (a.Team != b.Team) Fling(b, a.Team, b.HitLag, raged);
             // what the screen shows: an even check at full speed is 0.6; lightning needs a clearly heavier checker
@@ -3574,16 +3576,18 @@ namespace UltraPuck.Core
 
         /// <summary>
         /// Crit Glasses: does player <paramref name="by"/>'s hit on <paramref name="q"/> (the other team's) crit? With n
-        /// cards (up to 3) it's n in Tuning.CritOdds, 3 always. Gives how many times the knockback (1 when it doesn't).
+        /// cards (up to 3) it's n in Tuning.CritOdds (+33% a card, 3 always). Gives how many times as hard it lands, for the
+        /// knockback and the Smash damage both (Tuning.CritKnock; 1 when it doesn't crit). A crit counts in
+        /// <see cref="PlayerState.CritHits"/> for the drawing side ("CRIT!" and its sound).
         /// </summary>
         private Fix Crit(GameState s, int by, PlayerState q)
         {
             if (by < 0 || by >= s.Players.Length || s.Players[by].Team == q.Team) return Fix.One;
             var n = Math.Min(3, s.Players[by].Stats.Crit);
             if (n <= 0) return Fix.One;
-            if (n < 3 && s.NextRandom() % (uint)T.CritOdds >= (uint)n) return Fix.One;
+            if (n < T.CritOdds && s.NextRandom() % (uint)T.CritOdds >= (uint)n) return Fix.One;
             q.CritHits++;
-            return Fix.FromInt(T.CritBase + n);
+            return T.CritKnock;
         }
 
         /// <summary>
@@ -3606,7 +3610,7 @@ namespace UltraPuck.Core
                     var q = s.Players[j];
                     if (hit[j] || q.Team == a.Team || q.OutTime > Fix.Zero || q.HeldBy >= 0) continue;
                     var d2 = (q.Pos - at).SqrLength;
-                    var reach = T.ShockMax + RadiusOf(q);
+                    var reach = T.UkuleleRange + RadiusOf(q);
                     if (d2 > reach * reach) continue;
                     if (best < 0 || d2 < bestD) { best = j; bestD = d2; }
                 }
@@ -3632,10 +3636,10 @@ namespace UltraPuck.Core
             var n = d.SqrLength.Raw > 0 ? d.Normalized : a.Facing;
             var heavier = WeightOf(a) / WeightOf(q) * Fix.Clamp(a.Stats.KnockbackGiven * q.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
             var smash = SmashOn(s);
-            if (smash) Smashed(q, T.UkulelePower * Fix.Clamp(a.Stats.KnockbackGiven, Fix.Half, Fix.FromInt(3)));
             var crit = Crit(s, by, q);
-            q.Vel += n * (T.DashKnockback * heavier * T.UkulelePower * (smash ? SmashKnock(q) : Fix.One) * crit);
+            if (smash) Smashed(q, T.UkulelePower * Fix.Clamp(a.Stats.KnockbackGiven, Fix.Half, Fix.FromInt(3)) * crit);
             q.HitLag = Fix.Max(q.HitLag, T.HitLagMax * Fix.Clamp(heavier * T.UkulelePower, Fix.Ratio(2, 5), Fix.One));
+            q.Vel += n * (T.DashKnockback * heavier * T.UkulelePower * (smash ? SmashKnock(q) : Fix.One) * crit);
             if (smash) q.SmashFlight = Fix.Max(q.SmashFlight, SmashFlightFor(q) + q.HitLag);
             Fling(q, a.Team, q.HitLag);
             Hit(q, -n, crit > Fix.One ? Fix.One : Fix.Ratio(3, 5));
@@ -4459,9 +4463,9 @@ namespace UltraPuck.Core
                         // a shootable check: no daze, a knockback that scales with how heavy they are (and Knockback Taken)
                         if (sh.Owner >= 0 && sh.Owner < s.Players.Length && s.Players[sh.Owner].Team != q.Team) s.Players[Credit(s, sh.Owner)].Bumps++;
                         var light = Fix.One / WeightOf(q) * Fix.Clamp(q.Stats.KnockbackTaken, Fix.Ratio(1, 20), Fix.FromInt(10));
+                        q.HitLag = Fix.Max(q.HitLag, T.HitLagMax * Fix.Ratio(3, 5));
                         var critG = Crit(s, sh.Owner, q); // (Crit Glasses)
                         q.Vel += sh.Vel.Normalized * (T.DashKnockback * light * critG);
-                        q.HitLag = Fix.Max(q.HitLag, T.HitLagMax * Fix.Ratio(3, 5));
                         Hit(q, (sh.Pos - q.Pos).Normalized, critG > Fix.One ? Fix.One : Fix.Ratio(3, 5));
                         if (sh.Owner >= 0 && sh.Owner < s.Players.Length) Fling(q, s.Players[sh.Owner].Team, q.HitLag);
                         q.HeldBy = -1; q.HeldTime = Fix.Zero;

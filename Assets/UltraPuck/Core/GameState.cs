@@ -175,7 +175,7 @@ namespace UltraPuck.Core
         public int Smash;
         /// <summary>Counter (utility): a short window that turns the other team's checks, shots and shockwaves back on them (Simulation.Countering).</summary>
         public int Counter;
-        /// <summary>Crit Glasses (up to 3): hits on the other team can crit for 5x / 6x / 7x knockback, 1 in 4 / 2 in 4 / always (Simulation.Crit).</summary>
+        /// <summary>Crit Glasses (up to 3): hits on the other team crit +33% a card (3: always) for 5x knockback and Smash damage (Simulation.Crit).</summary>
         public int Crit;
         /// <summary>Ukulele: checking someone on the other team sends chain lightning on to up to 3 more nearby (Simulation.Strum).</summary>
         public int Ukulele;

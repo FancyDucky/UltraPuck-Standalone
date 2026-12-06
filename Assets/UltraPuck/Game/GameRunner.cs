@@ -54,6 +54,7 @@ namespace UltraPuck.Game
         /// <summary>The Profile looks' particles (dash trails, goal explosions), and each player's running count for their trail.</summary>
         private StyleFx _styleFx;
         private float[] _dashAcc = new float[16];
+        private float[] _bowAcc = new float[16];
         private ReplayViewer _viewer;
         private ShotViews _shots;
         private PylonViews _pylons;
@@ -2650,6 +2651,14 @@ namespace UltraPuck.Game
                 me.DashCoast = Fix.Zero;
                 yield return null;
                 yield return Shot("dash");
+                // a fresh dash to the right: the bow shock at its widest, sparks flying off it
+                _shotWholeRink = false;
+                me.Pos = new FixVec2(Fix.FromInt(-3), Fix.Zero);
+                me.Vel = FixVec2.Right * _sim.T.DashSpeed;
+                me.DashDir = FixVec2.Right;
+                me.DashTime = _sim.T.DashHitTime;
+                for (var f = 0; f < 4; f++) yield return null;
+                yield return Shot("dash-check");
                 _shotNoInput = false;
                 _shotWholeRink = false;
                 GoMainMenu();
@@ -5135,6 +5144,29 @@ namespace UltraPuck.Game
         /// Double Agent: this PC sees player <paramref name="i"/>'s true colours and name: someone on their team plays
         /// here (themselves or a teammate) and nobody here plays for the other team (who must still be fooled).
         /// </summary>
+        /// <summary>
+        /// While a dash counts as a check: sparks thrown back off the bow shock in front of the player (an even
+        /// stream, across the arc as wide as it is drawn).
+        /// </summary>
+        private void BowSparks(int i, Vector2 pos, Vector2 dir, float radius, float dashing)
+        {
+            if (i >= _bowAcc.Length) System.Array.Resize(ref _bowAcc, i + 8);
+            if (dashing <= 0f || dir.sqrMagnitude < 1e-6f || Time.deltaTime <= 0f) { _bowAcc[i] = 0f; return; }
+            dir.Normalize();
+            var side = new Vector2(-dir.y, dir.x);
+            var half = PlayerView.BowHalf(dashing);
+            _bowAcc[i] += Time.deltaTime * 55f;
+            while (_bowAcc[i] >= 1f)
+            {
+                _bowAcc[i] -= 1f;
+                var a = Random.Range(-half, half);
+                var round = dir * Mathf.Cos(a) + side * Mathf.Sin(a);
+                var at = pos + round * radius * 1.33f;
+                var vel = (-dir * Random.Range(4f, 11f) + side * Mathf.Sin(a) * 9f) * radius;
+                _effects.BowSpark(at, vel, Random.value < 0.3f ? Color.white : new Color(1f, 0.82f, 0.48f), Random.Range(0.18f, 0.3f));
+            }
+        }
+
         private bool SeesThroughDisguise(GameState b, int i)
         {
             if (i < 0 || i >= b.Players.Length) return false;
@@ -5359,7 +5391,7 @@ namespace UltraPuck.Game
                 _hud.Crits.Add(new Hud.CritPop { World = pos, At = Clock.Now });
                 _effects.Sparks(pos, 1f, red, 26);
                 _effects.Ring(pos, 1f, red, 1.6f, 0.3f);
-                Sound.Play(Sfx.BigHit, 1f, 0.8f, Pan(pos));
+                Sound.Play(Sfx.Crit, 1f, 1f, Pan(pos));
                 _shake = Mathf.Max(_shake, 0.35f);
             }
             if (_seenZaps[i] >= 0 && p.ZapHits > _seenZaps[i])
@@ -5694,6 +5726,7 @@ namespace UltraPuck.Game
                     if (i >= _dashAcc.Length) System.Array.Resize(ref _dashAcc, i + 8);
                     var dashing = Mathf.Clamp01(pb.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()));
                     _styleFx.DashTrail(Cosmetics.Dash(look), pos, V.Of(pb.DashDir), radius, dashing, Palette.Team(pb.Team), ref _dashAcc[i]);
+                    BowSparks(i, pos, V.Of(pb.DashDir), radius, dashing);
                 }
                 // Slot Machine: the reels under them while they spin (and a moment after, to see what came up)
                 _slots.Show(i, pb, pos, radius, _sim.T.SlotSpinTime.ToFloat(), hiddenNow);

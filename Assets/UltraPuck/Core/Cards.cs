@@ -53,7 +53,7 @@ namespace UltraPuck.Core
         public bool Stacks;
         /// <summary>The card's body (everything but the picture, frame and text) pure black, for OLED screens, display only: "pureBlack": true.</summary>
         public bool PureBlack;
-        /// <summary>A look round the card instead of a chaos card's glitch, display only: "aura": "heal" (a green healing glow) or "beam" (a loot beam).</summary>
+        /// <summary>A look round the card instead of a chaos card's glitch, display only: "aura": "heal" (a green healing glow), "beam" (a loot beam) or "lightning" (bolts round the edge).</summary>
         public string Aura;
         /// <summary>Every "finish" a card file may use (see Card.shader for what each looks like).</summary>
         public static readonly string[] FinishNames =

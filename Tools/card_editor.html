@@ -35,6 +35,12 @@
   /* "aura": "beam" (loot beam): a column of light rising out of the card */
   .card.beam::after { content:''; position:absolute; left:50%; bottom:calc(100% - 6px); width:46px; height:34px; transform:translateX(-50%); pointer-events:none; z-index:2;
     background:radial-gradient(ellipse 50% 100% at 50% 100%, color-mix(in srgb, var(--accent) 70%, white), transparent 75%); filter:blur(2px); }
+  /* "aura": "lightning" (Ukulele): electric-blue light flickering round the frame */
+  .card.lightning { animation:zap 0.5s steps(1) infinite; }
+  @keyframes zap { 0%{box-shadow:0 0 6px 2px #8cf, 0 0 18px 4px var(--accent)} 20%{box-shadow:0 0 2px 1px #cef, 0 0 10px 2px var(--accent)}
+    45%{box-shadow:3px -2px 8px 3px #9df, 0 0 20px 5px var(--accent)} 70%{box-shadow:-2px 2px 4px 1px #8cf, 0 0 12px 3px var(--accent)} }
+  /* "aura": "heal" (Purification): a soft green glow */
+  .card.heal { box-shadow:0 0 18px 5px rgba(90,255,140,.45); }
   .card.chaos::before, .card.chaos::after { content:''; position:absolute; inset:0; border-radius:12px; pointer-events:none; mix-blend-mode:screen; }
   .card.chaos::before { border:3px solid #ff1f5a; animation:chaosA 4.4s steps(1) infinite; }
   .card.chaos::after { border:3px solid #1fe8ff; animation:chaosB 4.4s steps(1) infinite; }
@@ -51,7 +57,7 @@
   .title { padding:6px 8px 4px; font-weight:700; font-size:15px; display:flex; justify-content:space-between; gap:6px; }
   .tier { font-size:11px; padding:1px 6px; border-radius:4px; color:#111; align-self:center; }
   .art { height:112px; background:#22242c center/cover no-repeat; margin:0 8px; border-radius:4px; display:flex; align-items:center; justify-content:center; color:#555; font-size:12px; }
-  .flavor { font-style:italic; color:#c8c8d0; font-size:12px; padding:5px 9px 3px; }
+  .flavor { white-space:pre-line; font-style:italic; color:#c8c8d0; font-size:12px; padding:5px 9px 3px; }
   .rule { height:2px; background:var(--accent); margin:0 9px 4px; }
   .face { padding:0 9px; font-size:12px; }
   .face div { display:flex; justify-content:space-between; gap:6px; }
@@ -79,7 +85,7 @@
 <script>
 const TIER = { S:'#F5C442', A:'#BA8CFF', B:'#5CA8F5', C:'#6BD68A', D:'#A1A1A1', F:'#C27A59' };
 const ORDER = ['id','name','tier','odds','chaos','finish','aura','glare','pureBlack','textBoxes','textOutline','max','maxTeam','minTeam','requires','noBots','art','color','flavor','face','text','stats'];
-let cards = [], stats = [], finishes = [], art = [], version = '', sel = -1, dirty = false;
+let cards = [], stats = [], finishes = [], art = [], version = '', sel = -1, dirty = false, artStamp = Date.now();
 
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const markup = s => esc(s).replace(/\[(good|bad|note|gold)\]/g, '<span class="$1">').replace(/\[\/\]/g, '</span>');
@@ -99,10 +105,10 @@ function cardHtml(c, i) {
   const tier = c.tier || 'C', frame = TIER[tier] || TIER.C, accent = c.color || frame, f = artFile(c);
   const tags = [c.max ? 'max ' + c.max : '', c.maxTeam ? 'team max ' + c.maxTeam : '', c.minTeam ? 'team of ' + c.minTeam + '+' : '',
                 c.noBots ? 'no bots' : '', c.requires ? 'needs ' + c.requires.replace(/^ultrapuck\./,'') : ''].filter(Boolean).join(' · ');
-  return `<div class="card${i === sel ? ' sel' : ''}${c.chaos ? ' chaos' : ''}${c.aura === 'beam' ? ' beam' : ''}" style="--accent:${esc(accent)};background:linear-gradient(150deg,${frame},#333 55%,${frame})" onclick="pick(${i})">
+  return `<div class="card${i === sel ? ' sel' : ''}${c.chaos ? ' chaos' : ''}${c.aura ? ' ' + esc(c.aura) : ''}" style="--accent:${esc(accent)};background:linear-gradient(150deg,${frame},#333 55%,${frame})" onclick="pick(${i})">
     <div class="inner${c.textOutline ? ' outlined' : ''}"${c.pureBlack ? ' style="background:#000"' : ''}>
       <div class="title"><span style="color:${esc(accent)}">${esc(c.name || '?')}</span><span class="tier" style="background:${frame}">${esc(tier)}</span></div>
-      <div class="art" style="${f ? `background-image:url('/art/${encodeURIComponent(f)}')` : ''}">${f ? '' : 'no art: ' + esc(c.art || c.id)}</div>
+      <div class="art" style="${f ? `background-image:url('/art/${encodeURIComponent(f)}?v=${artStamp}')` : ''}">${f ? '' : 'no art: ' + esc(c.art || c.id)}</div>
       ${c.flavor ? `<div class="flavor">${markup(c.flavor)}</div>` : '<div style="height:8px"></div>'}
       <div class="rule"></div>
       <div class="face">${(c.face || []).map(r => `<div><span>${markup(r.label)}</span><span>${markup(r.value)}</span></div>`).join('')}</div>
@@ -163,17 +169,22 @@ function form() {
       <div><label class="f">Text boxes</label><input type="checkbox" style="width:auto" ${c.textBoxes ? 'checked' : ''} onchange="setField('textBoxes', this.checked)"></div>
       <div><label class="f">Pure black (OLED)</label><input type="checkbox" style="width:auto" ${c.pureBlack ? 'checked' : ''} onchange="setField('pureBlack', this.checked)"></div>
       <div><label class="f">Text outline</label><input type="checkbox" style="width:auto" ${c.textOutline ? 'checked' : ''} onchange="setField('textOutline', this.checked)"></div>
-      <div><label class="f">Loot beam</label><input type="checkbox" style="width:auto" ${c.aura === 'beam' ? 'checked' : ''} onchange="setField('aura', this.checked ? 'beam' : '')"></div>
       <div><label class="f">Chaos card</label><input type="checkbox" style="width:auto" ${c.chaos ? 'checked' : ''} onchange="setField('chaos', this.checked)"></div>
       <div><label class="f">No bots</label><input type="checkbox" style="width:auto" ${c.noBots ? 'checked' : ''} onchange="setField('noBots', this.checked)"></div></div>
+    <label class="f">Effect round the card</label>
+    <select onchange="setField('aura', this.value)">${[['', 'None'], ['beam', 'Loot beam'], ['heal', 'Healing glow'], ['lightning', 'Lightning']]
+      .map(([v, n]) => `<option value="${v}"${v === (c.aura || '') ? ' selected' : ''}>${n}</option>`).join('')}</select>
     <label class="f">Accent colour</label>
     <div class="row"><input type="color" value="${esc(c.color || '#888888')}" oninput="setField('color', this.value.toUpperCase()); this.nextElementSibling.value = this.value.toUpperCase()" style="flex:0 0 44px;padding:0;height:30px">
       <input value="${esc(c.color)}" placeholder="tier colour" oninput="setField('color', this.value)"></div>
     <label class="f">Art (Cards/Art/&lt;name&gt;.jpg or .png)</label>
     <select onchange="setField('art', this.value)">${artOpts}</select>
+    <button style="margin-top:4px" onclick="document.getElementById('artFile').click()">Import picture (JPG or PNG)…</button>
+    <input type="file" id="artFile" accept=".jpg,.jpeg,.png,image/jpeg,image/png" style="display:none" onchange="importArt(this)">
+    <p class="hint">Saved as Cards/Art/${esc(c.art || c.id || '?')} (replacing the old one) and copied into the local builds. Square pictures look best (1254 x 1254).</p>
     <label class="f">Only offered if the team has</label>
     <select onchange="setField('requires', this.value)">${reqOpts}</select>
-    ${txt('flavor', 'Flavor (under the title)')}
+    ${txt('flavor', 'Flavor (under the title; Enter for a new line)', true)}
     <label class="f">Face rows (label / value) — [good]..[/] [bad]..[/] [note]..[/] [gold]..[/]</label>
     <div id="faces">${(c.face || []).map((r, j) => `<div class="row">
       <input value="${esc(r.label)}" oninput="faceSet(${j}, 'label', this.value)">
@@ -193,6 +204,20 @@ function form() {
       <button onclick="move(-1)">◀ Move</button><button onclick="move(1)">Move ▶</button>
       <button class="danger" onclick="del()">Delete</button>
     </div>`;
+}
+
+async function importArt(input) {
+  const f = input.files[0], c = cards[sel];
+  input.value = '';
+  if (!f || !c) return;
+  const name = c.art || c.id;
+  if (!name) return msg('Give the card an id first.', true);
+  const ext = /\.png$/i.test(f.name) || f.type === 'image/png' ? 'png' : 'jpg';
+  const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(f); });
+  const r = await (await fetch('/api/art', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ext, data }) })).json();
+  if (r.error) return msg(r.error, true);
+  art = r.art; artStamp = Date.now(); drawAll(); form();
+  msg('Picture imported for ' + (c.name || name) + (r.synced && r.synced.length ? ' (copied into ' + r.synced.join(', ') + ')' : '') + '.');
 }
 
 function faceSet(j, k, v) { cards[sel].face[j][k] = v; setDirty(true); drawOne(); }
