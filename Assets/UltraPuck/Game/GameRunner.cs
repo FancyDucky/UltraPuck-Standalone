@@ -990,6 +990,7 @@ namespace UltraPuck.Game
                 // free play's card editor, two a row, on the bottom row (the raised card stays on screen) and
                 // three a row; the controls down the left side
                 _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true }); // (a bot: "{swapmenu} Next player" shows)
                 _mainMenu.Show(MainMenu.Page.None);
                 StartMatch(true);
                 yield return new WaitForSecondsRealtime(0.8f);

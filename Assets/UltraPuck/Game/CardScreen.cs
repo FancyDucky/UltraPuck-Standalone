@@ -2367,8 +2367,10 @@ namespace UltraPuck.Game
             foreach (var n in _counts[_who]) total += n;
             var bot = _state != null && who < _state.Players.Length && _state.Players[who].Bot;
             Ui.Label(new Rect(0f, y, w, 46f), leaving ? (_applied ? "Cards applied" : "No changes") : bot ? name + "'s cards" : "Your cards", Ui.Font(36, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
-            var sub = name + (bot ? " (bot)" : "") + "  ·  " + (total == 1 ? "1 card" : total + " cards") + (_people.Count > 1 ? "  ·  Y / Tab: next player (" + (_who + 1) + " of " + _people.Count + ")" : "");
-            Ui.Label(new Rect(0f, y + 42f, w, 26f), sub, Ui.Font(17, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.7f * a));
+            // (the next-player button as a picture for the device in use: Y / Triangle, or Tab; braces out of the name so it can't read as one)
+            var sub = name.Replace("{", "").Replace("}", "") + (bot ? " (bot)" : "") + "  ·  " + (total == 1 ? "1 card" : total + " cards")
+                      + (_people.Count > 1 ? "  ·  {swapmenu} Next player (" + (_who + 1) + " of " + _people.Count + ")" : "");
+            Glyphs.Hint(new Rect(0f, y + 42f, w, 26f), sub, 17, new Color(1f, 1f, 1f, 0.7f * a));
             if (leaving) return;
 
             // how many of each you have, out of how many you may, on the cards
