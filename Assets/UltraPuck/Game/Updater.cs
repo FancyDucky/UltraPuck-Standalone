@@ -42,12 +42,67 @@ namespace UltraPuck.Game
 
         private void Start()
         {
-            Debug.Log("Ultra Puck version " + Current);
+            Debug.Log("Ultra Puck version " + Current + (SteamGameId != null ? " (started by Steam, game id " + SteamGameId + ")" : ""));
             if (Application.isEditor || Environment.GetEnvironmentVariable("ULTRAPUCK_NOUPDATE") == "1") return;
             if (Application.platform != RuntimePlatform.WindowsPlayer && !Linux) { Debug.Log("Ultra Puck: no auto-update on " + Application.platform); return; }
+            StartCoroutine(Watch()); // a newer version out while playing: a note to restart
             if (!Settings.AutoUpdate) { Debug.Log("Ultra Puck: auto-update is off (Settings > Gameplay)"); return; }
             foreach (var a in Environment.GetCommandLineArgs()) if (a == "-justupdated") return; // don't loop
             StartCoroutine(Check());
+        }
+
+        /// <summary>Steam's id for the game when Steam started it (a Steam game or a non-Steam shortcut), else null.</summary>
+        private static string SteamGameId
+        {
+            get
+            {
+                var id = Environment.GetEnvironmentVariable("SteamGameId");
+                if (string.IsNullOrEmpty(id) || id == "0") id = Environment.GetEnvironmentVariable("SteamAppId");
+                return string.IsNullOrEmpty(id) || id == "0" ? null : id;
+            }
+        }
+
+        /// <summary>How often a running game looks for a newer version, and how often it reminds you once there is one.</summary>
+        private const float WatchEvery = 300f, RemindEvery = 600f;
+
+        /// <summary>
+        /// While the game runs, every few minutes: is there a newer version? Then a toast says so (and again every
+        /// ten minutes), so players online know to restart before their game stops matching everyone else's.
+        /// </summary>
+        private IEnumerator Watch()
+        {
+            string told = null;
+            yield return new WaitForSecondsRealtime(WatchEvery);
+            while (true)
+            {
+                if (!Busy)
+                {
+                    string latest = null;
+                    using (var req = UnityWebRequest.Get(Repo + "/releases/latest/download/version.txt?t=" + DateTime.UtcNow.Ticks))
+                    {
+                        req.timeout = 8;
+                        yield return req.SendWebRequest();
+                        if (req.result == UnityWebRequest.Result.Success) latest = req.downloadHandler.text.Trim();
+                    }
+                    if (latest != null && IsNewer(latest, Current))
+                    {
+                        Toasts.Show(UpdateNote(latest), 10f);
+                        if (told != latest) Debug.Log("Ultra Puck: version " + latest + " is out (this is " + Current + ")");
+                        told = latest;
+                        yield return new WaitForSecondsRealtime(RemindEvery);
+                        continue;
+                    }
+                }
+                yield return new WaitForSecondsRealtime(WatchEvery);
+            }
+        }
+
+        /// <summary>What the toast says when version <paramref name="latest"/> is out.</summary>
+        public static string UpdateNote(string latest)
+        {
+            return "Version " + latest + " is out! " + (Settings.AutoUpdate
+                ? "Restart the game to update (online games need everyone on the same version)."
+                : "Auto-update is off: download it from GitHub to keep playing online.");
         }
 
         private IEnumerator Check()
@@ -120,23 +175,26 @@ namespace UltraPuck.Game
             for (var k = 1; k < args.Length; k++) again.Append('"').Append(args[k].Replace("\"", "")).Append("\" ");
             again.Append("-justupdated");
             File.WriteAllText(Path.Combine(work, "args.txt"), again.ToString());
+            // started by Steam: start it again through Steam. Started any other way, Steam Input (still holding the
+            // controller for this game) gives it to nobody, and the pad does nothing until the game is restarted from Steam
+            var steamId = SteamGameId ?? "";
 
             var script = Path.Combine(work, "apply.ps1");
             File.WriteAllText(script, string.Join("\r\n", new[]
             {
                 "# Ultra Puck updater: waits for the game to close, copies the new version over it, starts it again.",
-                "param([int]$GamePid, [string]$Source, [string]$Install, [string]$Exe, [string]$ArgsFile)",
+                "param([int]$GamePid, [string]$Source, [string]$Install, [string]$Exe, [string]$ArgsFile, [string]$SteamId)",
                 "try { Wait-Process -Id $GamePid -Timeout 60 -ErrorAction SilentlyContinue } catch { }",
                 "Start-Sleep -Milliseconds 700",
                 "robocopy $Source $Install /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null",
                 "$a = Get-Content -Raw $ArgsFile",
-                "Start-Process -FilePath (Join-Path $Install $Exe) -WorkingDirectory $Install -ArgumentList $a",
+                "if ($SteamId) { Start-Process \"steam://rungameid/$SteamId\" } else { Start-Process -FilePath (Join-Path $Install $Exe) -WorkingDirectory $Install -ArgumentList $a }",
             }));
 
             var info = new ProcessStartInfo("powershell.exe",
                 "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"" +
                 " -GamePid " + Process.GetCurrentProcess().Id +
-                " -Source \"" + source + "\" -Install \"" + install + "\" -Exe \"" + exe + "\" -ArgsFile \"" + Path.Combine(work, "args.txt") + "\"")
+                " -Source \"" + source + "\" -Install \"" + install + "\" -Exe \"" + exe + "\" -ArgsFile \"" + Path.Combine(work, "args.txt") + "\"" + (steamId.Length > 0 ? " -SteamId " + steamId : ""))
             { UseShellExecute = false, CreateNoWindow = true };
             Process.Start(info);
         }

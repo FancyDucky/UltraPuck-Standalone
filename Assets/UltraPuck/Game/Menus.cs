@@ -1131,8 +1131,12 @@ namespace UltraPuck.Game
             _focusY = -1f;
         }
 
+        /// <summary>The frame a menu was last closed on: the B / Escape press that closed it mustn't also count in the lobby (un-readying you).</summary>
+        public static int ClosedFrame = -10;
+
         public void Close()
         {
+            if (Current != Page.None) ClosedFrame = Time.frameCount;
             MatchFromLobby = false;
             _settingsFromMatch = false;
             StopTyping(false);

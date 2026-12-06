@@ -1853,6 +1853,9 @@ namespace UltraPuck.Game
 
         public RockViews(Transform parent) { _parent = parent; }
 
+        /// <summary>The rink's dressing (null on an ordinary rink): extra pucks take the puck's colours from it, as the puck does.</summary>
+        public UnderwaterTheme Dress;
+
         private readonly List<Mesh> _dims = new List<Mesh>();
 
         /// <summary>
@@ -1882,7 +1885,9 @@ namespace UltraPuck.Game
                 if (rk.Puck)
                 {
                     // an extra puck: the puck's look (edge, fill, soft glow), a shadow under it
-                    var pkey = "Puck_" + Mathf.RoundToInt(puckRadius * 1000f);
+                    var pfill = Dress != null ? Dress.Puck : Palette.Puck;
+                    var pedge = Dress != null ? Dress.PuckEdge : Palette.PuckEdge;
+                    var pkey = "Puck_" + Mathf.RoundToInt(puckRadius * 1000f) + "_" + ColorUtility.ToHtmlStringRGB(pfill) + ColorUtility.ToHtmlStringRGB(pedge);
                     while (_pool.Count <= k) { _pool.Add(null); _keys.Add(""); }
                     if (_pool[k] == null || _keys[k] != pkey)
                     {
@@ -1892,8 +1897,8 @@ namespace UltraPuck.Game
                         Draw.Make("Shadow", pgo.transform, Draw.Disc(puckRadius * 1.05f, Palette.Shadow), 7).transform.localPosition = new Vector3(puckRadius * 0.15f, -puckRadius * 0.28f, 0f);
                         Draw.Make("Glow", pgo.transform, Draw.SoftDisc(puckRadius * 1.6f, new Color(1f, 1f, 1f, 0.3f), Palette.Clear(Color.white)), 31);
                         Draw.Make("Halo", pgo.transform, Draw.SoftDisc(puckRadius * PuckView.PuckHaloSize, PuckView.PuckHaloColour, Palette.Clear(PuckView.PuckHaloColour)), 5);
-                        Draw.Make("Edge", pgo.transform, Draw.Disc(puckRadius, Palette.PuckEdge), 32);
-                        Draw.Make("Fill", pgo.transform, Draw.Disc(puckRadius * 0.68f, Palette.Puck), 33);
+                        Draw.Make("Edge", pgo.transform, Draw.Disc(puckRadius, pedge), 32);
+                        Draw.Make("Fill", pgo.transform, Draw.Disc(puckRadius * 0.68f, pfill), 33);
                         while (_dims.Count <= k) _dims.Add(null);
                         _dims[k] = null;
                         _pool[k] = pgo;

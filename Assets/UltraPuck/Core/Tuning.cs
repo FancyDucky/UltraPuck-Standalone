@@ -114,7 +114,7 @@ namespace UltraPuck.Core
         /// long; each piece stands <see cref="StoneLife"/> and then crumbles.
         /// </summary>
         public Fix StoneLife = Fix.FromInt(11), StoneLength = Fix.FromInt(45), StoneLayTime = Fix.Ratio(9, 2), StoneSpacing = Fix.Ratio(4, 5), StoneGap = Fix.Ratio(9, 10);
-        public Fix ShotPickupDelay = Fix.Ratio(9, 50);
+        public Fix ShotPickupDelay = Fix.Ratio(19, 100);
         /// <summary>Checking the carrier knocks the puck loose: how fast it pops out, and how long the checker must wait to grab it.</summary>
         public Fix KnockLooseSpeed = Fix.FromInt(4), CheckerPickupDelay = Fix.Ratio(1, 4);
         /// <summary>How hard a Puck Gun shot knocks the puck.</summary>
@@ -177,7 +177,7 @@ namespace UltraPuck.Core
         /// laid (so each later bit lasts a little longer). How much it slows per copy, how wide it is, and how far
         /// apart its points are.
         /// </summary>
-        public Fix IceTime = Fix.FromInt(3), IceLife = Fix.FromInt(15), IceMeltPace = Fix.One, IceBoost = Fix.Ratio(6, 10), IceSlow = Fix.Ratio(1, 10), IceRadius = Fix.Ratio(9, 20), IceSpacing = Fix.Ratio(2, 5);
+        public Fix IceTime = Fix.FromInt(3), IceLife = Fix.FromInt(15), IceMeltPace = Fix.One, IceBoost = Fix.Ratio(6, 10), IceSlow = Fix.Ratio(1, 10), IceRadius = Fix.Ratio(9, 10), IceSpacing = Fix.Ratio(2, 5);
         /// <summary>A pass caught by a teammate carries them on: this share of the puck's speed, up to the most.</summary>
         public Fix PassBoost = Fix.Ratio(3, 20), PassBoostMax = Fix.FromInt(6);
         /// <summary>
@@ -256,9 +256,9 @@ namespace UltraPuck.Core
         /// Smash (chaos card): a check adds up to <see cref="SmashHit"/> % damage (by how squarely it landed and the
         /// checker's Knockback Given), and knocks 1 + damage/100 times as hard. For <see cref="SmashFlightTime"/> after a
         /// check, hitting the boards at <see cref="SmashOutSpeed"/> or more with at least <see cref="SmashMinDamage"/> %
-        /// knocks them out of the rink, back after <see cref="SmashRespawn"/> at 0 %. Brake pressed up to
+        /// knocks them out of the rink, back after <see cref="SmashRespawn"/> at 0 % (any knock-out while Smash is in play). Brake pressed up to
         /// <see cref="TechWindow"/> before hitting the boards is a tech (stopped dead, no knock-out); after a press, no
-        /// other counts for <see cref="TechLockout"/>. Damage stays through goals (only a knock-out puts it back to 0); it tops out at <see cref="SmashMaxDamage"/>.
+        /// other counts for <see cref="TechLockout"/>. Damage goes back to 0 for everyone at each face-off and on a knock-out; it tops out at <see cref="SmashMaxDamage"/>.
         /// </summary>
         /// <summary>
         /// Smash's flight: checks knock 1 + damage / <see cref="SmashKnockPer"/> times as hard; the flight lasts
@@ -277,7 +277,7 @@ namespace UltraPuck.Core
         /// </summary>
         public Fix SmashFlightEnd = Fix.FromInt(10), SmashBounceMax = Fix.Ratio(9, 10);
         public Fix SmashHit = Fix.FromInt(18), SmashFlightTime = Fix.Ratio(3, 2), SmashOutSpeed = Fix.FromInt(20), SmashMinDamage = Fix.FromInt(130),
-            SmashRespawn = Fix.FromInt(3), TechWindow = Fix.Ratio(1, 5), TechLockout = Fix.Ratio(3, 5), SmashMaxDamage = Fix.FromInt(999);
+            SmashRespawn = Fix.FromInt(7), TechWindow = Fix.Ratio(1, 5), TechLockout = Fix.Ratio(3, 5), SmashMaxDamage = Fix.FromInt(999);
         /// <summary>
         /// Portal Gun (utility): a portal is as long as a net's back wall. The shot flies at <see cref="PortalShotSpeed"/>
         /// for up to <see cref="PortalShotLife"/> s; <see cref="PortalCooldown"/> between shots. Things come out at least

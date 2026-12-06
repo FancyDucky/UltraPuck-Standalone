@@ -220,7 +220,7 @@
       "color": "#3FA34D",
       "flavor": "PUCK SMASH",
       "face": [
-        { "label": "Checks taken", "value": "[good]3-4 to rage[/]" },
+        { "label": "Hits taken", "value": "[good]3-4 to rage[/]" },
         { "label": "Size, weight", "value": "[good]x2.5 for 9.3 s[/]" },
         { "label": "Speed", "value": "[good]x2[/]" },
         { "label": "Dash cooldown", "value": "[good]-90%[/]" },
@@ -567,7 +567,7 @@
       "color": "#FFFFFF",
       "flavor": "Show me your moves!",
       "face": [],
-      "text": "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out of the arena. Brake as you hit the boards to recover.",
+      "text": "Checks and Shockwaves now [bad]add damage %.[/] If you take too much damage you get knocked out of the arena for 7 s. Brake as you hit the boards to recover. Everyone is back to 0 % after a goal.",
       "stats": { "Smash": "+1" }
     }
   ]

@@ -531,6 +531,11 @@ namespace UltraPuck.Game
                 _mainMenu.Show(MainMenu.Page.None);
                 _shotWholeRink = true;
                 StartMatch(true);
+                yield return null;
+                // with an extra puck (More Pucks), drawn like the puck
+                _state.Players[2].Cards = new[] { _sim.Cards.ById("ultrapuck.morepucks").Index };
+                _sim.Cards.Recompute(_state);
+                _sim.FaceOff(_state);
                 yield return new WaitForSecondsRealtime(4f);
                 yield return Shot("underwater-1");
                 yield return new WaitForSecondsRealtime(1.5f);
@@ -4036,7 +4041,7 @@ namespace UltraPuck.Game
         }
 
         /// <summary>The players screen's Match settings (a window over it).</summary>
-        public void OpenMatchSettings() { _menus.OpenMatch(true); }
+        public void OpenMatchSettings() { _menus.FreePlay = false; _menus.OpenMatch(true); } // (from a lobby: never the free play tabs, even straight after free play)
 
         /// <summary>A window (the match settings) is over the players screen: its mouse is the window's.</summary>
         public bool MenusOpen { get { return _menus.IsOpen; } }
@@ -5542,6 +5547,7 @@ namespace UltraPuck.Game
             }
             _shots.Show(b, _sim.T.ShotRadius.ToFloat());
             _pylons.Show(b, _sim.T.PylonRadius.ToFloat());
+            _rocks.Dress = _rink != null ? _rink.Dress : null;
             _rocks.Show(b, _sim.T.RockRadius.ToFloat(), SymbolOf, i => Palette.Team(b.Players[i].Team), IsLocalPerson, _sim.T.RockFlash.ToFloat(), _sim.T.PuckRadius.ToFloat());
             _lasers.End();
             _ice.Show(b, _sim.T.IceRadius.ToFloat());

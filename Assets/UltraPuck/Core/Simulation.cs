@@ -1040,7 +1040,7 @@ namespace UltraPuck.Core
                 p.SlowTime = Fix.Zero; p.HeldBy = -1; p.HeldTime = Fix.Zero; p.TossTime = Fix.Zero;
                 p.FastTime = Fix.Zero; p.Shoved = Fix.Zero; p.ShovedBy = -1;
                 p.OutTime = Fix.Zero; p.RespawnTime = Fix.Zero; p.Swallowed = false; // knocked out: back for the face-off
-                p.SmashFlight = Fix.Zero; p.TechWindow = Fix.Zero; p.TechLock = Fix.Zero; // Smash: the damage stays (only a knock-out clears it)
+                p.SmashFlight = Fix.Zero; p.TechWindow = Fix.Zero; p.TechLock = Fix.Zero; p.Damage = Fix.Zero; // Smash: everyone back at 0 % for the face-off
                 p.Flung = Fix.Zero; p.FlungTeam = -1;
             }
             s.PuckPos = Map.PuckSpot;
@@ -3172,6 +3172,8 @@ namespace UltraPuck.Core
         /// </summary>
         /// <summary>The player whose shockwave <see cref="BlastFrom"/> is blowing out (-1: a goal blast), for Counter.</summary>
         private int _blastFrom = -1;
+        /// <summary>Smash: how much of a check's damage the shockwave being fired does up close (by how long it was charged).</summary>
+        private Fix _blastSmash;
 
         private void BlastFrom(GameState s, FixVec2 at, Fix radius, Fix push, int skipPlayer, bool markHit, bool shovePuck, bool shoveRocks, bool knockLoose = false, bool inward = false)
         {
@@ -3208,7 +3210,12 @@ namespace UltraPuck.Core
                     Countered(q);
                     continue;
                 }
-                q.Vel += n * (push * falloff);
+                // a Shockwave from the other team: Smash damage (and the push grows with it, as a check's does), and
+                // it counts as a check taken for RAGE
+                var foe = _blastFrom >= 0 && _blastFrom < s.Players.Length && s.Players[_blastFrom].Team != q.Team && q.OutTime <= Fix.Zero;
+                var smashed = foe && SmashOn(s);
+                if (smashed) Smashed(q, _blastSmash * falloff);
+                q.Vel += n * (push * falloff * (smashed ? SmashKnock(q) : Fix.One));
                 if (markHit) Hit(q, -n, Fix.Half);
                 if (_blastFrom >= 0 && _blastFrom < s.Players.Length) Fling(q, s.Players[_blastFrom].Team, q.HitLag); // (Shockwave)
                 if (knockLoose)
@@ -3219,6 +3226,7 @@ namespace UltraPuck.Core
                     DropMate(s, j);
                     q.HeldBy = -1; q.HeldTime = Fix.Zero;
                 }
+                if (foe) Enrage(s, j, _blastFrom); // (after the puck has been knocked away: a rage starting drops it)
             }
             if (shovePuck && s.Carrier < 0)
             {
@@ -3761,7 +3769,6 @@ namespace UltraPuck.Core
             if (p.Damage < T.SmashMinDamage || into < T.SmashOutSpeed || !first) return;
             if ((p.Pos - p.SmashFrom).SqrLength > T.SmashOutReach * T.SmashOutReach) return;
             KnockOut(s, i, p.Pos - away * (RadiusOf(p) + Fix.One), -away);
-            p.OutTime = T.SmashRespawn;
             p.Damage = Fix.Zero;
             p.SmashFlight = Fix.Zero;
         }
@@ -3787,7 +3794,7 @@ namespace UltraPuck.Core
             p.HeldBy = -1; p.HeldTime = Fix.Zero;
             foreach (var q in s.Players) if (q.HeldBy == i) { q.HeldBy = -1; q.HeldTime = Fix.Zero; }
             for (var k = 0; k < s.Rocks.Length; k++) if (s.Rocks[k].Carrier == i) s.Rocks[k].Carrier = -1;
-            p.OutTime = T.RespawnTime;
+            p.OutTime = SmashOn(s) ? T.SmashRespawn : T.RespawnTime;
             p.Damage = Fix.Zero; // (Smash: back at 0 %)
             p.Flung = Fix.Zero; p.FlungTeam = -1;
             p.OutFrom = p.Pos;
@@ -4669,6 +4676,7 @@ namespace UltraPuck.Core
             var charged = T.ShockChargeTime > Fix.Zero ? Fix.Clamp01(a.ShockHold / T.ShockChargeTime) : Fix.One;
             push *= Fix.One + (T.ShockFullPush - Fix.One) * charged;
             _blastFrom = i;
+            _blastSmash = Fix.Half + Fix.Half * charged; // a full charge up close: a full check's damage
             BlastFrom(s, a.Pos, radius, push, i, true, true, true, true);
             _blastFrom = -1;
             a.Shocks++;

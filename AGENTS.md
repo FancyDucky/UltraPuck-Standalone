@@ -89,6 +89,17 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.15 (Claude, 5 Dec 2026): **Smash and Shockwave changes, wider ice, update toasts, lobby fixes (protocol 140).** Own-shot
+  pickup 0.19 s (`Tuning.ShotPickupDelay`). Ice Trail twice as wide (`Tuning.IceRadius` 0.9). Smash: every knock-out while
+  Smash is in play is 7 s (`Tuning.SmashRespawn`, used in `KnockOut`), and `FaceOff` puts everyone's damage back to 0. The
+  other team's Shockwave adds Smash damage (`_blastSmash`: half a check's at a tap, a full check's fully charged, by
+  falloff) and pushes harder by it, and counts as a check taken for RAGE (`Enrage` in `BlastFrom`). Extra pucks take the
+  rink dressing's puck colours (`RockViews.Dress`). Lobby: opening Match settings clears `Menus.FreePlay` (after free play
+  the General tab was missing); the B press that closes a menu no longer un-readies you (`Menus.ClosedFrame`).
+  `Updater.Watch` checks GitHub every 5 minutes while playing and shows a toast (again every 10) when a newer version is
+  out. Windows auto-update restarts through `steam://rungameid/<SteamGameId>` when Steam started the game: started
+  directly, Steam Input kept the controller and the new game got no pad. Tests `SmashDamageResetsAtFaceOffs`,
+  `ShockwaveDoesSmashDamageAndFillsRage`.
 - 0.2.14 (Claude, 5 Dec 2026): **Loyalty loses its loot beam; Loot beam checkbox in the card editor (no protocol change).**
   Loyalty had picked up `"aura": "beam"` by mistake in 0.2.12 (an edit aimed at Choose matched every prism card); only
   Choose has it now. `Tools/card_editor.html` has a Loot beam tick (sets `aura` to "beam" or clears it; it shares the

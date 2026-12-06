@@ -468,7 +468,7 @@ namespace UltraPuck.Game
         {
             s.BackHeld = 0f;
             var pressed = Any(s, g => g.buttonEast.wasPressedThisFrame, k => k.escapeKey.wasPressedThisFrame);
-            if (!pressed) return;
+            if (!pressed || Time.frameCount - Menus.ClosedFrame <= 1) return; // (that press closed the match settings)
             Sound.Back();
             if (s.Ready) { s.Ready = false; return; } // B un-readies first
             Slots.Remove(s);
