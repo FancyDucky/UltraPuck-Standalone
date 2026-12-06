@@ -101,7 +101,7 @@ namespace UltraPuck.Core
             "DashPower", "ExtraDashes", "Size", "Weight", "KnockbackGiven", "KnockbackTaken",
             "HeadStart", "DoubleAgent", "Pylons", "PuckGun", "Invisibility", "FriendlyFire", "Shockwave", "Swap", "PassRefresh", "PassRefreshTeam", "IceTrail",
             "QuickShotFull", "GhostShot", "CannonBall", "PassSpeed", "StoneWall", "PortalGun", "SlotMachine",
-            "Choose", "DoubleCard", "NewHand", "Rage", "Purify", "NewMap", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter", "Smash",
+            "Choose", "DoubleCard", "NewHand", "Rage", "Purify", "NewMap", "Momentum", "Loyal", "WideNets", "ExtraPucks", "LaserSight", "Wavedash", "DoubleDip", "Counter", "Smash", "Crit", "Ukulele",
         };
 
         /// <summary>Stats that need the utility button (Triangle / Y). Used to offer only one utility at a time.</summary>
@@ -297,6 +297,8 @@ namespace UltraPuck.Core
                 case "NewMap": break; // (taking it moves the match to another rink: Simulation.NewMap)
                 case "Purify": break; // (taking it clears the chaos cards: Simulation.Purify; it's never kept)
                 case "Counter": st.Counter = Count(st.Counter, m); break;
+                case "Crit": st.Crit = Count(st.Crit, m); break;
+                case "Ukulele": st.Ukulele = Count(st.Ukulele, m); break;
                 case "IceTrail": st.IceTrail = Count(st.IceTrail, m); break;
                 case "QuickShotFull": st.QuickShotFull = Count(st.QuickShotFull, m); break;
                 case "GhostShot": st.GhostShot = Count(st.GhostShot, m); break;

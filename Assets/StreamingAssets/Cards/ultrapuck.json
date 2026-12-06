@@ -570,6 +570,36 @@
       "face": [],
       "text": "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out. Brake as you hit the boards to recover.",
       "stats": { "Smash": "+1" }
+    },
+    {
+      "id": "ultrapuck.critglasses",
+      "name": "Crit Glasses",
+      "tier": "B",
+      "glare": false,
+      "max": 3,
+      "color": "#FF3B3B",
+      "flavor": "I see your weak spot.",
+      "face": [
+        { "label": "Crit chance", "value": "[good]1 in 4[/] a card" },
+        { "label": "Crit knockback", "value": "[good]5x[/] (+1x a card)" }
+      ],
+      "text": "Checks, Puck Gun, Shockwave and lightning can crit. 2 cards: 2 in 4 for 6x. 3 cards: [good]every hit[/] for 7x.",
+      "stats": { "Crit": "+1" }
+    },
+    {
+      "id": "ultrapuck.ukulele",
+      "name": "Ukulele",
+      "tier": "A",
+      "glare": false,
+      "max": 1,
+      "color": "#3FE07A",
+      "flavor": "Feel the rhythm!",
+      "face": [
+        { "label": "Lightning jumps", "value": "[good]3[/]" },
+        { "label": "Lightning power", "value": "[good]80%[/] of a check" }
+      ],
+      "text": "Checking an opponent sends [good]chain lightning[/] jumping to nearby opponents.",
+      "stats": { "Ukulele": "+1" }
     }
   ]
 }

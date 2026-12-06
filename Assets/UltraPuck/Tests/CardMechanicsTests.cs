@@ -2105,6 +2105,112 @@ namespace UltraPuck.Tests
             }
         }
 
+        /// <summary>A dash check from player 0 at the other team's player 1 (still, at the middle): player 1's top speed after it.</summary>
+        private double CheckKick(GameState s)
+        {
+            Play(s);
+            s.Players[0].Pos = At(-2.2, 0); s.Players[0].Vel = FixVec2.Zero; s.Players[0].Facing = FixVec2.Right; s.Players[0].DashCharge = Fix.One;
+            s.Players[1].Pos = At(0, 0); s.Players[1].Vel = FixVec2.Zero;
+            s.Carrier = -1; s.PuckPos = At(0, 9); s.PuckVel = FixVec2.Zero;
+            _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
+            var best = 0.0;
+            for (var t = 0; t < 30; t++) { _sim.Step(s, new[] { default(PlayerInput), default(PlayerInput) }); best = System.Math.Max(best, s.Players[1].Vel.Length.ToDouble()); }
+            return best;
+        }
+
+        /// <summary>Crit Glasses: three always crit a check, 7x the knockback; one crits about 1 in 4, two about 2 in 4.</summary>
+        [Test]
+        public void CritGlassesCritChecks()
+        {
+            var plain = Game(0, 1);
+            var normal = CheckKick(plain);
+            Assert.AreEqual(0, plain.Players[1].CritHits, "no glasses, no crit");
+            Assert.Greater(normal, 1.0, "the check landed");
+            var three = Game(0, 1);
+            Give(three, 0, "ultrapuck.critglasses", "ultrapuck.critglasses", "ultrapuck.critglasses");
+            Assert.AreEqual(3, three.Players[0].Stats.Crit);
+            var crit = CheckKick(three);
+            Assert.AreEqual(1, three.Players[1].CritHits, "three always crit");
+            Assert.AreEqual(7.0, crit / normal, 1.0, "7x the knockback");
+            var counts = new int[3];
+            for (var n = 1; n <= 2; n++)
+                for (uint seed = 1; seed <= 80; seed++)
+                {
+                    var s = Game(0, 1);
+                    s.Rng = seed * 2654435761u;
+                    if (n == 1) Give(s, 0, "ultrapuck.critglasses"); else Give(s, 0, "ultrapuck.critglasses", "ultrapuck.critglasses");
+                    var kick = CheckKick(s);
+                    if (s.Players[1].CritHits > 0) { counts[n]++; Assert.AreEqual(4.0 + n, kick / normal, 1.0, "a crit with " + n); }
+                    else Assert.AreEqual(1.0, kick / normal, 0.3, "no crit: the usual check");
+                }
+            Assert.That(counts[1], Is.InRange(8, 34), "one card: about 1 in 4 of 80");
+            Assert.That(counts[2], Is.InRange(26, 54), "two cards: about 2 in 4 of 80");
+        }
+
+        /// <summary>Crit Glasses work on Puck Gun hits and Shockwaves too (on the other team only).</summary>
+        [Test]
+        public void CritGlassesCritPuckGunAndShockwave()
+        {
+            var g = Game(0, 1);
+            Give(g, 0, "ultrapuck.puckgun", "ultrapuck.critglasses", "ultrapuck.critglasses", "ultrapuck.critglasses");
+            Play(g);
+            g.Players[0].Pos = At(-4, 0); g.Players[0].Facing = FixVec2.Right;
+            g.Players[1].Pos = At(3, 0); g.PuckPos = At(0, 8); g.PuckVel = FixVec2.Zero;
+            _sim.Step(g, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Run(g, 60, default(PlayerInput), default(PlayerInput));
+            Assert.AreEqual(1, g.Players[1].CritHits, "a Puck Gun crit");
+
+            var s = Game(0, 1, 0);
+            Give(s, 0, "ultrapuck.shockwave", "ultrapuck.critglasses", "ultrapuck.critglasses", "ultrapuck.critglasses");
+            Play(s);
+            s.Players[0].Pos = At(0, -6);
+            for (var t = 0; t < 480 && s.Players[0].Shocks == 0; t++) { s.Players[1].Pos = At(1.0, -6); s.Players[2].Pos = At(-1.0, -6); s.Players[1].Vel = s.Players[2].Vel = FixVec2.Zero; _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput), default(PlayerInput) }); }
+            Assert.AreEqual(1, s.Players[0].Shocks, "a full charge went off");
+            Assert.AreEqual(1, s.Players[1].CritHits, "a Shockwave crit on the other team");
+            Assert.AreEqual(0, s.Players[2].CritHits, "never on a teammate");
+        }
+
+        /// <summary>
+        /// Ukulele: a check sends lightning on to the nearest opponent within Shockwave range of the last one hit, up to
+        /// 3 jumps (the 4th in the line is left), never to a teammate; each bolt knocks them about. With Crit Glasses it crits.
+        /// </summary>
+        [Test]
+        public void UkuleleChainsLightning()
+        {
+            foreach (var glasses in new[] { false, true })
+            {
+                var s = Game(0, 1, 1, 1, 0, 1, 1);
+                if (glasses) Give(s, 0, "ultrapuck.ukulele", "ultrapuck.critglasses", "ultrapuck.critglasses", "ultrapuck.critglasses");
+                else Give(s, 0, "ultrapuck.ukulele");
+                Play(s);
+                var p = s.Players;
+                p[0].Pos = At(-8.2, 0); p[0].Facing = FixVec2.Right; p[0].DashCharge = Fix.One;
+                p[1].Pos = At(-6, 0);     // checked
+                p[2].Pos = At(-4, 3);     // 1st jump
+                p[3].Pos = At(-0.5, 3);   // 2nd
+                p[5].Pos = At(3, 3);      // 3rd
+                p[6].Pos = At(6.5, 3);    // past the 3 jumps
+                p[4].Pos = At(-6, -2.5);  // a teammate, close by
+                foreach (var q in p) { q.Vel = FixVec2.Zero; q.Facing = q == p[0] ? FixVec2.Right : -FixVec2.Right; }
+                s.Carrier = -1; s.PuckPos = At(0, -6); s.PuckVel = FixVec2.Zero;
+                var inputs = new PlayerInput[7];
+                inputs[0] = Press(PlayerInput.ShootCheck);
+                _sim.Step(s, inputs);
+                inputs[0] = default(PlayerInput);
+                var bolts = 0;
+                for (var t = 0; t < 30 && p[2].ZapHits == 0; t++) { _sim.Step(s, inputs); bolts = s.Zaps.Length; }
+                Assert.AreEqual(3, bolts, "three bolts");
+                Assert.AreEqual(1, p[2].ZapHits, "1st jump"); Assert.AreEqual(1, p[3].ZapHits, "2nd jump"); Assert.AreEqual(1, p[5].ZapHits, "3rd jump");
+                Assert.AreEqual(0, p[6].ZapHits, "only 3 jumps");
+                Assert.AreEqual(0, p[4].ZapHits, "never a teammate");
+                Assert.AreEqual(0, p[1].ZapHits, "the one checked isn't zapped too");
+                Assert.Greater(p[2].Vel.Length.ToDouble(), 1.0, "a bolt knocks them about");
+                Assert.AreEqual(glasses ? 1 : 0, p[3].CritHits, "lightning crits with Crit Glasses");
+                Run(s, 60, inputs);
+                Assert.AreEqual(0, s.Zaps.Length, "the bolts fade");
+            }
+        }
+
         /// <summary>The other team's Puck Gun fills RAGE a quarter as much as an even check.</summary>
         [Test]
         public void PuckGunFillsALittleRage()

@@ -34,6 +34,9 @@ namespace UltraPuck.Game
         /// <summary>A knock-out: the blast bursting in from the edge of the screen the way they flew out (lasts about a second).</summary>
         public sealed class Blast { public Vector2 World, Dir; public Color Colour; public float At; public int Seed; }
         public readonly System.Collections.Generic.List<Blast> Blasts = new System.Collections.Generic.List<Blast>();
+        /// <summary>Crit Glasses: "CRIT!" popping up where a crit landed (<see cref="At"/>: Clock.Now when it did).</summary>
+        public sealed class CritPop { public Vector2 World; public float At; }
+        public readonly System.Collections.Generic.List<CritPop> Crits = new System.Collections.Generic.List<CritPop>();
 
         /// <summary>A respawn: a pillar of light in the team's colour round the player (<see cref="Pillar.T"/> 0 .. 1 through it).</summary>
         public struct Pillar { public Vector3 World; public float Radius, T; public Color Colour; }
@@ -183,6 +186,7 @@ namespace UltraPuck.Game
             NameTags();
             RageMeters();
             Blasts_();
+            CritPops();
             OutCountdown_(w, h);
             // holding the scoreboard button brings up the corner card list too (whatever the setting); let go and it goes
             if (Board && _state.Phase != Phase.GameOver) { Scoreboard(w, h); CornerCards(h, true); return; }
@@ -949,6 +953,26 @@ namespace UltraPuck.Game
                 var cool = new Rect(c.x - cw / 2f, c.y + 1f, cw, ch);
                 Ui.Box(new Rect(cool.x - 1f, cool.y - 1f, cool.width + 2f, cool.height + 2f), new Color(0f, 0f, 0f, 0.5f), 2.5f);
                 Ui.Box(new Rect(cool.x, cool.y, cool.width * r.Cooling, cool.height), new Color(1f, 1f, 1f, 0.35f), 1.5f);
+            }
+        }
+
+        /// <summary>Crit Glasses: "CRIT!" pops up big over the hit, shrinks a little and drifts up as it fades.</summary>
+        private void CritPops()
+        {
+            if (Cam == null || Crits.Count == 0 || Event.current.type != EventType.Repaint) return;
+            const float life = 0.8f;
+            for (var k = Crits.Count - 1; k >= 0; k--)
+            {
+                var t = Clock.Now - Crits[k].At;
+                if (t > life || t < -1f) { Crits.RemoveAt(k); continue; }
+                if (t < 0f) continue;
+                var c = ToCanvas(new Vector3(Crits[k].World.x, Crits[k].World.y, 0f));
+                var pop = t < 0.08f ? Mathf.Lerp(0.6f, 1.35f, t / 0.08f) : Mathf.Lerp(1.35f, 1f, Mathf.Clamp01((t - 0.08f) / 0.15f));
+                var size = Mathf.RoundToInt(30f * pop);
+                var a = 1f - Mathf.Clamp01((t - life * 0.55f) / (life * 0.45f));
+                var y = c.y - 34f - 30f * t;
+                var red = new Color(1f, 0.22f, 0.18f, a);
+                Ui.Label(new Rect(c.x - 100f, y - 30f, 200f, 60f), "<b>CRIT!</b>", Ui.Font(size, true, TextAnchor.MiddleCenter), red, new Vector2(2f, 2.5f));
             }
         }
 

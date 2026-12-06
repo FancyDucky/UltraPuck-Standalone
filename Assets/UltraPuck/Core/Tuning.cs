@@ -154,6 +154,18 @@ namespace UltraPuck.Core
         /// <summary>Counter: whoever it turned something back on is stunned this long (a quarter of the control, no dash).</summary>
         public Fix CounterStun = Fix.One;
         /// <summary>
+        /// Crit Glasses: with n cards (up to 3) a hit on the other team crits n in <see cref="CritOdds"/> times (3 cards:
+        /// always) for <see cref="CritBase"/> + n times the knockback (5x, 6x, 7x).
+        /// </summary>
+        public int CritOdds = 4, CritBase = 4;
+        /// <summary>
+        /// Ukulele: a check on the other team sends lightning on to up to <see cref="UkuleleJumps"/> more of them, each the
+        /// nearest within <see cref="ShockMax"/> of the last one hit, each hit at <see cref="UkulelePower"/> of a check. A
+        /// bolt is drawn for <see cref="ZapLife"/> seconds.
+        /// </summary>
+        public int UkuleleJumps = 3;
+        public Fix UkulelePower = Fix.Ratio(4, 5), ZapLife = Fix.Ratio(7, 20);
+        /// <summary>
         /// Shockwave (utility): no cooldown. Hold the button to grow it and let go to fire: from <see cref="ShockMin"/>
         /// (a tap) to <see cref="ShockMax"/> units across its radius after <see cref="ShockChargeTime"/> seconds (4.5, was 6), when it
         /// goes off by itself. Push is a

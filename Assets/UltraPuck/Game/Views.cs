@@ -1004,6 +1004,19 @@ namespace UltraPuck.Game
         /// <summary>One small forked bolt from <paramref name="from"/> (Profile dash trails).</summary>
         public void SmallBolt(Vector2 from, float angle, float length, Color colour) { AddBolt(from, angle, length, colour, Color.white, 0.035f, 1); }
 
+        /// <summary>Ukulele: a jagged bolt from <paramref name="from"/> to <paramref name="to"/> (two, so it crackles), with sparks where it lands.</summary>
+        public void ChainBolt(Vector2 from, Vector2 to, Color colour)
+        {
+            var d = to - from;
+            var length = d.magnitude;
+            if (length < 0.05f) return;
+            var angle = Mathf.Atan2(d.y, d.x);
+            AddBolt(from, angle, length, colour, Color.white, 0.13f, 1);
+            AddBolt(from, angle, length, colour, Color.white, 0.08f, 0);
+            AddBolt(from, angle, length, colour, Color.white, 0.06f, 0);
+            Sparks(to, 0.6f, colour, 12);
+        }
+
         /// <summary>Lightning with its own core colour (hits: a near-black red core in a red glow).</summary>
         public void Lightning(Vector2 at, float power, Color colour, Color core) { Lightning(at, power, colour, core, null); }
 

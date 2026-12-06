@@ -89,6 +89,14 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.18 (Claude, 6 Dec 2026): **Crit Glasses and Ukulele cards (protocol 144).** `Stats.Crit` (max 3) / `Stats.Ukulele`.
+  `Simulation.Crit(s, by, victim)` rolls on hits on the other team (n in `Tuning.CritOdds`, 3 cards always) and returns the
+  knockback multiplier (`CritBase + n`: 5x/6x/7x), counting `PlayerState.CritHits`; it's in Knock (RAGE checks too), the Puck
+  Gun player hit, BlastFrom (other team's Shockwave) and Zapped. Knockback only, not Smash damage. `Strum` (after a check on the
+  other team) chains up to `UkuleleJumps` to the nearest unhit opponent within `ShockMax` of the last one; `Zapped` hits at
+  `UkulelePower` (0.8) of a check (knock loose, Smash, RAGE; Counter stops it and stuns the striker) and adds a
+  `GameState.Zaps` bolt (faded by `FadeZaps`, cleared on RemovePlayer), `PlayerState.ZapHits`. Drawing: `Hud.Crits` "CRIT!"
+  pops, `Effects.ChainBolt`. Shot scene "ukulele"; tests CritGlassesCritChecks / ...PuckGunAndShockwave / UkuleleChainsLightning.
 - 0.2.17 (Claude, 5 Dec 2026): **Extra pucks are full pucks; full charge with Shoot; RAGE 7x (protocol 143).** More Pucks no
   longer uses rocks (`Rock.Puck`/`Touch` gone): `GameState.ExtraPucks` is a `PuckSlot[]` holding everything per puck (carrier,
   PassFrom, Cannon, Stone/Ice laying incl. new `IceLayTrail`, hidden, touches as `Held1/2`, portal, ShotSpeed). The puck being

@@ -175,6 +175,10 @@ namespace UltraPuck.Core
         public int Smash;
         /// <summary>Counter (utility): a short window that turns the other team's checks, shots and shockwaves back on them (Simulation.Countering).</summary>
         public int Counter;
+        /// <summary>Crit Glasses (up to 3): hits on the other team can crit for 5x / 6x / 7x knockback, 1 in 4 / 2 in 4 / always (Simulation.Crit).</summary>
+        public int Crit;
+        /// <summary>Ukulele: checking someone on the other team sends chain lightning on to up to 3 more nearby (Simulation.Strum).</summary>
+        public int Ukulele;
 
         public Stats Clone() { return (Stats)MemberwiseClone(); }
 
@@ -188,7 +192,7 @@ namespace UltraPuck.Core
             GameState.Mix(ref h, HeadStart); GameState.Mix(ref h, DoubleAgent); GameState.Mix(ref h, Pylons); GameState.Mix(ref h, PuckGun);
             GameState.Mix(ref h, Invisibility); GameState.Mix(ref h, FriendlyFire); GameState.Mix(ref h, Shockwave);
             GameState.Mix(ref h, Swap); GameState.Mix(ref h, PassRefresh); GameState.Mix(ref h, PassRefreshTeam); GameState.Mix(ref h, IceTrail);
-            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter); GameState.Mix(ref h, Smash);
+            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter); GameState.Mix(ref h, Smash); GameState.Mix(ref h, Crit); GameState.Mix(ref h, Ukulele);
         }
     }
 
@@ -310,6 +314,8 @@ namespace UltraPuck.Core
         public Fix CounterTime, CounterCooldown;
         /// <summary>Counter: counts uses (the flash) and things it turned back (the burst), for the drawing side.</summary>
         public int Counters, CounterHits;
+        /// <summary>Crit Glasses: crits this player has taken; Ukulele: lightning hits taken (for the drawing side).</summary>
+        public int CritHits, ZapHits;
         /// <summary>Counts Team Play cooldown refreshes (for the drawing side's flash).</summary>
         public int Refreshes;
         /// <summary>
@@ -389,6 +395,14 @@ namespace UltraPuck.Core
             p.ChaosTook = (int[])ChaosTook.Clone();
             return p;
         }
+    }
+
+    /// <summary>Ukulele: a bolt of lightning from player <see cref="From"/> to <see cref="To"/>, drawn while <see cref="Life"/> lasts.</summary>
+    [Serializable]
+    public struct Zap
+    {
+        public int From, To;
+        public Fix Life;
     }
 
     /// <summary>A Puck Gun shot in flight.</summary>
@@ -570,6 +584,8 @@ namespace UltraPuck.Core
 
         /// <summary>Puck Gun shots in flight.</summary>
         public Shot[] Shots = new Shot[0];
+        /// <summary>Ukulele: lightning bolts being drawn.</summary>
+        public Zap[] Zaps = new Zap[0];
         /// <summary>Pylon goalies standing in front of the nets (from the Pylon Goalie card).</summary>
         public Pylon[] Pylons = new Pylon[0];
         /// <summary>Swap rocks currently on the ice.</summary>
@@ -689,6 +705,7 @@ namespace UltraPuck.Core
             s.Score = (int[])Score.Clone();
             s.TeamRounds = (int[])TeamRounds.Clone();
             s.Shots = (Shot[])Shots.Clone();
+            s.Zaps = (Zap[])Zaps.Clone();
             s.Pylons = (Pylon[])Pylons.Clone();
             s.Rocks = (Rock[])Rocks.Clone();
             s.Ice = (IcePoint[])Ice.Clone();
@@ -716,6 +733,7 @@ namespace UltraPuck.Core
             Mix(ref h, Tick); Mix(ref h, Carrier); Mix(ref h, PuckTeam); Mix(ref h, (int)Phase); Mix(ref h, PhaseTime); Mix(ref h, LastScorer); Mix(ref h, LastGoalPlayer); Mix(ref h, LastAssist); Mix(ref h, LastGoalBy); Mix(ref h, LastGoalSpeed); Mix(ref h, Touch1); Mix(ref h, Touch2); Mix(ref h, TeamTouch0); Mix(ref h, TeamTouch1); Mix(ref h, AutoCarrier); Mix(ref h, PuckHidden); Mix(ref h, PuckHiddenTeam); Mix(ref h, CannonTeam); Mix(ref h, (long)Rng);
             Mix(ref h, PuckPos); Mix(ref h, PuckVel); Mix(ref h, PassFrom); Mix(ref h, KickOffTurn); Mix(ref h, Purifications); foreach (var a in Always) Mix(ref h, a); Mix(ref h, MapNow); Mix(ref h, MapMoved ? 1 : 0); Mix(ref h, MapChanges);
             foreach (var sh in Shots) { Mix(ref h, sh.Pos); Mix(ref h, sh.Vel); Mix(ref h, sh.Owner); Mix(ref h, sh.Life); }
+            foreach (var z in Zaps) { Mix(ref h, z.From); Mix(ref h, z.To); Mix(ref h, z.Life); }
             foreach (var py in Pylons) { Mix(ref h, py.Pos); Mix(ref h, py.Vel); Mix(ref h, py.Team); Mix(ref h, py.Radius); }
             foreach (var rk in Rocks) { Mix(ref h, rk.Pos); Mix(ref h, rk.Vel); Mix(ref h, rk.Owner); Mix(ref h, rk.Carrier); Mix(ref h, rk.Life); Mix(ref h, rk.PortalVia); }
             foreach (var po in Portals) { Mix(ref h, po.Pos); Mix(ref h, po.Normal); Mix(ref h, po.Owner); Mix(ref h, po.Colour); Mix(ref h, po.Wall); Mix(ref h, po.At); Mix(ref h, po.Uses); Mix(ref h, po.Id); }
@@ -751,7 +769,7 @@ namespace UltraPuck.Core
                 Mix(ref h, p.Disguised ? 1 : 0); Mix(ref h, p.DisguiseAs); Mix(ref h, p.DisguiseTime);
                 Mix(ref h, p.GunCooldown); Mix(ref h, p.InvisCooldown); Mix(ref h, p.InvisibleTime); Mix(ref h, p.ShockCooldown);
                 Mix(ref h, p.SlowTime); Mix(ref h, p.Slow); Mix(ref h, p.HeldBy); Mix(ref h, p.HeldTime); Mix(ref h, p.TossTime); Mix(ref h, p.Shocks); Mix(ref h, p.ShockAt);
-                Mix(ref h, p.ShockRadius); Mix(ref h, p.CounterTime); Mix(ref h, p.CounterCooldown); Mix(ref h, p.Counters); Mix(ref h, p.CounterHits); Mix(ref h, p.Refreshes); Mix(ref h, p.Swaps); Mix(ref h, p.SwapFrom); Mix(ref h, p.SwapTo); Mix(ref h, p.SwapCooldown);
+                Mix(ref h, p.ShockRadius); Mix(ref h, p.CounterTime); Mix(ref h, p.CounterCooldown); Mix(ref h, p.Counters); Mix(ref h, p.CounterHits); Mix(ref h, p.CritHits); Mix(ref h, p.ZapHits); Mix(ref h, p.Refreshes); Mix(ref h, p.Swaps); Mix(ref h, p.SwapFrom); Mix(ref h, p.SwapTo); Mix(ref h, p.SwapCooldown);
                 Mix(ref h, p.Pilot); Mix(ref h, p.SwapHeld ? 1 : 0); Mix(ref h, p.GoalPull ? 1 : 0); Mix(ref h, p.Goals); Mix(ref h, p.Assists); Mix(ref h, p.Saves); Mix(ref h, p.Bumps); Mix(ref h, p.Shoved);
                 Mix(ref h, p.ShovedBy); Mix(ref h, p.FastTime); Mix(ref h, p.Fast); Mix(ref h, p.ShockHold);
                 Mix(ref h, p.PortalNext); Mix(ref h, p.PortalCooldown); Mix(ref h, p.PortalVia); Mix(ref h, p.BotChase ? 1 : 0);

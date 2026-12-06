@@ -67,7 +67,7 @@ namespace UltraPuck.Game
         // what each player's effect counters were last frame, to spot new shockwaves and Team Play refreshes
         private readonly List<int> _seenShocks = new List<int>(), _seenRefreshes = new List<int>();
         /// <summary>Counter: uses and things turned back seen so far, per player (the flash plays when they go up).</summary>
-        private readonly List<int> _seenCounters = new List<int>(), _seenCounterHits = new List<int>();
+        private readonly List<int> _seenCounters = new List<int>(), _seenCounterHits = new List<int>(), _seenCrits = new List<int>(), _seenZaps = new List<int>();
         /// <summary>Smash: techs seen so far, per player (a flash when it goes up).</summary>
         private readonly List<int> _seenTechs = new List<int>();
         private readonly float[] _cooldowns = new float[3];
@@ -914,7 +914,7 @@ namespace UltraPuck.Game
                     if (count == 4 && _cards != null && _state.Players.Length > 0)
                     {
                         // the newest cards, so their faces get looked at
-                        var ids = new[] { "ultrapuck.momentum", "ultrapuck.loyal", "ultrapuck.portalgun", "ultrapuck.stonewall" };
+                        var ids = new[] { "ultrapuck.critglasses", "ultrapuck.ukulele", "ultrapuck.counter", "ultrapuck.loyal" };
                         var offer = new List<int>();
                         foreach (var id in ids) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
                         _state.Players[0].Offer = offer.ToArray();
@@ -1700,6 +1700,36 @@ namespace UltraPuck.Game
                     };
                     yield return new WaitForSecondsRealtime(0.1f);
                     yield return Shot("puckgun-shots");
+                }
+                _shotNoInput = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("ukulele"))
+            {
+                // Ukulele lightning jumping down a line of the other team, and Crit Glasses' "CRIT!" on each
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                for (var k = 0; k < 4; k++) _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _shotNoInput = true;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(0.3f);
+                if (_state.Players.Length > 4)
+                {
+                    _state.Players[0].Cards = new[] { _cards.ById("ultrapuck.ukulele").Index, _cards.ById("ultrapuck.critglasses").Index, _cards.ById("ultrapuck.critglasses").Index, _cards.ById("ultrapuck.critglasses").Index };
+                    _cards.Recompute(_state);
+                    var spots = new[] { new FixVec2(Fix.FromInt(-5), Fix.Zero), new FixVec2(Fix.FromInt(-3), Fix.Zero), new FixVec2(Fix.FromInt(-1), Fix.FromInt(3)), new FixVec2(Fix.FromInt(2), Fix.Ratio(5, 2)), new FixVec2(Fix.FromInt(4), Fix.FromInt(-1)) };
+                    for (var k = 0; k < 5; k++) { var q = _state.Players[k]; q.Pos = spots[k]; q.Vel = FixVec2.Zero; q.Facing = k == 0 ? FixVec2.Right : -FixVec2.Right; }
+                    _state.Carrier = -1; _state.PuckPos = new FixVec2(Fix.Zero, Fix.FromInt(-6)); _state.PuckVel = FixVec2.Zero;
+                    var me = _state.Players[0];
+                    me.Vel = FixVec2.Right * (_sim.T.DashSpeed * Fix.Ratio(3, 2)); me.DashTime = _sim.T.DashHitTime;
+                    for (var f = 0; f < 40 && _state.Players[2].ZapHits == 0; f++) yield return null;
+                    yield return Shot("ukulele-bolts");
+                    yield return new WaitForSecondsRealtime(0.2f);
+                    yield return Shot("ukulele-crits");
                 }
                 _shotNoInput = false;
                 GoMainMenu();
@@ -5304,6 +5334,31 @@ namespace UltraPuck.Game
                 Sound.Play(Sfx.BigHit, 0.9f, 1.25f, Pan(pos));
                 _shake = Mathf.Max(_shake, 0.25f);
             }
+            // Crit Glasses: "CRIT!", a red burst and a heavy hit; Ukulele: a bolt from whoever the lightning jumped from
+            while (_seenCrits.Count <= i) { _seenCrits.Add(-1); _seenZaps.Add(-1); }
+            if (_seenCrits[i] >= 0 && p.CritHits > _seenCrits[i])
+            {
+                var red = new Color(1f, 0.2f, 0.15f);
+                _hud.Crits.Add(new Hud.CritPop { World = pos, At = Clock.Now });
+                _effects.Sparks(pos, 1f, red, 26);
+                _effects.Ring(pos, 1f, red, 1.6f, 0.3f);
+                Sound.Play(Sfx.BigHit, 1f, 0.8f, Pan(pos));
+                _shake = Mathf.Max(_shake, 0.35f);
+            }
+            if (_seenZaps[i] >= 0 && p.ZapHits > _seenZaps[i])
+            {
+                var zapBlue = new Color(0.45f, 0.75f, 1f);
+                foreach (var z in _state.Zaps)
+                {
+                    if (z.To != i || z.From < 0 || z.From >= _players.Count || _players[z.From].Root == null) continue;
+                    var at = _players[z.From].Root.transform.localPosition;
+                    _effects.ChainBolt(new Vector2(at.x, at.y), pos, zapBlue);
+                    break;
+                }
+                Sound.Play(Sfx.Shoot, 0.5f, 1.9f, Pan(pos));
+            }
+            _seenCrits[i] = p.CritHits;
+            _seenZaps[i] = p.ZapHits;
             // Smash: a tech off the boards flashes and clacks
             while (_seenTechs.Count <= i) _seenTechs.Add(-1);
             if (_seenTechs[i] >= 0 && p.Techs > _seenTechs[i])
@@ -5663,6 +5718,7 @@ namespace UltraPuck.Game
                 if (_seenSwaps.Count > b.Players.Length) _seenSwaps.RemoveRange(b.Players.Length, _seenSwaps.Count - b.Players.Length);
                 if (_seenTechs.Count > b.Players.Length) _seenTechs.RemoveRange(b.Players.Length, _seenTechs.Count - b.Players.Length);
                 if (_seenCounters.Count > b.Players.Length) { _seenCounters.RemoveRange(b.Players.Length, _seenCounters.Count - b.Players.Length); _seenCounterHits.RemoveRange(b.Players.Length, _seenCounterHits.Count - b.Players.Length); }
+                if (_seenCrits.Count > b.Players.Length) { _seenCrits.RemoveRange(b.Players.Length, _seenCrits.Count - b.Players.Length); _seenZaps.RemoveRange(b.Players.Length, _seenZaps.Count - b.Players.Length); }
             }
             _shots.Show(b, _sim.T.ShotRadius.ToFloat());
             _pylons.Show(b, _sim.T.PylonRadius.ToFloat());
