@@ -1233,6 +1233,131 @@ namespace UltraPuck.Tests
             Assert.AreNotEqual(s.Checksum(), other.Checksum());
         }
 
+        /// <summary>Shoot at player: the bot gets the puck and fires it at the person, and keeps doing it.</summary>
+        [Test]
+        public void ShootAtBotsShootAtThePerson()
+        {
+            var sim = new Simulation(LoadRink(), Tuning.ForFreePlay());
+            var s = BotPractice(sim, BotMode.ShootAt);
+            var closest = 1000.0;
+            var shots = 0;
+            for (var t = 0; t < 12 * sim.T.TicksPerSecond && shots < 2; t++)
+            {
+                var before = s.Players[1].ShotsFired;
+                sim.Step(s, sim.Route(s, new PlayerInput[2]));
+                if (s.Players[1].ShotsFired > before)
+                {
+                    shots++;
+                    var way = (s.Players[0].Pos - s.PuckPos).Normalized;
+                    Assert.Greater(FixVec2.Dot(s.PuckVel.Normalized, way).ToDouble(), 0.9, "shot at the person");
+                }
+                if (shots > 0 && s.Carrier != 1) closest = System.Math.Min(closest, (s.PuckPos - s.Players[0].Pos).Length.ToDouble());
+            }
+            Assert.AreEqual(2, shots, "it got the puck back and shot again");
+            Assert.Less(closest, 1.5, "the shot reached the person");
+        }
+
+        /// <summary>
+        /// A bot with Wavedash (the card or the match rule) and open ice ahead taps the puck a little way ahead and
+        /// dashes onto it, picking it up to get the dash back, again and again. Without it, it doesn't.
+        /// </summary>
+        [Test]
+        public void BotsWavedashWithOpenIce()
+        {
+            foreach (var wave in new[] { true, false })
+            {
+                var t0 = Tuning.ForFreePlay();
+                t0.WavedashForAll = wave;
+                var sim = new Simulation(LoadRink(), t0);
+                var s = BotPractice(sim, BotMode.Normal);
+                // the bot (team 1, attacking the left net) at the right with the puck, the person out of the way
+                s.Players[0].Pos = new FixVec2(Fix.FromInt(20), Fix.FromInt(10));
+                s.Players[1].Pos = new FixVec2(Fix.FromInt(18), Fix.Zero);
+                s.Players[1].Facing = new FixVec2(-Fix.One, Fix.Zero);
+                s.PuckPos = new FixVec2(Fix.FromInt(17), Fix.Zero);
+                for (var t = 0; t < sim.T.TicksPerSecond && s.Carrier != 1; t++) sim.Step(s, sim.Route(s, new PlayerInput[2]));
+                Assert.AreEqual(1, s.Carrier);
+                int waves = 0, tapAt = -1;
+                var dashed = false;
+                for (var t = 0; t < 3 * sim.T.TicksPerSecond && s.Players[1].Pos.X > Fix.FromInt(-6); t++)
+                {
+                    var had = s.Carrier == 1;
+                    sim.Step(s, sim.Route(s, new PlayerInput[2]));
+                    if (had && s.Carrier < 0 && s.PassFrom == 1 && s.PuckVel.Length < Fix.FromInt(15)) { tapAt = t; dashed = false; }
+                    if (tapAt >= 0 && s.Players[1].DashTime > Fix.Zero) dashed = true;
+                    if (tapAt >= 0 && s.Carrier == 1)
+                    {
+                        if (dashed && t - tapAt < sim.T.TicksPerSecond * 7 / 10) waves++;
+                        tapAt = -1;
+                    }
+                }
+                if (wave) Assert.GreaterOrEqual(waves, 2, "it wavedashed up the ice");
+                else Assert.AreEqual(0, waves, "no Wavedash: no taps and dashes");
+            }
+        }
+
+        /// <summary>
+        /// (brain 5) Near its own net, under pressure, a bot doesn't pass back across the front of it to a teammate
+        /// (the older brain did: an own goal waiting to happen).
+        /// </summary>
+        [Test]
+        public void BotsDontPassBackNearTheirOwnNet()
+        {
+            foreach (var brain in new[] { 4, 5 })
+            {
+                var sim = new Simulation(LoadRink(), Tuning.ForFreePlay());
+                sim.BotBrain[1] = brain;
+                // a person on the other team pressing, the bot (team 1: its net on the right) with the puck near its net,
+                // and a person on its team behind it, by the net
+                var s = sim.NewGame(new[] { 0, 1, 1 }, 99u, new[] { false, true, false });
+                // (the person on the bot's team keeps their own player: no swapping onto the bot with the puck)
+                var raw = new PlayerInput[3];
+                raw[2].Buttons = PlayerInput.NoAutoSwap;
+                sim.Step(s, new PlayerInput[3]);
+                s.Players[0].Pos = new FixVec2(Fix.FromInt(16), Fix.FromInt(6)); s.Players[0].Vel = FixVec2.Zero;
+                s.Players[1].Pos = new FixVec2(Fix.FromInt(18), Fix.FromInt(3)); s.Players[1].Vel = FixVec2.Zero;
+                s.Players[1].Facing = new FixVec2(Fix.One, Fix.Zero);
+                s.Players[2].Pos = new FixVec2(Fix.FromInt(21), Fix.FromInt(-5)); s.Players[2].Vel = FixVec2.Zero;
+                s.PuckPos = new FixVec2(Fix.FromInt(19), Fix.FromInt(3)); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
+                for (var t = 0; t < 30 && s.Carrier != 1; t++) sim.Step(s, sim.Route(s, raw));
+                Assert.AreEqual(1, s.Carrier);
+                var back = false;
+                for (var t = 0; t < sim.T.TicksPerSecond && !back; t++)
+                {
+                    var before = s.Players[1].ShotsFired;
+                    sim.Step(s, sim.Route(s, raw));
+                    if (s.Players[1].ShotsFired > before
+                        && FixVec2.Dot(s.PuckVel.Normalized, (s.Players[2].Pos - s.PuckPos).Normalized) > Fix.Ratio(8, 10)) back = true;
+                }
+                if (brain == 4) Assert.IsTrue(back, "(the older brain passes it back: the setup is right)");
+                else Assert.IsFalse(back, "no pass back across its own net");
+            }
+        }
+
+        /// <summary>
+        /// (brain 5) A loose puck up in the other half and a teammate going for it: the last bot back stays between it
+        /// and their own net (the older brain pushed up too, leaving the net empty).
+        /// </summary>
+        [Test]
+        public void LastBotBackStaysBack()
+        {
+            foreach (var brain in new[] { 4, 5 })
+            {
+                var sim = new Simulation(LoadRink(), Tuning.ForFreePlay());
+                sim.BotBrain[1] = brain;
+                var s = sim.NewGame(new[] { 0, 1, 1 }, 5u, new[] { false, true, true });
+                sim.Step(s, new PlayerInput[3]);
+                // team 1 defends the right net: the puck loose on the left, one bot after it, the other in the middle
+                s.Players[0].Pos = new FixVec2(Fix.FromInt(-20), Fix.FromInt(10));
+                s.Players[1].Pos = new FixVec2(Fix.FromInt(-5), Fix.Zero);
+                s.Players[2].Pos = new FixVec2(Fix.FromInt(4), Fix.FromInt(2));
+                s.PuckPos = new FixVec2(Fix.FromInt(-12), Fix.Zero); s.PuckVel = FixVec2.Zero; s.Carrier = -1;
+                var move = Bot.Think(sim, s, 2).MoveX;
+                if (brain == 4) Assert.Less((int)move, 0, "(the older brain pushes up)");
+                else Assert.Greater((int)move, 0, "the last one back drops back towards its own net");
+            }
+        }
+
         /// <summary>Bots play the same game on every PC from the same seed, and a different game from a different seed.</summary>
         [Test]
         public void BotsFollowTheMatchSeed()

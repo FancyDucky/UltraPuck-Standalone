@@ -15,13 +15,14 @@ namespace UltraPuck.Core
         {
             if (sim == null || s == null || i < 0 || i >= s.Players.Length) return default(PlayerInput);
             var me = s.Players[i];
-            var smart = sim.BotBrain[me.Team & 1] >= 1; // (the newer brain: see Simulation.BotBrain)
+            var brain = sim.BotBrain[me.Team & 1];
+            var smart = brain >= 1; // (the newer brain: see Simulation.BotBrain)
             // a person catching up after joining part-way picks their own cards (while they're away, nobody picks for them)
             if (s.Phase != Phase.Picking && me.Offer.Length > 0 && !me.BotCatchUp) return default(PlayerInput);
             if (s.Phase == Phase.Picking || me.Offer.Length > 0) // the card screen, or a bot catching up after being added part-way
             {
                 byte hover, pick;
-                PickCard(sim, s, me, out hover, out pick);
+                PickCard(sim, s, i, me, out hover, out pick);
                 // New Hand: a poor hand (nothing better than C) gets re-rolled first, when it's theirs alone to re-roll
                 if (pick > 0 && s.Phase == Phase.Picking && me.PickKind == 0 && !sim.T.TeamVote && !sim.T.SameDraw && sim.Cards != null
                     && me.Rerolls < sim.Cards.NewHands(me) && sim.Cards.Cards[me.Offer[pick - 1]].Tier > CardTier.B)
@@ -31,6 +32,7 @@ namespace UltraPuck.Core
             // free play's bot behaviour: a target that stays put, or one that comes after the people
             if (s.BotMode == BotMode.SitStill) return default(PlayerInput);
             if (s.BotMode == BotMode.Bump) return Bump(sim, s, i);
+            if (s.BotMode == BotMode.ShootAt) return ShootAt(sim, s, i);
             var pos = me.Pos;
             var attack = GoalCentre(sim.Map, 1 - me.Team);
             var defend = GoalCentre(sim.Map, me.Team);
@@ -175,6 +177,9 @@ namespace UltraPuck.Core
                 // whichever side has fewer opponents near and a clear lane from the carrier (on a bent rink: further along the ice)
                 target = OpenSpot(sim, s, i, attack, dir, wobble);
                 if (sim.Map.Route.Count > 1) target = RoutePart(sim.Map, s.Players[s.Carrier].Pos, me.Team == 0 ? sim.Map.Route.Count - 1 : 0, Fix.Ratio(3, 5) + wobble * Fix.Ratio(1, 10));
+                // (brain 5) three or more a side and nobody else back: stay back, so a lost puck isn't a free run at our net
+                if (brain >= 5 && sim.Map.Route.Count <= 1 && TeamSize(s, me.Team) >= 3 && LastBack(sim, s, i, defend))
+                    target = Defend(sim, s, i, defend, attack, wobble);
             }
             else if (Chases(sim, s, i))
             {
@@ -201,7 +206,8 @@ namespace UltraPuck.Core
                 if (gap > far && me.DashCharge >= Fix.One) b |= (byte)(PlayerInput.ShootCheck | PlayerInput.DashMove);
             }
             else if (s.Carrier < 0 && SupportRank(sim, s, i) == 0 && sim.Map.Route.Count <= 1
-                     && FixVec2.Dot(s.PuckPos - (attack + defend) * Fix.Half, attack - defend) > Fix.Zero)
+                     && FixVec2.Dot(s.PuckPos - (attack + defend) * Fix.Half, attack - defend) > Fix.Zero
+                     && !(brain >= 5 && LastBack(sim, s, i, defend)))
             {
                 // a loose puck up in their half and a teammate going for it: push up ready for the pass, not back
                 target = OpenSpot(sim, s, i, attack, dir, wobble);
@@ -221,6 +227,33 @@ namespace UltraPuck.Core
                 if (s.Carrier >= 0 && s.Players[s.Carrier].Team != me.Team
                     && (s.Players[s.Carrier].Pos - pos).SqrLength < Fix.FromInt(4) && me.DashCharge >= Fix.One)
                     b |= PlayerInput.ShootCheck;
+            }
+
+            // (brain 5) Wavedash: open ice ahead and a long way to go with the puck: a tiny charged shot just ahead, then
+            // dash onto it. Picking it up gives the dashes back, so they never run out.
+            if (brain >= 5 && CanWavedash(sim, me) && mateHeld < 0 && rockHeld < 0)
+            {
+                if (s.Carrier == i && me.Charge < Fix.Ratio(1, 10) && me.DashCharge >= Fix.One && me.Stun <= Fix.Zero)
+                {
+                    var way = target - pos;
+                    var lead = me.Facing * Fix.FromInt(6);
+                    if (way.SqrLength > Fix.FromInt(36) && FixVec2.Dot(me.Facing, way.Normalized) > Fix.Ratio(9, 10)
+                        && (attack - pos).SqrLength > Fix.FromInt(324) && !OpponentNear(s, i, Fix.FromInt(6))
+                        && !sim.Map.Blocked(pos, pos + lead) && LaneClear(s, pos, pos + lead, me.Team, Fix.FromInt(2)))
+                    {
+                        // a tap: charge for a tick, let go the next (the slowest charged shot there is)
+                        b = me.Charge > Fix.Zero ? (byte)0 : PlayerInput.ChargeBrake;
+                        aim = way.Normalized;
+                    }
+                }
+                else if (s.Carrier < 0 && s.PassFrom == i && s.PuckVel.SqrLength < Fix.FromInt(225)
+                         && (s.PuckPos - pos).SqrLength < Fix.FromInt(25) && me.Stun <= Fix.Zero)
+                {
+                    // our own tap, just ahead: dash onto it once it can be picked up again (by the time the dash gets there)
+                    target = s.PuckPos + s.PuckVel * Fix.Ratio(1, 10);
+                    aim = FixVec2.Zero;
+                    b = me.DashCharge >= Fix.One && me.NoPickup <= Fix.Ratio(1, 20) ? (byte)(PlayerInput.ShootCheck | PlayerInput.DashMove) : (byte)0;
+                }
             }
 
             // utility cards: shockwave when foes are close; go invisible with the puck; Puck Gun aims at a carrier and fires
@@ -320,23 +353,10 @@ namespace UltraPuck.Core
         {
             var me = s.Players[i];
             var pos = me.Pos;
-            var who = -1;
-            var best = Fix.Zero;
-            var bestFoe = false;
-            for (var j = 0; j < s.Players.Length; j++)
-            {
-                var q = s.Players[j];
-                if (j == i || q.Bot || q.OutTime > Fix.Zero) continue;
-                var foe = q.Team != me.Team;
-                var d = (q.Pos - pos).SqrLength;
-                // the other team before teammates, then the nearest (a dead heat: a coin toss, so no slot is favoured)
-                if (who < 0 || (foe && !bestFoe) || (foe == bestFoe && (d < best || (d == best && (s.NextRandom() & 1u) == 0u))))
-                {
-                    who = j; best = d; bestFoe = foe;
-                }
-            }
+            var who = Person(s, i);
             if (who < 0) return default(PlayerInput);
             var them = s.Players[who];
+            var best = (them.Pos - pos).SqrLength;
             // where they'll be in a moment (not where they were), like a chaser going after a carrier
             var eta = Fix.Min(TimeTo(sim, me, them.Pos), Fix.Ratio(2, 5));
             var target = them.Pos + them.Vel * eta;
@@ -355,12 +375,141 @@ namespace UltraPuck.Core
         }
 
         /// <summary>
+        /// The person a free play bot practises with: the nearest one on the other team (else on its own), not knocked
+        /// out; -1 if there's nobody. A dead heat is a coin toss, so no slot is favoured.
+        /// </summary>
+        private static int Person(GameState s, int i)
+        {
+            var me = s.Players[i];
+            var who = -1;
+            var best = Fix.Zero;
+            var bestFoe = false;
+            for (var j = 0; j < s.Players.Length; j++)
+            {
+                var q = s.Players[j];
+                if (j == i || q.Bot || q.OutTime > Fix.Zero) continue;
+                var foe = q.Team != me.Team;
+                var d = (q.Pos - me.Pos).SqrLength;
+                if (who < 0 || (foe && !bestFoe) || (foe == bestFoe && (d < best || (d == best && (s.NextRandom() & 1u) == 0u))))
+                {
+                    who = j; best = d; bestFoe = foe;
+                }
+            }
+            return who;
+        }
+
+        /// <summary>
+        /// Free play's Shoot at player behaviour: get the puck and fire it at the person, over and over, so they can
+        /// practise catching, blocking and Countering shots. The bot nearest the loose puck goes for it (the rest wait
+        /// round the person, ready for their turn); if the person keeps it, the bot comes and takes it back.
+        /// </summary>
+        private static PlayerInput ShootAt(Simulation sim, GameState s, int i)
+        {
+            var me = s.Players[i];
+            var pos = me.Pos;
+            var who = Person(s, i);
+            if (who < 0) return default(PlayerInput);
+            var them = s.Players[who];
+            var to = them.Pos - pos;
+            var dist = to.Length;
+            var aim = to.Normalized;
+            if (aim.SqrLength.Raw <= 0) aim = me.Facing;
+            var target = pos;
+            byte b = 0;
+            if (s.Carrier == i)
+            {
+                // from 8 to 16 away: closer in, further out, or stand and fire
+                if (dist > Fix.FromInt(16)) target = them.Pos;
+                else if (dist < Fix.FromInt(8)) target = pos - aim * Fix.FromInt(4);
+                var lined = FixVec2.Dot(me.Facing, aim) > Fix.Ratio(97, 100);
+                var ready = lined && dist <= Fix.FromInt(18) && me.Charge > Fix.Ratio(2, 5);
+                // charging starts on a press: let go for a tick and press again if it hasn't
+                if (!ready && (me.Charge > Fix.Zero || (s.Tick & 1) == 0)) b |= PlayerInput.ChargeBrake;
+            }
+            else if (s.Carrier >= 0 && !s.Players[s.Carrier].Bot)
+            {
+                // the person (or another) is keeping it: go and take it back
+                var c = s.Players[s.Carrier];
+                var eta = Fix.Min(TimeTo(sim, me, c.Pos), Fix.Ratio(2, 5));
+                target = c.Pos + c.Vel * eta;
+                aim = (c.Pos - pos).Normalized;
+                if ((c.Pos - pos).SqrLength < Fix.FromInt(9) && me.DashCharge >= Fix.One) b |= PlayerInput.ShootCheck;
+            }
+            else if (s.Carrier < 0 && NearestBot(s, i))
+            {
+                Fix eta;
+                target = Intercept(sim, s, me, out eta);
+                aim = FixVec2.Zero;
+                if ((s.PuckPos - pos).SqrLength > Fix.FromInt(25) && me.DashCharge >= Fix.One) b |= (byte)(PlayerInput.ShootCheck | PlayerInput.DashMove);
+            }
+            else
+            {
+                // waiting a turn: a spot 12 away from the person, spread round them by slot
+                var k = (int)(Roll(i, 5) % 8u);
+                var side = new FixVec2(Fix.FromInt(k == 0 || k == 1 || k == 7 ? 1 : k == 3 || k == 4 || k == 5 ? -1 : 0),
+                                       Fix.FromInt(k >= 1 && k <= 3 ? 1 : k >= 5 ? -1 : 0)).Normalized;
+                target = them.Pos + side * Fix.FromInt(12);
+                if (!sim.Map.Inside(target)) target = them.Pos - aim * Fix.FromInt(12);
+            }
+            target = OutOfNets(sim, target);
+            if (sim.Map.Route.Count > 1 && sim.Map.Blocked(pos, target)) target = AlongRoute(sim.Map, pos, target);
+            if (sim.Map.Route.Count <= 1 && sim.Map.Blocked(pos, target)) target = RoundNets(sim, pos, target);
+            var m = target - pos;
+            if (m.SqrLength > Fix.One) m = m.Normalized;
+            return new PlayerInput { MoveX = Axis(m.X), MoveY = Axis(m.Y), AimX = Axis(aim.X), AimY = Axis(aim.Y), Buttons = b };
+        }
+
+        /// <summary>Is <paramref name="i"/> the bot nearest the puck? (Ties go to the lower slot.)</summary>
+        private static bool NearestBot(GameState s, int i)
+        {
+            var mine = (s.Players[i].Pos - s.PuckPos).SqrLength;
+            for (var j = 0; j < s.Players.Length; j++)
+            {
+                if (j == i || !s.Players[j].Bot || s.Players[j].OutTime > Fix.Zero) continue;
+                var d = (s.Players[j].Pos - s.PuckPos).SqrLength;
+                if (d < mine || (d == mine && j < i)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Does picking up the puck give <paramref name="me"/> their dashes back (the Wavedash card, or the match rule)?</summary>
+        private static bool CanWavedash(Simulation sim, PlayerState me) { return me.Stats.Wavedash > 0 || sim.T.WavedashForAll; }
+
+        /// <summary>How many players are on <paramref name="team"/> (knocked out or not).</summary>
+        private static int TeamSize(GameState s, int team)
+        {
+            var n = 0;
+            foreach (var q in s.Players) if (q.Team == team) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// (brain 5) Is <paramref name="i"/> the one who should stay back? Nobody else on the team (a person counts) is
+        /// between the puck and our net, apart from whoever has it or is going for it, who's nearer our net than us.
+        /// </summary>
+        private static bool LastBack(Simulation sim, GameState s, int i, FixVec2 defend)
+        {
+            var me = s.Players[i];
+            var puck = (s.PuckPos - defend).SqrLength;
+            var mine = (me.Pos - defend).SqrLength;
+            for (var j = 0; j < s.Players.Length; j++)
+            {
+                var q = s.Players[j];
+                if (j == i || q.Team != me.Team || q.OutTime > Fix.Zero || q.HeldBy >= 0 || j == s.Carrier) continue;
+                if (Simulation.DriverOf(s, j) < 0 && Chases(sim, s, j)) continue;
+                var d = (q.Pos - defend).SqrLength;
+                if (d < puck && (d < mine || (d == mine && j < i))) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
         /// Team Vote: hover follows whatever most humans on the team are on (a locked pick, else their hover). Pick
         /// only locks once a human has locked — otherwise the bot's cursor would freeze on the first card looked at
         /// (online spectators watch those cursors). If no human is on this team, or Team Vote is off: take the
         /// strongest card by tier (first on a tie).
         /// </summary>
-        private static void PickCard(Simulation sim, GameState s, PlayerState me, out byte hover, out byte pick)
+        private static void PickCard(Simulation sim, GameState s, int i, PlayerState me, out byte hover, out byte pick)
         {
             hover = 0;
             pick = 0;
@@ -396,9 +545,21 @@ namespace UltraPuck.Core
                 }
                 // no human on this team: pick by tier like a normal bot pick
             }
+            // the best card by tier, but not always: a tier is worth 10, each bot leans its own way on each card (up to
+            // 14, so a card a tier lower sometimes wins), and every copy already held counts 6 against more of the same
+            // (the same on every PC: from the hand, the player and how many cards they have)
+            var seed = me.Cards.Length * 131 + me.Rerolls * 977;
+            foreach (var id in me.Offer) seed = seed * 31 + id;
             var tier = 0;
-            for (var k = 1; k < me.Offer.Length; k++)
-                if (sim.Cards.Cards[me.Offer[k]].Tier < sim.Cards.Cards[me.Offer[tier]].Tier) tier = k;
+            var bestScore = 0;
+            for (var k = 0; k < me.Offer.Length; k++)
+            {
+                var id = me.Offer[k];
+                var held = 0;
+                foreach (var c in me.Cards) if (c == id) held++;
+                var score = -10 * (int)sim.Cards.Cards[id].Tier + (int)(Roll(seed + id * 7, i + 1) % 15u) - 6 * held;
+                if (k == 0 || score > bestScore) { tier = k; bestScore = score; }
+            }
             // a moment to look them over first (the highlight steps along the cards, then settles on the one it'll take);
             // again after a New Hand re-roll
             // (catching up after joining part-way, nobody's watching: straight away)
@@ -513,10 +674,21 @@ namespace UltraPuck.Core
             var lane = sim.T.PlayerRadius + sim.T.PuckRadius - Fix.Ratio(15, 100); // a pass can squeeze past a little closer than a shot
             var best = -1;
             var bestScore = Fix.Zero;
+            // (brain 5) near our own net: only passes that go up the ice, and none across the front of our net (a
+            // teammate, a person most of all, who misses it there gives the other team a goal, or scores one for them)
+            var ahead = attack - defend;
+            var deep = sim.BotBrain[me.Team & 1] >= 5 && sim.Map.Route.Count <= 1 // (a bent rink: "up the ice" isn't a straight line)
+                       && ((me.Pos - defend).SqrLength < Fix.FromInt(196) || myProg * Fix.FromInt(10) < ahead.SqrLength * Fix.FromInt(3));
             for (var j = 0; j < s.Players.Length; j++)
             {
                 if (j == i || s.Players[j].Team != me.Team) continue;
                 var them = s.Players[j];
+                if (deep)
+                {
+                    if (FixVec2.Dot(them.Pos - me.Pos, ahead) < ahead.Length * Fix.FromInt(3)) continue;
+                    var lineTo = them.Pos - me.Pos;
+                    if (Near(me.Pos, lineTo, lineTo.SqrLength, defend, Fix.FromInt(5))) continue;
+                }
                 if (them.HeldBy >= 0 || them.TossTime > Fix.Zero || them.OutTime > Fix.Zero) continue;
                 var prog = FixVec2.Dot(them.Pos - defend, attack - defend);
                 var shot = LaneClear(s, them.Pos, attack, me.Team, lane);

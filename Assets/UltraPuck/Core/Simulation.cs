@@ -236,12 +236,12 @@ namespace UltraPuck.Core
         }
         public readonly Tuning T;
         /// <summary>
-        /// Which bot brain each team's bots use, newest highest: 4 defenders who cover the shooting lane and mark, 3 no pass back with a clear look at the net, 2 bank shots off the boards, 1 going where the puck
+        /// Which bot brain each team's bots use, newest highest: 5 wavedashing, someone always staying back, no passes back or across near their own net, 4 defenders who cover the shooting lane and mark, 3 no pass back with a clear look at the net, 2 bank shots off the boards, 1 going where the puck
         /// will be and one chaser a team, 0 the first. Always the newest in the game (<see cref="NewestBrain"/>); the
         /// bot-vs-bot scoreboard (BotBench) sets one team to an older one to compare.
         /// </summary>
         public readonly int[] BotBrain = { NewestBrain, NewestBrain };
-        public const int NewestBrain = 4;
+        public const int NewestBrain = 5;
         /// <summary>The cards in play, or null for no cards (then no picks happen after goals).</summary>
         public readonly CardLibrary Cards;
 

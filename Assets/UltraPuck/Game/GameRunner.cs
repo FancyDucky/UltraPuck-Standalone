@@ -1921,6 +1921,16 @@ namespace UltraPuck.Game
                 _menus.Close();
                 yield return new WaitForSecondsRealtime(1.6f);
                 yield return Shot("freeplay-bump");
+                // Shoot at player: they fetch the puck and fire it at you
+                _botMode = BotMode.ShootAt;
+                _state.BotMode = _botMode;
+                _menus.OpenBots();
+                _menus.ShotFocus("Behaviour");
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("freeplay-bots-shootat");
+                _menus.Close();
+                yield return new WaitForSecondsRealtime(3.5f);
+                yield return Shot("freeplay-shootat");
                 _botMode = BotMode.Normal; // (the session's choice, not saved: back as it was)
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);

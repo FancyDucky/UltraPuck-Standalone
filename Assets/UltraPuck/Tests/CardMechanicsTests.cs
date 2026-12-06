@@ -254,6 +254,36 @@ namespace UltraPuck.Tests
             Assert.LessOrEqual(alone.Pick, s.Players[1].Offer.Length);
         }
 
+        /// <summary>
+        /// Bots' picks vary: not always the first card of the best tier, but never more than a tier below it, and the
+        /// same hand gives the same pick (every PC agrees).
+        /// </summary>
+        [Test]
+        public void BotCardPicksVary()
+        {
+            var sim = new Simulation(Rink(), new Tuning { CardsOffered = 3, CardsOff = OneATeamOff() }, _lib);
+            int other = 0, games = 0;
+            for (var seed = 1u; seed <= 60u; seed++)
+            {
+                var s = sim.NewGame(new[] { 0, 1 }, seed * 7919u);
+                s.Players[1].Bot = true;
+                sim.StartPicking(s, new[] { 1 });
+                s.PhaseTime -= sim.T.BotPickDelay;
+                var offer = s.Players[1].Offer;
+                var think = Bot.Think(sim, s, 1);
+                if (think.Pick == 0) continue; // (a New Hand re-roll)
+                games++;
+                Assert.AreEqual(think.Pick, Bot.Think(sim, s, 1).Pick, "the same hand, the same pick");
+                var first = 0;
+                for (var k = 1; k < offer.Length; k++) if (_lib.Cards[offer[k]].Tier < _lib.Cards[offer[first]].Tier) first = k;
+                var took = _lib.Cards[offer[think.Pick - 1]].Tier;
+                Assert.LessOrEqual((int)took, (int)_lib.Cards[offer[first]].Tier + 1, "never more than a tier below the best");
+                if (think.Pick - 1 != first) other++;
+            }
+            Assert.Greater(games, 40);
+            Assert.Greater(other, games / 10, "not always the first of the best tier (" + other + " of " + games + ")");
+        }
+
         /// <summary>Pylon goalies can be pushed around (they're heavier than a player), and go back to their spot at a face-off.</summary>
         [Test]
         public void PylonGoaliesCanBePushed()

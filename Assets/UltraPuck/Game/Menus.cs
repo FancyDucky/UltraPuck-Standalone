@@ -278,7 +278,7 @@ namespace UltraPuck.Game
                 BotTeamRows();
                 if (BotBehaviour != null && SetBotBehaviour != null)
                     _rows.Add(Choice("Behaviour", BotBehaviourNames, BotBehaviour, SetBotBehaviour,
-                        "Normal: they play the game. Bump player: they skate at you and check you (practise taking hits and countering). Sit still: they stay where they are, as targets."));
+                        "Normal: they play the game. Bump player: they skate at you and check you (practise taking hits and countering). Sit still: they stay where they are, as targets. Shoot at player: they get the puck and shoot it at you, over and over (practise catching and blocking shots)."));
                 _rows.Add(Button("Back", ToPause));
                 return;
             }
@@ -775,7 +775,7 @@ namespace UltraPuck.Game
         }
 
         /// <summary>The bot behaviours, in <see cref="UltraPuck.Core.BotMode"/> order.</summary>
-        private static readonly string[] BotBehaviourNames = { "Normal", "Bump player", "Sit still" };
+        private static readonly string[] BotBehaviourNames = { "Normal", "Bump player", "Sit still", "Shoot at player" };
 
         /// <summary>Free play's Bots menu (from the pause menu): bots for each team and what they do.</summary>
         public void OpenBots()

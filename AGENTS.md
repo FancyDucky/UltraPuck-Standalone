@@ -89,6 +89,17 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- Unreleased (Claude, 6 Dec 2026): **Bot brain 5, varied card picks, Shoot at player (protocol 149).** `Simulation.NewestBrain`
+  5: with Wavedash (card or `Tuning.WavedashForAll`) a carrier with open ice and a long way to go taps a tiny charged
+  shot and dashes onto it (`Bot.Think`, `CanWavedash`); the last one back stays back (`Bot.LastBack`, straight rinks; with
+  the team's puck only at 3+ a side); `Bot.PassTo` near its own net passes only up the ice and never across the net's
+  front (straight rinks only: on bent rinks "up the ice" isn't a line, and the U rink stopped scoring). BotBench 5 vs 4:
+  won 32, lost 16, goals 204-151 (2v2/3v3 gain, 1v1 even). `Bot.PickCard`: tier x10 plus a 0-14 lean per bot and card,
+  -6 per copy held (seeded from the hand, so every PC agrees). `BotMode.ShootAt` (`Bot.ShootAt`, `Person`, `NearestBot`):
+  the bot nearest the loose puck fetches it and fires a charged shot at the person from 8-16 away; others wait round
+  them. Also fixed: `[Serializable]` had slipped onto `BotMode` instead of `GameState`. Shots: `freebots` scene adds
+  freeplay-bots-shootat / freeplay-shootat. Tests: BotCardPicksVary, ShootAtBotsShootAtThePerson, BotsWavedashWithOpenIce,
+  BotsDontPassBackNearTheirOwnNet, LastBotBackStaysBack (the last two also check brain 4 did the old thing).
 - 0.2.20 (Claude, 6 Dec 2026): **Puck Gun range, Ukulele reach (protocol 148).** `Tuning.GunLife` 30 s (was 1 s, which
   ran out half way across the bigger rinks); shots still end on walls, pylons, pucks and players (`Simulation.MoveShots`).
   `Tuning.UkuleleRange` x3. Card look edits from the card editor (Crit Glasses pearl + new flavor, Ukulele blue). Also in

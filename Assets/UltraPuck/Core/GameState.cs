@@ -531,11 +531,6 @@ namespace UltraPuck.Core
         Picking,
     }
 
-    /// <summary>
-    /// Everything that changes during a match. A copy of this is a complete save of the moment, which is how
-    /// rollback works: keep copies, and when a late input turns out different from the guess, go back and replay.
-    /// </summary>
-    [Serializable]
     /// <summary>Free play's bot behaviour (GameState.BotMode).</summary>
     public enum BotMode : byte
     {
@@ -545,8 +540,15 @@ namespace UltraPuck.Core
         Bump = 1,
         /// <summary>Stays where it is (a target).</summary>
         SitStill = 2,
+        /// <summary>Gets the puck and shoots it at the nearest person, over and over (practice catching and blocking shots).</summary>
+        ShootAt = 3,
     }
 
+    /// <summary>
+    /// Everything that changes during a match. A copy of this is a complete save of the moment, which is how
+    /// rollback works: keep copies, and when a late input turns out different from the guess, go back and replay.
+    /// </summary>
+    [Serializable]
     public sealed class GameState
     {
         public int Tick;
