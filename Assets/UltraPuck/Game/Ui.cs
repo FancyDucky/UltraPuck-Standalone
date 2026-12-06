@@ -59,10 +59,31 @@ namespace UltraPuck.Game
             get { InputMode.Update(); return InputMode.MouseMovedNow && !LocalPlayers.Blocked; }
         }
 
+        /// <summary>
+        /// A left click this frame. A press within <see cref="ClickGap"/> of the last one is ignored: a worn mouse
+        /// button can bounce and send two clicks for one, which would press a menu row twice.
+        /// </summary>
         public static bool Clicked
         {
-            get { var m = UnityEngine.InputSystem.Mouse.current; return m != null && m.leftButton.wasPressedThisFrame && !LocalPlayers.Blocked; }
+            get
+            {
+                var m = UnityEngine.InputSystem.Mouse.current;
+                if (m == null || !m.leftButton.wasPressedThisFrame || LocalPlayers.Blocked) return false;
+                // (decided once a frame: OnGUI asks several times)
+                if (_pressFrame != Time.frameCount)
+                {
+                    _pressFrame = Time.frameCount;
+                    _pressOk = Time.unscaledTime - _lastPress >= ClickGap;
+                    if (_pressOk) _lastPress = Time.unscaledTime;
+                }
+                return _pressOk;
+            }
         }
+        /// <summary>The shortest time between two clicks that both count (seconds): shorter than any deliberate double click.</summary>
+        public const float ClickGap = 0.12f;
+        private static int _pressFrame = -1;
+        private static bool _pressOk;
+        private static float _lastPress = -10f;
 
         /// <summary>
         /// True once per frame when the left mouse was pressed (consumes the click so OnGUI can't fire it twice).
