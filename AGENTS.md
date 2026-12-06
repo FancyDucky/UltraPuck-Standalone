@@ -89,6 +89,11 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.20 (Claude, 6 Dec 2026): **Puck Gun range, Ukulele reach (protocol 148).** `Tuning.GunLife` 30 s (was 1 s, which
+  ran out half way across the bigger rinks); shots still end on walls, pylons, pucks and players (`Simulation.MoveShots`).
+  `Tuning.UkuleleRange` x3. Card look edits from the card editor (Crit Glasses pearl + new flavor, Ukulele blue). Also in
+  0.2.19 from this session: the check-state bow shock (`PlayerView` Bow meshes / `BowHalf`, `GameRunner.BowSparks`,
+  `Effects.BowSpark`): a white-hot arc hugging the front of a player while `DashTime > 0`, narrowing as it runs out.
 - 0.2.19 (Claude, 6 Dec 2026): **Free play Bots menu and bot behaviour (protocol 147).** The pause menu's Bots
   count row is now a "Bots" button opening `Menus.Page.Bots`: Red bots / Blue bots (`Menus.BotTeamRows`, shared with the
   match settings' Players tab) and Behaviour: Normal, Bump player, Sit still (`GameState.BotMode`, in the checksum; set

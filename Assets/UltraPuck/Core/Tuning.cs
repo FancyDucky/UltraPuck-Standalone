@@ -142,7 +142,8 @@ namespace UltraPuck.Core
 
         // card mechanics
         /// <summary>Puck Gun: shot speed, how long a shot flies, cooldown, stun, and the shot's size.</summary>
-        public Fix GunSpeed = Fix.FromInt(38), GunLife = Fix.One, GunCooldown = Fix.Ratio(85, 100), GunBotExtra = Fix.FromInt(3), GunStun = Fix.Ratio(5, 4), ShotRadius = Fix.Ratio(6, 25);
+        public Fix GunSpeed = Fix.FromInt(38), GunLife = Fix.FromInt(30), // (30 s: a shot flies until a wall, pylon, puck or player stops it)
+                    GunCooldown = Fix.Ratio(85, 100), GunBotExtra = Fix.FromInt(3), GunStun = Fix.Ratio(5, 4), ShotRadius = Fix.Ratio(6, 25);
         /// <summary>Invisibility: how long, and the cooldown.</summary>
         public Fix InvisTime = Fix.FromInt(5), InvisCooldown = Fix.FromInt(15);
         /// <summary>
@@ -166,11 +167,11 @@ namespace UltraPuck.Core
         public Fix CritKnock = Fix.FromInt(5);
         /// <summary>
         /// Ukulele: a check on the other team sends lightning on to up to <see cref="UkuleleJumps"/> more of them, each the
-        /// nearest within <see cref="UkuleleRange"/> of the last one hit (the Shockwave's full reach +40%), each hit at
+        /// nearest within <see cref="UkuleleRange"/> of the last one hit (3x the Shockwave's full reach +40%), each hit at
         /// <see cref="UkulelePower"/> of a check. A bolt is drawn for <see cref="ZapLife"/> seconds.
         /// </summary>
         public int UkuleleJumps = 3;
-        public Fix UkuleleRange = Fix.Ratio(9, 2) * Fix.Ratio(7, 5);
+        public Fix UkuleleRange = Fix.Ratio(9, 2) * Fix.Ratio(7, 5) * Fix.FromInt(3);
         public Fix UkulelePower = Fix.Ratio(4, 5), ZapLife = Fix.Ratio(7, 20);
         /// <summary>
         /// Shockwave (utility): no cooldown. Hold the button to grow it and let go to fire: from <see cref="ShockMin"/>

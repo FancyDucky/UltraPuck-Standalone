@@ -286,6 +286,8 @@
       "tier": "A",
       "finish": "molten",
       "glare": false,
+      "textBoxes": true,
+      "textOutline": true,
       "max": 1,
       "minTeam": 2,
       "color": "#FF7359",
@@ -575,11 +577,12 @@
       "id": "ultrapuck.critglasses",
       "name": "Crit Glasses",
       "tier": "A",
-      "finish": "polychrome",
+      "finish": "pearl",
       "glare": false,
+      "pureBlack": true,
       "max": 3,
       "color": "#FF3B3B",
-      "flavor": "\"If it wasn’t for that shot,\nI wouldn’t be here telling this story.”",
+      "flavor": "Chance of sky water.",
       "face": [
         { "label": "Crit chance", "value": "[good]+33%[/]" },
         { "label": "Crit damage", "value": "[good]5x[/]" }
@@ -593,7 +596,7 @@
       "aura": "lightning",
       "glare": false,
       "max": 1,
-      "color": "#3FE07A",
+      "color": "#0091FF",
       "flavor": "\"...and his music was electric.\"",
       "face": [
         { "label": "Lightning jumps", "value": "[good]3[/]" },
