@@ -1531,7 +1531,7 @@ namespace UltraPuck.Game
         }
     }
 
-    /// <summary>Puck Gun shots: small glowing discs in the shooter's team colour.</summary>
+    /// <summary>Puck Gun shots: small glowing discs in the shooter's team colour (all of it, no white middle).</summary>
     internal sealed class ShotViews
     {
         private readonly Transform _parent;
@@ -1552,11 +1552,10 @@ namespace UltraPuck.Game
                     if (_pool[k] != null) Object.Destroy(_pool[k]);
                     var go = new GameObject("Shot");
                     go.transform.SetParent(_parent, false);
-                    var tint = team < 0 ? Color.white : Palette.TeamTint(team);
+                    var tint = team < 0 ? Color.white : Palette.Team(team); // (the team colour itself, not the paler tint)
                     var glow = tint; glow.a = 0.45f;
                     Draw.Make("Glow", go.transform, Draw.SoftDisc(radius * 2.6f, glow, Palette.Clear(glow)), 22);
                     Draw.Make("Body", go.transform, Draw.Disc(radius, tint), 23);
-                    Draw.Make("Core", go.transform, Draw.Disc(radius * 0.5f, Color.white), 24);
                     _pool[k] = go;
                     _team[k] = team;
                 }

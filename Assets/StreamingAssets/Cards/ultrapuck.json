@@ -423,7 +423,7 @@
       "max": 1,
       "color": "#E6C34A",
       "flavor": "You wouldn't shoot on your own net, right?",
-      "text": "[note]Your shots can go in your own net without counting. Cannon Ball cards will still apply however.[/]",
+      "text": "[note]Your shots can go in your own net without counting. Cannon Ball cards will still apply however.[/] Teammates you bump, Shockwave or Puck Gun keep the puck.",
       "stats": { "Loyal": "+1" }
     },
     {
@@ -513,7 +513,8 @@
       "flavor": "Nice try.",
       "face": [
         { "label": "Window", "value": "[good]0.35 s[/]" },
-        { "label": "Checks sent back", "value": "[good]2x[/]" }
+        { "label": "Checks sent back", "value": "[good]2x[/]" },
+        { "label": "Stuns them", "value": "[good]1 s[/]" }
       ],
       "text": "Press {utility} to use.",
       "stats": { "Counter": "+1" }
@@ -567,7 +568,7 @@
       "color": "#FFFFFF",
       "flavor": "Show me your moves!",
       "face": [],
-      "text": "Checks and Shockwaves now [bad]add damage %.[/] If you take too much damage you get knocked out of the arena for 7 s. Brake as you hit the boards to recover. Everyone is back to 0 % after a goal.",
+      "text": "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out. Brake as you hit the boards to recover.",
       "stats": { "Smash": "+1" }
     }
   ]

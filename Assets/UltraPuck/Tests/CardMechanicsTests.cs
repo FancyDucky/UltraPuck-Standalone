@@ -2100,7 +2100,71 @@ namespace UltraPuck.Tests
                 Assert.Less(me.Vel.Length.ToDouble(), 2.0, "hardly moved");
                 Assert.Less(them.Vel.X.ToDouble(), -4.0, "the checker is knocked back");
                 Assert.AreEqual(Fix.Zero, me.CounterCooldown, "ready again after a counter");
+                Assert.Greater(them.Stun.ToDouble(), 0.6, "the checker is stunned (1 s)");
+                Assert.AreEqual(Fix.Zero, me.Stun, "not you");
             }
+        }
+
+        /// <summary>The other team's Puck Gun fills RAGE a quarter as much as an even check.</summary>
+        [Test]
+        public void PuckGunFillsALittleRage()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.puckgun");
+            Give(s, 1, "ultrapuck.rage");
+            Play(s);
+            s.Players[0].Pos = At(-4, 0); s.Players[0].Facing = FixVec2.Right;
+            s.Players[1].Pos = At(3, 0); s.PuckPos = At(0, 8); s.PuckVel = FixVec2.Zero;
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Run(s, 60, default(PlayerInput), default(PlayerInput));
+            Assert.AreEqual(0, s.Shots.Length, "it hit");
+            Assert.AreEqual(0.25, s.Players[1].RageFill.ToDouble(), 0.02, "a quarter of an even check");
+        }
+
+        /// <summary>Loyal: a teammate you check, Shockwave or Puck Gun keeps the puck (without Loyal they lose it).</summary>
+        [Test]
+        public void LoyalTeammatesKeepThePuck()
+        {
+            foreach (var how in new[] { "check", "gun", "shockwave" })
+                foreach (var loyal in new[] { false, true })
+                {
+                    var s = Game(0, 0, 1);
+                    var cards = new System.Collections.Generic.List<string>();
+                    if (how == "gun") cards.Add("ultrapuck.puckgun");
+                    if (how == "shockwave") cards.Add("ultrapuck.shockwave");
+                    if (loyal) cards.Add("ultrapuck.loyal");
+                    if (cards.Count > 0) Give(s, 1, cards.ToArray());
+                    Play(s);
+                    var mate = s.Players[0];
+                    var me = s.Players[1];
+                    s.Players[2].Pos = At(0, 8);
+                    mate.Pos = At(0, 0); mate.Vel = FixVec2.Zero; mate.Facing = FixVec2.Right;
+                    s.Carrier = 0; s.PuckTeam = 0;
+                    if (how == "check")
+                    {
+                        me.Pos = At(-2.2, 0); me.Facing = FixVec2.Right; me.DashCharge = Fix.One;
+                        _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.ShootCheck), default(PlayerInput) });
+                        Run(s, 30, default(PlayerInput), default(PlayerInput), default(PlayerInput));
+                    }
+                    else if (how == "gun")
+                    {
+                        me.Pos = At(-4, 0); me.Facing = FixVec2.Right;
+                        _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.Utility), default(PlayerInput) });
+                        Run(s, 60, default(PlayerInput), default(PlayerInput), default(PlayerInput));
+                    }
+                    else
+                    {
+                        for (var t = 0; t < 480 && me.Shocks == 0; t++)
+                        {
+                            me.Pos = At(-1.2, 0); me.Vel = mate.Vel = FixVec2.Zero; mate.Pos = At(0, 0);
+                            _sim.Step(s, new[] { default(PlayerInput), Press(PlayerInput.Utility), default(PlayerInput) });
+                        }
+                        Assert.AreEqual(1, me.Shocks, "went off");
+                        Run(s, 4, default(PlayerInput), default(PlayerInput), default(PlayerInput));
+                    }
+                    if (loyal) Assert.AreEqual(0, s.Carrier, how + ": Loyal, the teammate keeps the puck");
+                    else Assert.AreNotEqual(0, s.Carrier, how + ": without Loyal the teammate loses it");
+                }
         }
 
         /// <summary>Counter: a check straight into the puck you carry is turned back too (you keep it).</summary>

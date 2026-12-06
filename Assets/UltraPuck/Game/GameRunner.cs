@@ -1675,6 +1675,35 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("puckgun"))
+            {
+                // Puck Gun shots in each team's colour (no white middle), drifting slowly so they stay in the picture
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _shotNoInput = true;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                yield return new WaitForSecondsRealtime(0.3f);
+                if (_state.Players.Length > 1)
+                {
+                    var slow = Fix.Ratio(1, 10);
+                    _state.Shots = new[]
+                    {
+                        new Shot { Pos = new FixVec2(Fix.FromInt(-2), Fix.FromInt(2)), Vel = new FixVec2(slow, Fix.Zero), Owner = 0, Life = Fix.FromInt(30) },
+                        new Shot { Pos = new FixVec2(Fix.FromInt(-1), Fix.FromInt(2)), Vel = new FixVec2(slow, Fix.Zero), Owner = 0, Life = Fix.FromInt(30) },
+                        new Shot { Pos = new FixVec2(Fix.FromInt(1), Fix.FromInt(-2)), Vel = new FixVec2(-slow, Fix.Zero), Owner = 1, Life = Fix.FromInt(30) },
+                        new Shot { Pos = new FixVec2(Fix.FromInt(2), Fix.FromInt(-2)), Vel = new FixVec2(-slow, Fix.Zero), Owner = 1, Life = Fix.FromInt(30) },
+                    };
+                    yield return new WaitForSecondsRealtime(0.1f);
+                    yield return Shot("puckgun-shots");
+                }
+                _shotNoInput = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("samedraw"))
             {
                 // Same Draw: you and a bot teammate get the same cards; the bot's cursor locks in (green border)

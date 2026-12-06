@@ -2643,7 +2643,8 @@ namespace UltraPuck.Core
                 if (best >= 0 && Countering(s, s.Players[best], s.PassFrom) && s.PuckVel.SqrLength >= T.ShotSpeed * T.ShotSpeed / 4)
                 {
                     var q = s.Players[best];
-                    var sender = s.Players[s.PassFrom];
+                    var senderIndex = s.PassFrom;
+                    var sender = s.Players[senderIndex];
                     var speed = s.PuckVel.Length;
                     var back = sender.Pos - s.PuckPos;
                     var dir = back.SqrLength.Raw > 0 ? back.Normalized : -s.PuckVel.Normalized;
@@ -2656,7 +2657,7 @@ namespace UltraPuck.Core
                     Touched(s, best);
                     q.NoPickup = Fix.Max(q.NoPickup, Fix.Ratio(1, 4));
                     q.HitLag = Fix.Max(q.HitLag, T.HitLagMax * Fix.Half);
-                    Countered(q);
+                    Countered(s, q, senderIndex);
                     best = -1;
                 }
                 if (best >= 0)
@@ -3207,7 +3208,7 @@ namespace UltraPuck.Core
                     Fling(src, q.Team, src.HitLag);
                     if (s.Carrier == _blastFrom) KnockLoose(s, _blastFrom, dir, -1);
                     DropMate(s, _blastFrom);
-                    Countered(q);
+                    Countered(s, q, _blastFrom);
                     continue;
                 }
                 // a Shockwave from the other team: Smash damage (and the push grows with it, as a check's does), and
@@ -3222,7 +3223,7 @@ namespace UltraPuck.Core
                 {
                     // Shockwave: a carrier it reaches loses the puck (it pops out the way they were blown), and
                     // anyone carrying a teammate (Friendly Fire) drops them
-                    if (s.Carrier == j) KnockLoose(s, j, n, -1);
+                    if (s.Carrier == j && !LoyalTo(s, _blastFrom, j)) KnockLoose(s, j, n, -1); // (Loyal: a teammate keeps it)
                     DropMate(s, j);
                     q.HeldBy = -1; q.HeldTime = Fix.Zero;
                 }
@@ -3368,11 +3369,22 @@ namespace UltraPuck.Core
             return q.CounterTime > Fix.Zero && by >= 0 && by < s.Players.Length && s.Players[by].Team != q.Team;
         }
 
-        /// <summary>Counter turned something back: it's ready again straight away (and the drawing side bursts).</summary>
-        private static void Countered(PlayerState q)
+        /// <summary>
+        /// Counter turned something from player <paramref name="by"/> back: it's ready again straight away (and the
+        /// drawing side bursts), and <paramref name="by"/> is stunned for Tuning.CounterStun.
+        /// </summary>
+        private void Countered(GameState s, PlayerState q, int by)
         {
             q.CounterHits++;
             q.CounterCooldown = Fix.Zero;
+            if (by >= 0 && by < s.Players.Length) s.Players[by].Stun = Fix.Max(s.Players[by].Stun, T.CounterStun);
+        }
+
+        /// <summary>Loyal: player <paramref name="by"/> holds Loyal and <paramref name="j"/> is a teammate (they never knock the puck off them).</summary>
+        private static bool LoyalTo(GameState s, int by, int j)
+        {
+            return by >= 0 && by < s.Players.Length && j >= 0 && j < s.Players.Length && by != j
+                && s.Players[by].Team == s.Players[j].Team && s.Players[by].Stats.Loyal > 0;
         }
 
         /// <summary>
@@ -3407,7 +3419,7 @@ namespace UltraPuck.Core
                 Fling(a, b.Team, a.HitLag);
                 if (s.Carrier == from) KnockLoose(s, from, -n, -1, true); // (the countering player may take it straight away)
                 s.Players[Credit(s, to)].Bumps++;
-                Countered(b);
+                Countered(s, b, from);
                 return;
             }
             // RAGE: a raging player never knocks a teammate about (see Bumps: they just bounce off)
@@ -3459,7 +3471,7 @@ namespace UltraPuck.Core
             // no daze from a check (only the Puck Gun stuns): the hit lag above is the pause
             Hit(b, -n, power);
             Hit(a, n, power * Fix.Half);
-            if (s.Carrier == to)
+            if (s.Carrier == to && !LoyalTo(s, from, to)) // (Loyal: a teammate keeps it)
             {
                 // checking the carrier knocks the puck loose: it pops out the way the check was going, and nobody
                 // owns it until someone picks it up (the checker has to wait a moment, so it doesn't just change hands)
@@ -3684,14 +3696,15 @@ namespace UltraPuck.Core
         /// <summary>RAGE: how full the meter has to get this time (the rolled need, made easier by Tuning.RageEase).</summary>
         public Fix RageFull(PlayerState p) { return Fix.FromInt(p.RageNeed) * T.RageEase; }
 
-        private void Enrage(GameState s, int i, int by)
+        private void Enrage(GameState s, int i, int by, Fix part = default(Fix))
         {
+            if (part.Raw == 0) part = Fix.One;
             if (i < 0 || i >= s.Players.Length) return;
             var p = s.Players[i];
             if (p.Stats.Rage <= 0 || p.RageTime > Fix.Zero || p.RageCooldown > Fix.Zero) return;
             if (p.RageNeed <= 0) p.RageNeed = T.RageNeedMin + (int)(s.NextRandom() % (uint)System.Math.Max(1, T.RageNeedMax - T.RageNeedMin + 1));
             var fill = by >= 0 && by < s.Players.Length ? Heft(s.Players[by]) / Heft(p) : Fix.One;
-            p.RageFill += Fix.Clamp(fill, T.RageFillMin, T.RageFillMax);
+            p.RageFill += Fix.Clamp(fill, T.RageFillMin, T.RageFillMax) * part;
             if (p.RageFill < RageFull(p)) return;
             p.RageFill = Fix.Zero;
             p.RageNeed = 0;
@@ -4213,11 +4226,14 @@ namespace UltraPuck.Core
                 {
                     // Counter: a Puck Gun shot at the puck you carry turns round too (you keep it)
                     var q = s.Players[s.Carrier];
+                    var shooter = sh.Owner;
                     var back = s.Players[sh.Owner].Pos - q.Pos;
                     sh.Vel = (back.SqrLength.Raw > 0 ? back.Normalized : -sh.Vel.Normalized) * sh.Vel.Length;
                     sh.Owner = s.Carrier;
-                    Countered(q);
+                    Countered(s, q, shooter);
                 }
+                else if (!gone && s.Carrier >= 0 && LoyalTo(s, sh.Owner, s.Carrier) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
+                    gone = true; // Loyal: a teammate's puck stays put
                 else if (!gone && (s.Carrier < 0 || s.Carrier != sh.Owner) && (sh.Pos - s.PuckPos).SqrLength < pr * pr)
                 {
                     var dir = sh.Vel.Normalized;
@@ -4232,6 +4248,7 @@ namespace UltraPuck.Core
                 {
                     var rk = s.Rocks[k];
                     if (!rk.Puck || (rk.Carrier >= 0 && rk.Carrier == sh.Owner) || (sh.Pos - rk.Pos).SqrLength >= pr * pr) continue;
+                    if (rk.Carrier >= 0 && LoyalTo(s, sh.Owner, rk.Carrier)) { gone = true; break; } // Loyal: a teammate keeps it
                     var dir = sh.Vel.Normalized;
                     if (rk.Carrier >= 0 && rk.Carrier < s.Players.Length)
                     {
@@ -4256,10 +4273,11 @@ namespace UltraPuck.Core
                         // Counter: the shot turns round, back at whoever fired it, and it's now theirs to dodge
                         if (Countering(s, q, sh.Owner))
                         {
+                            var shooter = sh.Owner;
                             var back = s.Players[sh.Owner].Pos - q.Pos;
                             sh.Vel = (back.SqrLength.Raw > 0 ? back.Normalized : -sh.Vel.Normalized) * sh.Vel.Length;
                             sh.Owner = j;
-                            Countered(q);
+                            Countered(s, q, shooter);
                             break;
                         }
                         // a shootable check: no daze, a knockback that scales with how heavy they are (and Knockback Taken)
@@ -4271,7 +4289,7 @@ namespace UltraPuck.Core
                         if (sh.Owner >= 0 && sh.Owner < s.Players.Length) Fling(q, s.Players[sh.Owner].Team, q.HitLag);
                         q.HeldBy = -1; q.HeldTime = Fix.Zero;
                         DropMate(s, j);
-                        if (s.Carrier == j)
+                        if (s.Carrier == j && !LoyalTo(s, sh.Owner, j)) // (Loyal: a teammate keeps it)
                         {
                             s.Carrier = -1;
                             s.PassFrom = -1;
@@ -4279,6 +4297,8 @@ namespace UltraPuck.Core
                             q.NoPickup = T.StolenPickupDelay;
                             q.Charge = Fix.Zero;
                         }
+                        // RAGE: the other team's Puck Gun fills a little (Tuning.RageGunPart of a check)
+                        if (sh.Owner >= 0 && sh.Owner < s.Players.Length && s.Players[sh.Owner].Team != q.Team && q.OutTime <= Fix.Zero) Enrage(s, j, sh.Owner, T.RageGunPart);
                         gone = true;
                         break;
                     }

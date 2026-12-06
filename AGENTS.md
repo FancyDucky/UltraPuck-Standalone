@@ -89,6 +89,13 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.16 (Claude, 5 Dec 2026): **Counter stun, Puck Gun RAGE, Loyal teammates keep the puck (protocol 141).** `Countered(s, q, by)`
+  now stuns whoever was turned back for `Tuning.CounterStun` (1 s; Stun = a quarter of the control, no dash). The other team's
+  Puck Gun hit calls `Enrage(..., T.RageGunPart)` (a quarter of a check; `Enrage` takes an optional part). `LoyalTo(s, by, j)`:
+  a Loyal holder's check, Shockwave or Puck Gun never knocks the puck (or a carried extra puck) off a teammate. Puck Gun shots
+  drawn in `Palette.Team` (no white core, not the paler tint). Smash text shortened; Counter card face "Stuns them 1 s"; Loyal
+  text mentions the new rule. `RageCooldown` 10 s (was 6.8). New shot scene "puckgun"; tests `PuckGunFillsALittleRage`,
+  `LoyalTeammatesKeepThePuck`, stun asserts in `CounterTurnsACheckBack`.
 - 0.2.15 (Claude, 5 Dec 2026): **Smash and Shockwave changes, wider ice, update toasts, lobby fixes (protocol 140).** Own-shot
   pickup 0.19 s (`Tuning.ShotPickupDelay`). Ice Trail twice as wide (`Tuning.IceRadius` 0.9). Smash: every knock-out while
   Smash is in play is 7 s (`Tuning.SmashRespawn`, used in `KnockOut`), and `FaceOff` puts everyone's damage back to 0. The

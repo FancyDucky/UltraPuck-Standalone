@@ -151,6 +151,8 @@ namespace UltraPuck.Core
         /// checker back <see cref="CounterKnock"/> times as hard as it would have knocked you.
         /// </summary>
         public Fix CounterTime = Fix.Ratio(7, 20), CounterKnock = Fix.Two;
+        /// <summary>Counter: whoever it turned something back on is stunned this long (a quarter of the control, no dash).</summary>
+        public Fix CounterStun = Fix.One;
         /// <summary>
         /// Shockwave (utility): no cooldown. Hold the button to grow it and let go to fire: from <see cref="ShockMin"/>
         /// (a tap) to <see cref="ShockMax"/> units across its radius after <see cref="ShockChargeTime"/> seconds (4.5, was 6), when it
@@ -228,7 +230,9 @@ namespace UltraPuck.Core
         public int RageNeedMin = 3, RageNeedMax = 5;
         public Fix RageEase = Fix.Ratio(3, 4), RageTaken = Fix.Ratio(1, 20);
         public Fix RageFillMin = Fix.Ratio(1, 4), RageFillMax = Fix.FromInt(3);
-        public Fix RageTime = Fix.Ratio(28, 3), RageCooldown = Fix.Ratio(34, 5), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
+        /// <summary>RAGE: a hit by the other team's Puck Gun fills this much of what a check would.</summary>
+        public Fix RageGunPart = Fix.Ratio(1, 4);
+        public Fix RageTime = Fix.Ratio(28, 3), RageCooldown = Fix.FromInt(10), RageSize = Fix.Ratio(5, 2), RageWeight = Fix.Ratio(5, 2),
             RageSpeed = Fix.FromInt(2), RageKnock = Fix.FromInt(10);
         /// <summary>
         /// Not a limit: the fastest a player can move with the usual <see cref="Substeps"/> without going through the
