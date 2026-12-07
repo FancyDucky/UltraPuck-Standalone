@@ -5213,7 +5213,7 @@ namespace UltraPuck.Game
         private int _heardCount, _heardKnocks;
         private float _heardMovingAt;
         private readonly List<int> _heardHits = new List<int>(), _heardShots = new List<int>(), _heardSwaps = new List<int>();
-        private readonly List<float> _heardDashes = new List<float>();
+        private readonly List<float> _heardDashes = new List<float>(), _heardGuns = new List<float>();
 
         /// <summary>Where a spot on the rink sits between the speakers: a little left or right of centre, never hard over.</summary>
         private float Pan(Vector2 at)
@@ -5260,6 +5260,9 @@ namespace UltraPuck.Game
                     }
                     if (p.Swaps > _heardSwaps[i])
                         Sound.Play(Sfx.Swap, mine ? 0.7f : 0.5f, Random.Range(0.97f, 1.03f), Pan(at));
+                    // Puck Gun: its cooldown only goes up when it fires; kept quiet (it can fire a lot)
+                    if (p.GunCooldown.ToFloat() - _heardGuns[i] > 0.3f)
+                        Sound.Play(Sfx.PuckGun, mine ? 0.45f : 0.32f, Random.Range(0.96f, 1.04f), Pan(at));
                 }
                 // the big checks (the ones with lightning) get the heavy sound; light bumps a soft thud
                 if (hit >= 0.75f) Sound.Play(Sfx.BigHit, Mathf.Lerp(0.8f, 1f, (hit - 0.75f) / 0.25f), Random.Range(0.95f, 1.05f), Pan(hitAt));
@@ -5301,11 +5304,11 @@ namespace UltraPuck.Game
             _heardTick = s.Tick;
             _heardPhase = s.Phase;
             _heardKnocks = s.PuckKnocks;
-            _heardHits.Clear(); _heardShots.Clear(); _heardDashes.Clear(); _heardSwaps.Clear();
+            _heardHits.Clear(); _heardShots.Clear(); _heardDashes.Clear(); _heardSwaps.Clear(); _heardGuns.Clear();
             foreach (var p in s.Players)
             {
                 _heardHits.Add(p.Hits); _heardShots.Add(p.ShotsFired); _heardDashes.Add(p.DashCharge.ToFloat());
-                _heardSwaps.Add(p.Swaps);
+                _heardSwaps.Add(p.Swaps); _heardGuns.Add(p.GunCooldown.ToFloat());
             }
         }
 

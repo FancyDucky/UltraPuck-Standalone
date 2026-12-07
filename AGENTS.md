@@ -89,6 +89,7 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.22 (Claude, 6 Dec 2026): **Puck Gun sound, three new songs.** `Sfx.PuckGun` (Sound.cs): a muffled eight-bit cannon thud (square 260->45 Hz, bit-crushed noise, lowpass 1200), played quietly from `MatchSounds` when a player's `GunCooldown` jumps up (only `FireGun` raises it), so no Core change and no protocol bump. Unrelenting V1, Unrelenting V2 and Focus added to Music/Match (the Ultra Puck playlist).
 - 0.2.21 (Claude, 6 Dec 2026): **Bot brain 5, varied card picks, Shoot at player (protocol 149).** `Simulation.NewestBrain`
   5: with Wavedash (card or `Tuning.WavedashForAll`) a carrier with open ice and a long way to go taps a tiny charged
   shot and dashes onto it (`Bot.Think`, `CanWavedash`); the last one back stays back (`Bot.LastBack`, straight rinks; with

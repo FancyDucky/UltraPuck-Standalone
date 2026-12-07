@@ -42,6 +42,8 @@ namespace UltraPuck.Game
         ChaosA, ChaosB, ChaosC, ChaosD, ChaosE, ChaosF, ChaosG, ChaosH,
         /// <summary>Crit Glasses: a crit lands: a quick blade swish, a ringing steel tone and a meaty punch.</summary>
         Crit,
+        /// <summary>Puck Gun: a shot fired: a soft, muffled eight-bit cannon thud.</summary>
+        PuckGun,
     }
 
     /// <summary>
@@ -510,6 +512,24 @@ namespace UltraPuck.Game
                     Drive(s, 2f);
                     Reverb(s, 0.1f);
                     break;
+
+                case Sfx.PuckGun:
+                {
+                    // a muffled eight-bit cannon: a square wave dropping from 260 Hz to 45 Hz (fast at first), a
+                    // bit-crushed crunch of noise on the front, and the highs taken off so it sits back as a soft thud
+                    s = New(0.18f);
+                    Tone(s, 0f, 0.18f, 0.5f, Wave.Square, t => 260f - 215f * Mathf.Sqrt(t / 0.18f), t => Pluck(t, 0.001f, 24f));
+                    var seed = 25u;
+                    var held = 0f;
+                    for (var k = 0; k < s.Length; k++)
+                    {
+                        if (k % 16 == 0) held = Next(ref seed) > 0f ? 1f : -1f; // held for 16 samples: crunchy
+                        var t = k / (float)Rate;
+                        s[k] += held * 0.12f * Pluck(t, 0.001f, 40f);
+                    }
+                    Lowpass(s, 1200f);
+                    break;
+                }
 
                 default:
                     throw new ArgumentOutOfRangeException("id");
