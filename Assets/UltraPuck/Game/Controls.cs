@@ -45,10 +45,10 @@ namespace UltraPuck.Game
             Pad.South, Pad.South, Pad.South, Pad.South, // aim: unused on pad
         };
 
-        // second pad binding for shoot / charge (shoulders), so the defaults match what people already use
+        // second pad binding: shoot / charge on the shoulders (so the defaults match what people already use), utility on the right trigger
         private static readonly Pad[] DefaultPads2 =
         {
-            Pad.RightShoulder, Pad.LeftShoulder, Pad.North, Pad.West, Pad.Select,
+            Pad.RightShoulder, Pad.LeftShoulder, Pad.RightTrigger, Pad.West, Pad.Select,
             Pad.South, Pad.South, Pad.South, Pad.South,
             Pad.South, Pad.South, Pad.South, Pad.South,
         };
@@ -180,7 +180,7 @@ namespace UltraPuck.Game
             return p != Pad.None ? p : Pad2Of(a);
         }
 
-        /// <summary>Optional second pad button (shoulders for shoot / charge by default).</summary>
+        /// <summary>Optional second pad button (shoulders for shoot / charge, the right trigger for utility, by default).</summary>
         public static Pad Pad2Of(Act a)
         {
             var i = (int)a;
