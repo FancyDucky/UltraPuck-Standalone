@@ -57,7 +57,7 @@ namespace UltraPuck.Game
         {
             if (page != Current) { _focus = 0; _focusY = -1f; _openedAt = Time.unscaledTime; _openedFrame = Time.frameCount; _scroll = 0; _scrollFocus = -1; }
             if ((page == Page.Saved || page == Page.History) && Current != page) LoadReplays(page == Page.History ? GameRunner.HistoryFolder : GameRunner.ReplaysFolder);
-            if (page == Page.Character && Current != Page.Character) { _nextBoom = Time.unscaledTime + 0.8f; _swatches = -1; _charTab = 0; _charTabX = -1f; }
+            if (page == Page.Character && Current != Page.Character) { _nextBoom = Time.unscaledTime + 0.8f; _swatches = -1; _charTab = 4; _charTabX = -1f; }
             if (Runner != null) Runner.PreviewLooks = page == Page.Character;
             if (Runner != null && (page == Page.Character) != (Current == Page.Character)) Runner.CharacterRink(page == Page.Character); // (the Hockey Rink behind it)
             if (page == Page.Title && Current != Page.Title) _titleAt = Time.unscaledTime;
@@ -80,6 +80,8 @@ namespace UltraPuck.Game
 
         /// <summary>The loading screen at launch: how much is loaded (0..1).</summary>
         public float LoadProgress;
+        /// <summary>The loading bar is drawn full (it eases after <see cref="LoadProgress"/>).</summary>
+        public bool LoadBarFull { get { return _barShown >= 0.999f; } }
         private float _loadedAt = -100f, _barShown;
         private static Texture2D _barGradient;
 
@@ -192,12 +194,12 @@ namespace UltraPuck.Game
                     _rows.Add(new Row { Label = "Quit", Press = Application.Quit });
                     break;
                 case Page.Profile:
-                    _rows.Add(new Row { Label = "Edit character", Detail = "Dash trail, goal explosion, banner and title", Press = () => Show(Page.Character) });
+                    _rows.Add(new Row { Label = "Edit character", Detail = "Body, dash trail, goal explosion, banner and title", Press = () => Show(Page.Character) });
                     _rows.Add(new Row { Label = "Replays", Detail = "Watch saved matches, and make clips", Press = () => Show(Page.Replays) });
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Main) });
                     break;
                 case Page.Character:
-                    // tabs (L1 / R1, Q / E): Dash Trail, Goal Animation, Colors, Goal Banner
+                    // tabs (L1 / R1, Q / E): Player, Dash Trail, Goal Animation, Goal Banner (Colors put aside)
                     switch (_charTab)
                     {
                         case 0:
@@ -207,6 +209,10 @@ namespace UltraPuck.Game
                             var boom = Cycle("Goal explosion", Cosmetics.BoomNames, () => Cosmetics.MyBoom, v => { Cosmetics.MyBoom = v; Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; });
                             boom.Press = () => { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; };
                             _rows.Add(boom);
+                            break;
+                        case 4:
+                            _rows.Add(Cycle("Body", Cosmetics.BodyNames, () => Cosmetics.MyBody, v => Cosmetics.MyBody = v));
+                            _rows.Add(Cycle("Wedge", Cosmetics.WedgeNames, () => Cosmetics.MyWedge, v => Cosmetics.MyWedge = v));
                             break;
                         case 2:
                             _rows.Add(new Row { Label = "Blue team", Detail = "Your colour on the blue team", Press = () => OpenSwatches(0) });
@@ -376,8 +382,9 @@ namespace UltraPuck.Game
             }
             if (_rows.Count == 0) return;
             if (Runner != null) Runner.PreviewDash = Current == Page.Character && _charTab == 0;
-            if (Runner != null) Runner.PreviewColours = Current == Page.Character && _charTab == 2 ? PreviewTeam() : -1;
+            if (Runner != null) Runner.PreviewColours = Current == Page.Character && _charTab == 2 ? PreviewTeam() : Current == Page.Character && _charTab == 4 ? BodyPreviewTeam() : -1;
             if (Current == Page.Character && _charTab == 1 && Time.unscaledTime >= _nextBoom) { Runner.PreviewBoom(); _nextBoom = Time.unscaledTime + 3.5f; }
+            if (Current == Page.Character && _charTab == 4 && OtherTeamPressed()) { _bodyTeam = 1 - _bodyTeam; Sound.Move(); }
             if (Current == Page.Saved && DeletePressed()) DeleteReplay(_focus);
             if (Current == Page.History && (DeletePressed() || (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.rKey.wasPressedThisFrame))) SaveHistory(_focus);
             if (m.Y != 0)
@@ -445,7 +452,7 @@ namespace UltraPuck.Game
 
             if (Current == Page.Character && _charTab == 3) CharacterPreview(t);
             if (Current == Page.Character) CharacterTabs(x, 196f, 460f);
-            if (Runner != null) Runner.PreviewColours = Current == Page.Character && _charTab == 2 ? PreviewTeam() : -1;
+            if (Runner != null) Runner.PreviewColours = Current == Page.Character && _charTab == 2 ? PreviewTeam() : Current == Page.Character && _charTab == 4 ? BodyPreviewTeam() : -1;
             // the main page's choices sit right under the title (the other pages have a line of subtitle there)
             var lists = Current == Page.Saved || Current == Page.History;
             if (Current == Page.Character && _swatches >= 0) SwatchGrid(x, 252f, 460f);
@@ -738,11 +745,11 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ Edit character: tabs and colour swatches
 
-        private static readonly string[] CharTabNames = { "Dash Trail", "Goal Animation", "Colors", "Goal Banner" };
+        private static readonly string[] CharTabNames = { "Dash Trail", "Goal Animation", "Colors", "Goal Banner", "Player" };
         /// <summary>The tabs shown, in order (Colors, 2, is put aside for now: everyone wears the default colours).</summary>
-        private static readonly int[] CharTabs = { 0, 1, 3 };
+        private static readonly int[] CharTabs = { 4, 0, 1, 3 };
         private static int CharTabSlot(int tab) { var i = System.Array.IndexOf(CharTabs, tab); return i < 0 ? 0 : i; }
-        private int _charTab;
+        private int _charTab = 4;
         private float _charTabX = -1f;
         // the swatch grid open (-1: none): 0 blue team, 1 red team, 2 accent, 3 banner; and the swatch under the focus
         private int _swatches = -1, _swatchFocus;
@@ -755,6 +762,19 @@ namespace UltraPuck.Game
             if (which == 0) _previewTeam = 1;
             else if (which == 1) _previewTeam = 0;
             return _previewTeam;
+        }
+
+        /// <summary>The Player tab's preview team (0 red, 1 blue): Triangle / Y, or T, switches it.</summary>
+        private int _bodyTeam;
+        private int BodyPreviewTeam() { return _bodyTeam; }
+
+        /// <summary>Y / Triangle, or T: show the player on the other team (the Player tab).</summary>
+        private static bool OtherTeamPressed()
+        {
+            if (LocalPlayers.Blocked) return false;
+            foreach (var g in UnityEngine.InputSystem.Gamepad.all) if (g.buttonNorth.wasPressedThisFrame) return true;
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            return kb != null && kb.tKey.wasPressedThisFrame;
         }
 
         private int SwatchCols { get { return _swatches <= 1 ? Cosmetics.TeamCols : Cosmetics.AccentCols; } }
@@ -936,7 +956,7 @@ namespace UltraPuck.Game
                 case Page.History:
                     return _replays.Count == 0 ? "No matches yet. Every match you finish shows up here (the last " + GameRunner.HistoryKept + ")." : "";
                 case Page.Character:
-                    return _swatches >= 0 ? "" : _charTab == 2 ? "Your colours, for everyone to see online." : "Your look, for everyone to see online. The bots behind are wearing it.";
+                    return _swatches >= 0 ? "" : _charTab == 2 ? "Your colours, for everyone to see online." : _charTab == 4 ? "How your player looks, for everyone to see online." : "Your look, for everyone to see online. The bots behind are wearing it.";
                 default: return "";
             }
         }
@@ -950,7 +970,7 @@ namespace UltraPuck.Game
                 case Page.Title: return "";
                 case Page.Saved: return _replays.Count == 0 ? "{confirm} Choose      {back} Back" : _confirmDelete >= 0 ? "{delete} Press again to delete      {back} Back" : "{confirm} Watch      {delete} Delete      {back} Back";
                 case Page.History: return _replays.Count == 0 ? "{confirm} Choose      {back} Back" : "{confirm} Watch      {savereplay} Save      {back} Back";
-                case Page.Character: return _swatches >= 0 ? "{nav} Pick a colour      {confirm} Done" : "{tabs} Tabs      {side} Change      {confirm} Choose      {back} Back";
+                case Page.Character: return _swatches >= 0 ? "{nav} Pick a colour      {confirm} Done" : _charTab == 4 ? "{tabs} Tabs      {side} Change      {otherteam} Other team      {back} Back" : "{tabs} Tabs      {side} Change      {confirm} Choose      {back} Back";
                 default: return "{confirm} Choose      {back} Back";
             }
         }

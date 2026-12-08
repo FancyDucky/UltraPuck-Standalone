@@ -3264,6 +3264,41 @@ namespace UltraPuck.Game
             }
         }
 
+        // ------------------------------------------------------------------ warming up at launch
+
+        private readonly List<CardView> _warm = new List<CardView>();
+
+        /// <summary>
+        /// The loading screen at launch: build <paramref name="def"/> once and lay out its words, so the letters it
+        /// uses are in the font atlases before the first pick (that, and the first draw of the card shaders, stalled
+        /// the game for a moment when the cards first came up). Every few cards are drawn once off screen, then dropped.
+        /// </summary>
+        public void Warm(CardDef def)
+        {
+            var v = Build(def, _warm.Count);
+            foreach (var t in v.Root.GetComponentsInChildren<CardText>(true)) if (t.Tmp != null) t.Tmp.ForceMeshUpdate(true, true);
+            _warm.Add(v);
+            if (_warm.Count >= 6) WarmDraw();
+        }
+
+        /// <summary>Draw the cards warmed so far once, off screen (shaders and text materials get going), then drop them.</summary>
+        public void WarmDraw()
+        {
+            if (_warm.Count == 0) return;
+            var was = _root.gameObject.activeSelf;
+            _root.gameObject.SetActive(true);
+            for (var i = 0; i < _warm.Count; i++) _warm[i].Root.localPosition = new Vector3((i - (_warm.Count - 1) / 2f) * 3.2f, 0f, 0f);
+            var rt = RenderTexture.GetTemporary(256, 256, 24);
+            var old = _cam.targetTexture;
+            _cam.targetTexture = rt;
+            _cam.Render();
+            _cam.targetTexture = old;
+            RenderTexture.ReleaseTemporary(rt);
+            foreach (var v in _warm) { Destroy(v.Root.gameObject); Destroy(v.Shadow.gameObject); }
+            _warm.Clear();
+            _root.gameObject.SetActive(was);
+        }
+
         private CardView Build(CardDef def, int index)
         {
             var v = new CardView { Phase = index * 2.1f + Random.value, Def = def, Index = index };

@@ -156,7 +156,7 @@ namespace UltraPuck.Game
                 case "utility": return Pads(Controls.MainPad(Controls.Act.Utility));
                 case "freeplay": case "profile": case "savereplay": case "camera": case "copyclip": return new[] { PadButton.North };
                 case "clip": return new[] { PadButton.West };
-                case "delete": return new[] { PadButton.North };
+                case "delete": case "otherteam": return new[] { PadButton.North };
                 case "hideui": case "select": return new[] { PadButton.Select };
                 case "swapmenu": return new[] { PadButton.North };
                 case "shape": case "swap": return Pads(Controls.MainPad(Controls.Act.Swap));
@@ -201,6 +201,7 @@ namespace UltraPuck.Game
                 case "select": return new[] { "Del" };
                 case "swapmenu": return new[] { "Tab" };
                 case "delete": return new[] { "Del" };
+                case "otherteam": return new[] { "T" };
                 case "shape": case "swap": return new[] { Controls.KeyName(Controls.MainKey(Controls.Act.Swap)) };
                 case "bots": return new[] { "-", "=" };
                 case "addbot": return new[] { "=" };

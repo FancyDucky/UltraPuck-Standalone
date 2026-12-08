@@ -89,6 +89,23 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.25 (Claude, 8 Dec 2026): **Body looks, a body outline, anti-aliasing (looks only, no protocol bump).** Edit
+  character has a new first tab, Player, with Body: Classic, Inverted, Inverted Dark, Lit, Top Light, Dome
+  (`Cosmetics.BodyNames`, saved as `look_body`). It rides in bits 28-30 of the colours number already sent online
+  (`Cosmetics.PackColours` / `BodyOf`), so older games just see Classic. `PlayerView.Look` swaps the rim and fill colours
+  (inverted: a team-colour ring, a white middle, or dark grey for Inverted Dark with a black edge on the wedge outline, the symbol in the team colour) or shows a shaded fill under the
+  symbol that doesn't turn (light from the top left). Every player now has a dark outline round the body, like the wedge
+  outline. Graphics > Anti-aliasing (Off / 2x / 4x / 8x MSAA, default 4x, 2x on phones), set in `Settings.ApplyGraphics`.
+  Replays still show Classic (their colours aren't recorded). The Player tab's preview stays on one team; Y / Triangle
+  (or T) shows the other. The Hearts dash trail is one heart mesh per heart now (`Shape.Heart`), not two discs and a
+  square, whose overlaps showed through as they faded. Wedge (same tab): Classic (light tint), Gradient (body colour to
+  a pale tip, vertex colours on `_frontMesh`), Solid (the body colour). It's in bits 14-15 of the colours number; the
+  put-aside accent moved to bits 16-20 (`AccentOf`), which older games never draw (everyone's accent is white).
+  Boot also builds every card once and draws them off screen (`CardScreen.Warm` / `WarmDraw`), so the first pick
+  doesn't stall while TextMeshPro fills its font atlases; the loading screen waits for the bar to be drawn full
+  (`MainMenu.LoadBarFull`, 3 s at most) before the title and the music. Smash: the damage boxes sit beside the score
+  (red team's left of it, blue's right), and Graphics > Visibility > Smash damage pop-ups (on by default) shows "+12%"
+  beside a player as they take damage (`Hud.SmashPops`, like CRIT!).
 - 0.2.24 (Claude, 8 Dec 2026): **Inter font everywhere, TextMeshPro card text (looks only, no protocol bump).** Fonts:
   `Assets/Resources/Fonts/Inter-Regular.ttf` / `Inter-Bold.ttf` (Inter 4.1, SIL OFL, licence next to them). Menus and HUD
   (IMGUI) use them through `Ui.Font` (the Bold file for bold, never Unity's fake bold) and `Ui.UseInter` (GUI.skin.font).

@@ -187,6 +187,7 @@ namespace UltraPuck.Game
             RageMeters();
             Blasts_();
             CritPops();
+            SmashPops();
             OutCountdown_(w, h);
             // holding the scoreboard button brings up the corner card list too (whatever the setting); let go and it goes
             if (Board && _state.Phase != Phase.GameOver) { Scoreboard(w, h); CornerCards(h, true); return; }
@@ -569,38 +570,80 @@ namespace UltraPuck.Game
         private float[] _smashAt = new float[0];
 
         /// <summary>
-        /// Smash (chaos card): a row along the bottom middle, one box a player: their name over their damage %, white
-        /// going yellow, orange and red as it climbs, shaking for a moment when they're hit; OUT while knocked out.
+        /// Smash (chaos card): a box a player beside the score, the red team's on its left and the blue team's on its
+        /// right (nearest the score first): their name over their damage %, white going yellow, orange and red as it
+        /// climbs, shaking for a moment when they're hit; OUT while knocked out.
         /// </summary>
         private void SmashMeters(float w, float h)
         {
             if (!Simulation.SmashOn(_state) || (_state.Phase != Phase.Play && _state.Phase != Phase.Countdown)) return;
             var n = _state.Players.Length;
             if (_smashSeen.Length != n) { _smashSeen = new int[n]; _smashAt = new float[n]; for (var i = 0; i < n; i++) { _smashSeen[i] = _state.Players[i].SmashHits; _smashAt[i] = -10f; } }
-            const float bw = 96f, bh = 58f, gap = 8f;
-            var total = n * bw + (n - 1) * gap;
-            var x = w / 2f - total / 2f;
-            var y = h - bh - 14f;
-            // your team first (left), then the other
-            for (var pass = 0; pass < 2; pass++)
+            const float bw = 88f, bh = 50f, gap = 8f;
+            // the score's box runs from w/2 - 230 to w/2 + 230, 12 down
+            float left = w / 2f - 230f - gap - bw, right = w / 2f + 230f + gap;
+            for (var i = 0; i < n; i++)
+            {
+                var p = _state.Players[i];
+                var side = p.Team & 1;
+                float x;
+                if (side == 0) { x = left; left -= bw + gap; }
+                else { x = right; right += bw + gap; }
+                if (p.SmashHits != _smashSeen[i]) { _smashSeen[i] = p.SmashHits; _smashAt[i] = Time.unscaledTime; }
+                var since = Time.unscaledTime - _smashAt[i];
+                var shake = since < 0.3f ? (1f - since / 0.3f) * 4f : 0f;
+                var r = new Rect(x + Mathf.Sin(since * 90f) * shake, 12f + Mathf.Cos(since * 70f) * shake * 0.5f, bw, bh);
+                Ui.Box(r, new Color(0f, 0f, 0f, 0.55f), 10f);
+                Ui.Box(new Rect(r.x, r.y, bw, 4f), Palette.Team(p.Team), 2f);
+                var name = SeatName != null ? SeatName(i) : "P" + (i + 1);
+                Ui.Label(new Rect(r.x + 4f, r.y + 4f, bw - 8f, 16f), name, Ui.Font(11, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.85f));
+                var dmg = Mathf.FloorToInt(p.Damage.ToFloat());
+                var text = p.OutTime > Fix.Zero ? "OUT" : dmg + "%";
+                var size = since < 0.2f ? Mathf.RoundToInt(Mathf.Lerp(30f, 24f, since / 0.2f)) : 24;
+                Ui.Label(new Rect(r.x, r.y + 17f, bw, bh - 18f), text, Ui.Font(size, true, TextAnchor.MiddleCenter), p.OutTime > Fix.Zero ? new Color(1f, 1f, 1f, 0.5f) : DamageColour(dmg), new Vector2(2f, 2f));
+            }
+        }
+
+        // Settings.SmashPopups: "+12%" rising off a player as they take Smash damage (like CRIT!)
+        private sealed class SmashPop { public Vector2 World; public float At; public int Amount; public int Total; }
+        private readonly System.Collections.Generic.List<SmashPop> _smashPops = new System.Collections.Generic.List<SmashPop>();
+        private float[] _smashDamage = new float[0];
+        private int _smashFrame = -1;
+
+        private void SmashPops()
+        {
+            if (_state == null || !Simulation.SmashOn(_state)) { _smashPops.Clear(); _smashDamage = new float[0]; return; }
+            var n = _state.Players.Length;
+            if (_smashDamage.Length != n) { _smashDamage = new float[n]; for (var i = 0; i < n; i++) _smashDamage[i] = _state.Players[i].Damage.ToFloat(); }
+            if (_smashFrame != Time.frameCount)
+            {
+                _smashFrame = Time.frameCount;
                 for (var i = 0; i < n; i++)
                 {
                     var p = _state.Players[i];
-                    if ((p.Team & 1) != pass) continue;
-                    if (p.SmashHits != _smashSeen[i]) { _smashSeen[i] = p.SmashHits; _smashAt[i] = Time.unscaledTime; }
-                    var since = Time.unscaledTime - _smashAt[i];
-                    var shake = since < 0.3f ? (1f - since / 0.3f) * 4f : 0f;
-                    var r = new Rect(x + Mathf.Sin(since * 90f) * shake, y + Mathf.Cos(since * 70f) * shake * 0.5f, bw, bh);
-                    Ui.Box(r, new Color(0f, 0f, 0f, 0.62f), 10f);
-                    Ui.Box(new Rect(r.x, r.y, bw, 4f), Palette.Team(p.Team), 2f);
-                    var name = SeatName != null ? SeatName(i) : "P" + (i + 1);
-                    Ui.Label(new Rect(r.x + 4f, r.y + 5f, bw - 8f, 18f), name, Ui.Font(12, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.85f));
-                    var dmg = Mathf.FloorToInt(p.Damage.ToFloat());
-                    var text = p.OutTime > Fix.Zero ? "OUT" : dmg + "%";
-                    var size = since < 0.2f ? Mathf.RoundToInt(Mathf.Lerp(34f, 28f, since / 0.2f)) : 28;
-                    Ui.Label(new Rect(r.x, r.y + 20f, bw, bh - 22f), text, Ui.Font(size, true, TextAnchor.MiddleCenter), p.OutTime > Fix.Zero ? new Color(1f, 1f, 1f, 0.5f) : DamageColour(dmg), new Vector2(2f, 2f));
-                    x += bw + gap;
+                    var d = p.Damage.ToFloat();
+                    var gained = Mathf.FloorToInt(d) - Mathf.FloorToInt(_smashDamage[i]);
+                    _smashDamage[i] = d;
+                    if (gained > 0 && Settings.SmashPopups && p.OutTime <= Fix.Zero)
+                        _smashPops.Add(new SmashPop { World = new Vector2(p.Pos.X.ToFloat(), p.Pos.Y.ToFloat()), At = Clock.Now, Amount = gained, Total = Mathf.FloorToInt(d) });
                 }
+            }
+            if (Cam == null || _smashPops.Count == 0 || Event.current.type != EventType.Repaint) return;
+            const float life = 0.9f;
+            for (var k = _smashPops.Count - 1; k >= 0; k--)
+            {
+                var pop = _smashPops[k];
+                var t = Clock.Now - pop.At;
+                if (t > life || t < -1f) { _smashPops.RemoveAt(k); continue; }
+                if (t < 0f) continue;
+                var c = ToCanvas(new Vector3(pop.World.x, pop.World.y, 0f));
+                var grow = t < 0.08f ? Mathf.Lerp(0.6f, 1.3f, t / 0.08f) : Mathf.Lerp(1.3f, 1f, Mathf.Clamp01((t - 0.08f) / 0.15f));
+                var a = 1f - Mathf.Clamp01((t - life * 0.55f) / (life * 0.45f));
+                var col = DamageColour(pop.Total); col.a = a;
+                // beside the player (to the right), drifting up
+                var y = c.y - 20f - 30f * t;
+                Ui.Label(new Rect(c.x + 18f, y - 30f, 200f, 60f), "<b>+" + pop.Amount + "%</b>", Ui.Font(Mathf.RoundToInt(26f * grow), true, TextAnchor.MiddleLeft), col, new Vector2(2f, 2.5f));
+            }
         }
 
         /// <summary>A damage %'s colour: white at 0, yellow by 50, orange by 100, deep red by 150 and up.</summary>

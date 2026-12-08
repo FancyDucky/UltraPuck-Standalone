@@ -96,12 +96,31 @@ namespace UltraPuck.Game
         /// <summary>The banner's colour from the accent grid (0: the old Banner colour pick, Team by default).</summary>
         public static int MyBannerSwatch { get { return ShotColours >= 0 ? BannerOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_banner_swatch", 0), 0, AccentSwatches - 1); } set { PlayerPrefs.SetInt("look_banner_swatch", Mathf.Clamp(value, 0, AccentSwatches - 1)); } }
 
-        /// <summary>This PC's colours, packed: bits 0-6 the blue team swatch, 7-13 red, 14-20 accent, 21-27 the banner's.</summary>
-        public static int MyColours { get { return PackColours(MyBlue, MyRed, MyAccent, MyBannerSwatch); } }
-        public static int PackColours(int blue, int red, int accent, int banner) { return (blue & 127) | ((red & 127) << 7) | ((accent & 127) << 14) | ((banner & 127) << 21); }
+        /// <summary>
+        /// Body looks (Edit character > Player): how the player's disc is coloured. Classic is the white rim round the team
+        /// colour; Inverted swaps them (a team-colour ring, a white middle, the symbol in the team colour), Inverted Dark
+        /// the same with a dark grey middle; the last three shade the team colour, lit from the top left like the drop shadow (it doesn't turn).
+        /// </summary>
+        public static readonly string[] BodyNames = { "Classic", "Inverted", "Inverted Dark", "Lit", "Top Light", "Dome" };
+        public static int MyBody { get { return ShotColours >= 0 ? BodyOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_body", 0), 0, BodyNames.Length - 1); } set { PlayerPrefs.SetInt("look_body", Mathf.Clamp(value, 0, BodyNames.Length - 1)); } }
+
+        /// <summary>Wedge looks (Edit character > Player): the arrow at the front in a light shade of the body (Classic), fading from the body colour to a pale tip, or the body colour itself.</summary>
+        public static readonly string[] WedgeNames = { "Classic", "Gradient", "Solid" };
+        public static int MyWedge { get { return ShotColours >= 0 ? WedgeOf(ShotColours) : Mathf.Clamp(PlayerPrefs.GetInt("look_wedge", 0), 0, WedgeNames.Length - 1); } set { PlayerPrefs.SetInt("look_wedge", Mathf.Clamp(value, 0, WedgeNames.Length - 1)); } }
+
+        /// <summary>
+        /// This PC's colours, packed: bits 0-6 the blue team swatch, 7-13 red, 14-15 the wedge look, 16-20 the accent (put
+        /// aside: everyone's is white, so it gave up two bits), 21-27 the banner's, 28-30 the body look.
+        /// </summary>
+        public static int MyColours { get { return PackColours(MyBlue, MyRed, MyAccent, MyBannerSwatch, MyBody, MyWedge); } }
+        public static int PackColours(int blue, int red, int accent, int banner, int body = 0, int wedge = 0) { return (blue & 127) | ((red & 127) << 7) | ((wedge & 3) << 14) | ((accent & 31) << 16) | ((banner & 127) << 21) | ((body & 7) << 28); }
+        /// <summary>The wedge look (<see cref="WedgeNames"/>) in <paramref name="colours"/>.</summary>
+        public static int WedgeOf(int colours) { var w = (colours >> 14) & 3; return w < WedgeNames.Length ? w : 0; }
+        /// <summary>The body look (<see cref="BodyNames"/>) in <paramref name="colours"/> (0, Classic, from games that don't send one).</summary>
+        public static int BodyOf(int colours) { var b = (colours >> 28) & 7; return b < BodyNames.Length ? b : 0; }
         public static int BlueOf(int colours) { return Mathf.Clamp(colours & 127, 0, TeamSwatches - 1); }
         public static int RedOf(int colours) { return Mathf.Clamp((colours >> 7) & 127, 0, TeamSwatches - 1); }
-        public static int AccentOf(int colours) { return Mathf.Clamp((colours >> 14) & 127, 0, AccentSwatches - 1); }
+        public static int AccentOf(int colours) { return Mathf.Clamp((colours >> 16) & 31, 0, AccentSwatches - 1); }
         public static int BannerOf(int colours) { return Mathf.Clamp((colours >> 21) & 127, 0, AccentSwatches - 1); }
 
         /// <summary>A player's body colour on <paramref name="team"/> with these <paramref name="colours"/>.</summary>
@@ -223,7 +242,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class StyleFx
     {
-        private enum Shape { Disc, Square, Ring, Star, Line }
+        private enum Shape { Disc, Square, Ring, Star, Line, Heart }
 
         private sealed class Bit
         {
@@ -300,6 +319,18 @@ namespace UltraPuck.Game
                         pts.Add(new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r);
                     }
                     return Draw.Polygon(pts, Color.white);
+                case Shape.Heart:
+                    // one solid heart (about 2 across), so it stays a heart as it fades
+                    var heart = new List<Vector2>();
+                    for (var k = 0; k < 40; k++)
+                    {
+                        var a = k * Mathf.PI * 2f / 40f;
+                        var sn = Mathf.Sin(a);
+                        var x = 16f * sn * sn * sn;
+                        var y = 13f * Mathf.Cos(a) - 5f * Mathf.Cos(2f * a) - 2f * Mathf.Cos(3f * a) - Mathf.Cos(4f * a);
+                        heart.Add(new Vector2(x, y + 2.5f) / 16f);
+                    }
+                    return Draw.Polygon(heart, Color.white);
                 default: return Draw.Disc(1f, Color.white, 14);
             }
         }
@@ -536,7 +567,7 @@ namespace UltraPuck.Game
                             UnityEngine.Random.value < 0.3f ? Color.white : new Color(1f, 0.82f, 0.3f), new Color(0.85f, 0.55f, 0.1f));
                         if (gd != null) { gd.Twinkle = true; gd.Drag = 3f; }
                         break;
-                    case 15: // Hearts: little pink and red hearts floating up (two discs and a turned square)
+                    case 15: // Hearts: little pink and red hearts floating up
                         if (UnityEngine.Random.value < 0.72f) break;
                         Heart(at + Rnd(radius * 0.3f), -dir * R(0.5f, 1.2f) + new Vector2(0f, 0.6f), radius * R(0.6f, 0.8f), UnityEngine.Random.value < 0.5f ? new Color(1f, 0.35f, 0.5f) : new Color(1f, 0.6f, 0.75f));
                         break;
@@ -554,18 +585,9 @@ namespace UltraPuck.Game
         private void Heart(Vector2 at, Vector2 vel, float size, Color c)
         {
             var fade = new Color(c.r, c.g, c.b, 0f);
-            var life = R(0.7f, 1f);
-            // a square stood on its corner, with a disc on each of its two upper sides
-            var r = size * 0.3f;
-            var lobe = r * 0.707f;
-            var parts = new[]
-            {
-                Add(Shape.Disc, at + new Vector2(-lobe, lobe), vel, life, r, r, c, fade),
-                Add(Shape.Disc, at + new Vector2(lobe, lobe), vel, life, r, r, c, fade),
-                Add(Shape.Square, at, vel, life, r * 2f, r * 2f, c, fade),
-            };
-            if (parts[2] != null) parts[2].Angle = 45f;
-            foreach (var p in parts) if (p != null) p.Drag = 1.2f;
+            // one shape (not pieces that overlap, which showed through each other as it faded)
+            var b = Add(Shape.Heart, at, vel, R(0.7f, 1f), size * 0.5f, size * 0.5f, c, fade);
+            if (b != null) b.Drag = 1.2f;
         }
 
         // ------------------------------------------------------------------ goal explosions

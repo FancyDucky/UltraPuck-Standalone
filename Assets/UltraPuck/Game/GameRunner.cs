@@ -300,6 +300,12 @@ namespace UltraPuck.Game
                     if (art != null) jobs.Add(() => _cardScreen.Art(art));
                 }
             for (var i = 0; i < _maps.Count; i++) { var k = i; jobs.Add(() => MapPreview(k)); }
+            // every card built once (and drawn off screen), so the first pick doesn't stall while the fonts fill in
+            if (_cards != null)
+            {
+                foreach (var c in _cards.Cards) { var def = c; jobs.Add(() => _cardScreen.Warm(def)); }
+                jobs.Add(() => _cardScreen.WarmDraw());
+            }
             var clock = System.Diagnostics.Stopwatch.StartNew();
             for (var j = 0; j < jobs.Count; j++)
             {
@@ -309,9 +315,10 @@ namespace UltraPuck.Game
                 if (clock.ElapsedMilliseconds > 30) { yield return null; clock.Reset(); clock.Start(); }
             }
             _mainMenu.LoadProgress = 1f;
-            Debug.Log("Ultra Puck: loaded " + jobs.Count + " pictures in " + (int)((Time.realtimeSinceStartup - started) * 1000f) + " ms");
-            // the bar fills before the title comes in
-            while (Time.realtimeSinceStartup - started < MinLoading) yield return null;
+            Debug.Log("Ultra Puck: loaded " + jobs.Count + " pictures and warm-ups in " + (int)((Time.realtimeSinceStartup - started) * 1000f) + " ms");
+            // the bar fills (as drawn: it eases after the real progress) before the title comes in, and the music with it
+            var loaded = Time.realtimeSinceStartup;
+            while ((Time.realtimeSinceStartup - started < MinLoading || !_mainMenu.LoadBarFull) && Time.realtimeSinceStartup - loaded < 3f) yield return null;
             yield return new WaitForSecondsRealtime(0.15f);
             if (_mainMenu.Current == MainMenu.Page.Loading) _mainMenu.Show(MainMenu.Page.Title);
         }
@@ -1701,7 +1708,7 @@ namespace UltraPuck.Game
 
             if (want("smash"))
             {
-                // Smash: the damage row at the bottom (0, 75 and 160 %), a tech off the boards, then a knock-out
+                // Smash: the damage boxes beside the score (0, 75 and 160 %, with their pop-ups), a tech off the boards, then a knock-out
                 _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
                 _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
                 _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
@@ -1720,6 +1727,10 @@ namespace UltraPuck.Game
                     _state.Players[2].Damage = Fix.FromInt(160); _state.Players[2].SmashHits++;
                     yield return new WaitForSecondsRealtime(0.15f);
                     yield return Shot("smash-meters");
+                    // a hit: +12 % pops up beside them
+                    _state.Players[1].Damage = Fix.FromInt(87); _state.Players[1].SmashHits++;
+                    yield return new WaitForSecondsRealtime(0.2f);
+                    yield return Shot("smash-pop");
                     // a tech: flying at the top boards with brake just pressed
                     var top = _sim.Map.BoundsMax.Y;
                     var v = _state.Players[1];
@@ -5864,6 +5875,8 @@ namespace UltraPuck.Game
                 // their own colours (Profile > Edit character > Colors): body on this team, and the symbol
                 var colours = ColoursOf(i);
                 _players[i].Paint(Cosmetics.Body(colours, pb.Team), Cosmetics.Accent(colours));
+                _players[i].Look(Cosmetics.BodyOf(colours));
+                _players[i].Wedge(Cosmetics.WedgeOf(colours));
                 // online lag: dimmed with a black line through them while their controls aren't arriving (eased in and out)
                 _players[i].Lag = Mathf.MoveTowards(_players[i].Lag, pb.Lagging ? 1f : 0f, Clock.Dt * 6f);
                 // a Double Agent keeps their own colours for their own team (unless someone on the other team shares the screen)

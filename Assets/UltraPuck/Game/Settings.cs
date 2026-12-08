@@ -37,6 +37,17 @@ namespace UltraPuck.Game
             set { PlayerPrefs.SetInt("res_w", value.x); PlayerPrefs.SetInt("res_h", value.y); ApplyGraphics(true); }
         }
 
+        /// <summary>The anti-aliasing choices (MSAA samples; 1 is off).</summary>
+        public static readonly int[] AntiAliasings = { 1, 2, 4, 8 };
+        /// <summary>
+        /// Anti-aliasing (Graphics): smooths the edges of the players, puck and rink. 4x by default (2x on phones).
+        /// </summary>
+        public static int AntiAliasing
+        {
+            get { var v = PlayerPrefs.GetInt("anti_aliasing", Application.isMobilePlatform ? 2 : 4); return System.Array.IndexOf(AntiAliasings, v) >= 0 ? v : 4; }
+            set { PlayerPrefs.SetInt("anti_aliasing", value); ApplyGraphics(); }
+        }
+
         public static bool VSync
         {
             get { return PlayerPrefs.GetInt("vsync", 1) != 0; }
@@ -96,6 +107,16 @@ namespace UltraPuck.Game
         {
             get { return ShotMarkers || PlayerPrefs.GetInt("coloured_name_tag", 0) != 0; }
             set { PlayerPrefs.SetInt("coloured_name_tag", value ? 1 : 0); }
+        }
+
+        /// <summary>
+        /// Smash damage pop-ups (Graphics > Visibility): "+12%" rises off a player beside them as they take Smash damage,
+        /// coloured like their damage %. Display only. On by default.
+        /// </summary>
+        public static bool SmashPopups
+        {
+            get { return PlayerPrefs.GetInt("smash_popups", 1) != 0; }
+            set { PlayerPrefs.SetInt("smash_popups", value ? 1 : 0); }
         }
 
         /// <summary>A ring that spreads out from the puck every so often. Off by default.</summary>
@@ -159,6 +180,7 @@ namespace UltraPuck.Game
         public static void ApplyGraphics(bool resize)
         {
             QualitySettings.vSyncCount = VSync ? 1 : 0;
+            QualitySettings.antiAliasing = AntiAliasing > 1 ? AntiAliasing : 0;
             Application.targetFrameRate = VSync || FpsCap <= 0 ? -1 : FpsCap;
             if (Application.isMobilePlatform)
             {

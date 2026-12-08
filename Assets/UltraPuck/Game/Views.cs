@@ -229,6 +229,13 @@ namespace UltraPuck.Game
 
         // Double Agent's disguise: the body and arrow drawn in the other team's colours, shifting back to the own ones
         private readonly Mesh _fillMesh, _frontMesh;
+        // the body look (Cosmetics.BodyNames): the rim (team colour when inverted), the fill's place, and the shaded fill
+        private readonly Mesh _rimMesh, _shadeMesh;
+        private readonly Transform _fill;
+        private readonly GameObject _shade;
+        private readonly Vector2[] _shadeAt;
+        private Color[] _shadeColours;
+        private int _look;
         // Settings.WedgeOutline: an outline round the wedge (-1: not looked at yet)
         private GameObject _wedgeOutline;
         private int _outlineShown = -1;
@@ -365,9 +372,17 @@ namespace UltraPuck.Game
             _unsquash.SetParent(_squash, false);
             _body = new GameObject("Body").transform;
             _body.SetParent(_unsquash, false);
-            Draw.Make("Rim", _body, Draw.Disc(radius, Palette.PlayerRim), 10);
-            _fillMesh = Draw.Disc(radius * 0.86f, c);
-            Draw.Make("Fill", _body, _fillMesh, 11);
+            // a dark outline round the body, like the wedge's (the wedge draws over it, so the two make one shape)
+            Draw.Make("Outline", _body, Draw.Ring(radius * 0.97f, radius * 1.13f, 1f, new Color(0f, 0f, 0f, 0.9f), null, 56), 6);
+            _rimMesh = Draw.Disc(radius, Palette.PlayerRim, 56);
+            Draw.Make("Rim", _body, _rimMesh, 10);
+            _fillMesh = Draw.Disc(radius * 0.86f, c, 56);
+            _fill = Draw.Make("Fill", _body, _fillMesh, 11).transform;
+            // the shaded body looks: the fill again, shaded, under the symbol (it doesn't turn: the light stays put)
+            _shadeMesh = Draw.Disc(radius * 0.86f, c, 56);
+            _shadeAt = BuildShade(_shadeMesh, radius * 0.86f);
+            _shade = Draw.Make("Shade", _unsquash, _shadeMesh, 11).gameObject;
+            _shade.SetActive(false);
             // facing marker: a big arrowhead at the front in a light team tint, easy to read on the dark rink
             _frontMesh = Draw.Triangle(new Vector2(radius * 1.8f, 0f), new Vector2(radius * 0.6f, radius * 0.7f), new Vector2(radius * 0.6f, -radius * 0.7f), Palette.TeamTint(team));
             Draw.Make("Front", _body, _frontMesh, 8);
@@ -458,7 +473,7 @@ namespace UltraPuck.Game
                 _ownFront = Color.Lerp(body, Color.white, 0.45f);
                 _ownShown = -1f; // (painted again below)
             }
-            if (accent != _accent && _symbolMesh != null) { _accent = accent; Draw.Recolor(_symbolMesh, accent); }
+            if (accent != _accent && _symbolMesh != null) { _accent = accent; Draw.Recolor(_symbolMesh, accent); _ownShown = -1f; }
         }
 
         private readonly GameObject _halo;
@@ -494,7 +509,8 @@ namespace UltraPuck.Game
             _wedgeOutline.transform.SetParent(_body, false);
             // (0.26 wide: reaches 0.13 of a radius past the wedge, as far as a pick-up does, Tuning.WedgeReach)
             Draw.Make("Dark", _wedgeOutline.transform, Draw.Line(wedge, true, r * 0.26f, new Color(0f, 0f, 0f, 0.9f)), 6);
-            Draw.Make("Edge", _wedgeOutline.transform, Draw.Line(wedge, true, r * 0.07f, Color.white), 9);
+            _wedgeEdgeMesh = Draw.Line(wedge, true, r * 0.07f, Color.white);
+            Draw.Make("Edge", _wedgeOutline.transform, _wedgeEdgeMesh, 9);
             _wedgeOutline.SetActive(false);
         }
 
@@ -516,10 +532,150 @@ namespace UltraPuck.Game
             var other = 1 - _ownTeam;
             var fill = Color.Lerp(HueShift(Palette.Team(other), _ownBody, own), RageGreen, rage);
             var front = Color.Lerp(HueShift(Palette.TeamTint(other), _ownFront, own), RageTint, rage);
-            Draw.Recolor(_fillMesh, Color.Lerp(Color.Lerp(fill, CounterPurple, counter), LagDark, lag * 0.65f));
-            Draw.Recolor(_frontMesh, Color.Lerp(Color.Lerp(front, CounterTint, counter), LagDark, lag * 0.65f));
+            var bodyNow = Color.Lerp(Color.Lerp(fill, CounterPurple, counter), LagDark, lag * 0.65f);
+            PaintBody(bodyNow, lag);
+            PaintWedge(bodyNow, Color.Lerp(Color.Lerp(front, CounterTint, counter), LagDark, lag * 0.65f));
         }
         private float _counterShown;
+
+        /// <summary>
+        /// The body look (<see cref="Cosmetics.BodyNames"/>): 0 Classic, 1 Inverted, 2 Inverted with a dark symbol, 3 Lit,
+        /// 4 Top Light, 5 Dome. Cheap to call every frame (only a change does anything).
+        /// </summary>
+        public void Look(int look)
+        {
+            if (look == _look) return;
+            _look = look;
+            var shaded = look >= 3;
+            if (_shade.activeSelf != shaded) _shade.SetActive(shaded);
+            if (_fill.gameObject.activeSelf == shaded) _fill.gameObject.SetActive(!shaded);
+            // inverted: a thicker ring of colour round a slightly smaller white middle
+            var s = look == 1 || look == 2 ? 0.8f / 0.86f : 1f;
+            _fill.localScale = new Vector3(s, s, 1f);
+            if (look < 1 || look > 2) Draw.Recolor(_rimMesh, Palette.PlayerRim);
+            if (_wedgeEdgeMesh != null) Draw.Recolor(_wedgeEdgeMesh, look == 2 ? Color.black : Color.white);
+            if (shaded) ShadeLight(look);
+            if (_symbolMesh != null) Draw.Recolor(_symbolMesh, Color.Lerp(_accent, LagDark, _lagShown * 0.6f));
+            _ownShown = -1f; // (painted again in Disguise)
+        }
+
+        private int _wedgeLook;
+        // the wedge outline's thin edge: white, or black with the Inverted Dark body
+        private Mesh _wedgeEdgeMesh;
+        private readonly Color[] _wedgeColours = new Color[3];
+
+        /// <summary>The wedge look (<see cref="Cosmetics.WedgeNames"/>): 0 Classic, 1 Gradient, 2 Solid.</summary>
+        public void Wedge(int look)
+        {
+            if (look == _wedgeLook) return;
+            _wedgeLook = look;
+            _ownShown = -1f; // (painted again in Disguise)
+        }
+
+        /// <summary>The wedge: <paramref name="light"/> (Classic), the <paramref name="body"/> colour fading to a pale tip, or the body colour.</summary>
+        private void PaintWedge(Color body, Color light)
+        {
+            if (_wedgeLook == 2) { Draw.Recolor(_frontMesh, body); return; }
+            if (_wedgeLook != 1) { Draw.Recolor(_frontMesh, light); return; }
+            // (the first point is the tip, the other two the base inside the body)
+            _wedgeColours[0] = Color.Lerp(light, new Color(1f, 1f, 1f, light.a), 0.35f);
+            _wedgeColours[1] = body;
+            _wedgeColours[2] = body;
+            _frontMesh.colors = _wedgeColours;
+        }
+
+        /// <summary>The body in its colour <paramref name="c"/>, as the look has it.</summary>
+        private void PaintBody(Color c, float lag)
+        {
+            if (_look == 1 || _look == 2)
+            {
+                Draw.Recolor(_rimMesh, c);
+                // Inverted: a white middle; Inverted Dark: a dark grey one (the symbol in the team colour on both)
+                Draw.Recolor(_fillMesh, Color.Lerp(_look == 1 ? Palette.PlayerRim : InvertedDark, LagDark, lag * 0.65f));
+                if (_symbolMesh != null) Draw.Recolor(_symbolMesh, c);
+                return;
+            }
+            Draw.Recolor(_fillMesh, c);
+            if (_look < 3) return;
+            // shaded: each point lighter (toward white) or darker than the colour, as ShadeLight worked out
+            var n = _shadeAt.Length;
+            if (_shadeColours == null || _shadeColours.Length != n) _shadeColours = new Color[n];
+            for (var k = 0; k < n; k++)
+            {
+                var l = _shadeLight[k];
+                _shadeColours[k] = l >= 0f ? Color.Lerp(c, new Color(1f, 1f, 1f, c.a), l) : new Color(c.r * (1f + l), c.g * (1f + l), c.b * (1f + l), c.a);
+            }
+            _shadeMesh.colors = _shadeColours;
+        }
+
+        private float[] _shadeLight;
+        private static readonly Color InvertedDark = new Color(0.17f, 0.17f, 0.19f);
+
+        /// <summary>A disc of rings (so the shading has points inside it to vary over); returns each point's place, 0..1 of the radius.</summary>
+        private static Vector2[] BuildShade(Mesh m, float r)
+        {
+            const int rings = 8, seg = 56;
+            var v = new List<Vector3> { Vector3.zero };
+            var t = new List<int>();
+            for (var i = 1; i <= rings; i++)
+            {
+                var rr = r * i / rings;
+                for (var k = 0; k < seg; k++)
+                {
+                    var a = k * Mathf.PI * 2f / seg;
+                    v.Add(new Vector3(Mathf.Cos(a) * rr, Mathf.Sin(a) * rr, 0f));
+                    int cur = 1 + (i - 1) * seg + k, next = 1 + (i - 1) * seg + (k + 1) % seg;
+                    if (i == 1) { t.Add(0); t.Add(next); t.Add(cur); }
+                    else
+                    {
+                        int pc = cur - seg, pn = next - seg;
+                        t.Add(pc); t.Add(pn); t.Add(cur);
+                        t.Add(pn); t.Add(next); t.Add(cur);
+                    }
+                }
+            }
+            m.Clear();
+            m.SetVertices(v);
+            m.SetTriangles(t, 0);
+            var cols = new Color[v.Count];
+            for (var k = 0; k < cols.Length; k++) cols[k] = Color.white;
+            m.colors = cols;
+            m.RecalculateBounds();
+            var at = new Vector2[v.Count];
+            for (var k = 0; k < at.Length; k++) at[k] = new Vector2(v[k].x / r, v[k].y / r);
+            return at;
+        }
+
+        /// <summary>How light (+, toward white) or dark (-) each point of the shaded fill is, for look 3, 4 or 5.</summary>
+        private void ShadeLight(int look)
+        {
+            var n = _shadeAt.Length;
+            if (_shadeLight == null || _shadeLight.Length != n) _shadeLight = new float[n];
+            for (var k = 0; k < n; k++)
+            {
+                var p = _shadeAt[k];
+                float l;
+                if (look == 3)
+                {
+                    // lit: a soft highlight up and to the left, darker toward the far edge
+                    var d = (p - new Vector2(-0.3f, 0.4f)).magnitude / 1.5f;
+                    l = d < 0.4f ? Mathf.Lerp(0.38f, 0f, d / 0.4f) : -Mathf.Clamp01((d - 0.4f) / 0.6f) * 0.32f;
+                }
+                else if (look == 4)
+                {
+                    // top light: light at the top, darker toward the bottom
+                    var y = (p.y + 1f) * 0.5f;
+                    l = Mathf.Lerp(-0.25f, 0.28f, y);
+                }
+                else
+                {
+                    // dome: a little light in the middle, darker toward the edge
+                    var d = p.magnitude;
+                    l = d < 0.65f ? Mathf.Lerp(0.14f, 0f, d / 0.65f) : -Mathf.Clamp01((d - 0.65f) / 0.35f) * 0.33f;
+                }
+                _shadeLight[k] = l;
+            }
+        }
         private static readonly Color CounterPurple = new Color(0.62f, 0.32f, 1f), CounterTint = new Color(0.85f, 0.72f, 1f);
 
         /// <summary>From <paramref name="a"/> to <paramref name="b"/> round the colour wheel (the short way), not through grey.</summary>

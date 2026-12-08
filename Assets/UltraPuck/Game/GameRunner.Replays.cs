@@ -145,6 +145,8 @@ namespace UltraPuck.Game
                 _dashFx.Clear();
                 var look = Cosmetics.MyColours;
                 _dashView.Paint(Cosmetics.Body(look, PreviewColours), Cosmetics.Accent(look));
+                _dashView.Look(Cosmetics.BodyOf(look));
+                _dashView.Wedge(Cosmetics.WedgeOf(look));
                 _dashView.Disguise(1f);
                 var spin = Time.unscaledTime * 0.6f;
                 var face = new Vector2(Mathf.Cos(spin), Mathf.Sin(spin));
@@ -153,7 +155,7 @@ namespace UltraPuck.Game
                 _dashView.Status(false, false, false, false, null, false, 0f, false, false, face);
                 return;
             }
-            { var look = Cosmetics.MyColours; _dashView.Paint(Cosmetics.Body(look, 0), Cosmetics.Accent(look)); _dashView.Disguise(1f); }
+            { var look = Cosmetics.MyColours; _dashView.Paint(Cosmetics.Body(look, 0), Cosmetics.Accent(look)); _dashView.Look(Cosmetics.BodyOf(look)); _dashView.Wedge(Cosmetics.WedgeOf(look)); _dashView.Disguise(1f); }
             // another trail picked: the old one's bits go at once
             // (and it dashes again straight away, so each style is seen as it's picked)
             if (Cosmetics.MyDash != _dashShownStyle)
@@ -515,6 +517,22 @@ namespace UltraPuck.Game
                     yield return new WaitForSecondsRealtime(0.6f);
                     yield return Shot("profile-swatches-" + new[] { "blue", "red", "accent", "banner" }[g]);
                 }
+                // the Player tab: each body look
+                for (var b = 0; b < Cosmetics.BodyNames.Length; b++)
+                {
+                    Cosmetics.ShotColours = Cosmetics.PackColours(0, 0, 0, 0, b);
+                    _mainMenu.ShotCharacter(4);
+                    yield return new WaitForSecondsRealtime(0.7f);
+                    yield return Shot("body-" + b + "-" + Cosmetics.BodyNames[b].Replace(" ", ""));
+                }
+                for (var w = 1; w < Cosmetics.WedgeNames.Length; w++)
+                {
+                    Cosmetics.ShotColours = Cosmetics.PackColours(0, 0, 0, 0, 0, w);
+                    _mainMenu.ShotCharacter(4);
+                    yield return new WaitForSecondsRealtime(0.7f);
+                    yield return Shot("wedge-" + w + "-" + Cosmetics.WedgeNames[w]);
+                }
+                Cosmetics.ShotColours = -1;
                 _mainMenu.ShotCharacter(3);
                 _mainMenu.FocusRow(2);
                 yield return new WaitForSecondsRealtime(0.4f);

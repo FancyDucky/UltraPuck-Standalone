@@ -354,6 +354,10 @@ namespace UltraPuck.Game
                         v => Settings.CursorSize + "%", "How big the mouse pointer is in the menus: 100% is the normal size.");
                     cursor.Step = d => Settings.CursorSize = Settings.CursorSize + d * 10;
                     _rows.Add(cursor);
+                    var aa = new string[Settings.AntiAliasings.Length];
+                    for (var k = 0; k < aa.Length; k++) aa[k] = Settings.AntiAliasings[k] <= 1 ? "Off" : Settings.AntiAliasings[k] + "x";
+                    _rows.Add(Choice("Anti-aliasing", aa, () => Mathf.Max(0, Array.IndexOf(Settings.AntiAliasings, Settings.AntiAliasing)), v => Settings.AntiAliasing = Settings.AntiAliasings[v],
+                        "Smooths the jagged edges of the players, puck and rink. Higher looks smoother but costs a little speed."));
                     _rows.Add(Switch("V-Sync", () => Settings.VSync, v => Settings.VSync = v, "Matches your monitor's refresh rate and stops tearing."));
                     var caps = new string[Settings.FpsCaps.Length];
                     for (var k = 0; k < caps.Length; k++) caps[k] = Settings.FpsCaps[k] == 0 ? "Unlimited" : Settings.FpsCaps[k] + " fps";
@@ -375,6 +379,8 @@ namespace UltraPuck.Game
                     _rows.Add(Switch("Puck trail", () => Settings.PuckTrail, v => Settings.PuckTrail = v));
                     _rows.Add(Switch("Puck glow", () => Settings.PuckGlow, v => Settings.PuckGlow = v, "A bright glow round the puck, so it's easier to see."));
                     _rows.Add(Switch("Puck ping", () => Settings.PuckPing, v => Settings.PuckPing = v, "A ring spreads out from the puck now and then, so it's easier to see."));
+                    _rows.Add(Switch("Smash damage pop-ups", () => Settings.SmashPopups, v => Settings.SmashPopups = v,
+                        "With the Smash card: the damage a player takes pops up beside them, like +12%."));
                     _rows.Add(Switch("Bigger card text", () => Settings.BiggerCardText, v => Settings.BiggerCardText = v,
                         "Bigger words on the power-up cards (their pictures a little smaller to make room)."));
                     _rows.Add(Slider("Aim line", () => Settings.AimLine, v => Settings.AimLine = v,
