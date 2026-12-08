@@ -55,6 +55,17 @@ namespace UltraPuck.Tests
         }
 
         [Test]
+        public void CardsCanAlignTheirNote()
+        {
+            var lib = new CardLibrary();
+            lib.AddJson("{\"cards\":[{\"id\":\"a\"},{\"id\":\"b\",\"textAlign\":\"Center\"},{\"id\":\"c\",\"textAlign\":\"right\"}]}", "test");
+            Assert.AreEqual("left", lib.ById("a").TextAlign);
+            Assert.AreEqual("center", lib.ById("b").TextAlign);
+            Assert.AreEqual("right", lib.ById("c").TextAlign);
+            Assert.Throws<System.FormatException>(() => lib.AddJson("{\"cards\":[{\"id\":\"d\",\"textAlign\":\"middle\"}]}", "test"));
+        }
+
+        [Test]
         public void CardsCanHaveAFinish()
         {
             var lib = new CardLibrary();
@@ -259,6 +270,37 @@ namespace UltraPuck.Tests
             Assert.GreaterOrEqual(ticks, delay, "after looking the cards over, so people can see it choose");
             Assert.LessOrEqual(ticks, delay + 4, "but no longer than that");
             Assert.Greater(hovers.Count, 1, "its highlight moved along the cards");
+        }
+
+        [Test]
+        public void RainbowAndGlowTextKeepTheLettersInPlace()
+        {
+            var src = UltraPuck.Game.CardScreen.Markup("Speed [rainbow]+500%[/] [good]ok[/] [glow]wow[/]");
+            var glow = new System.Text.StringBuilder();
+            var main = UltraPuck.Game.CardScreen.RenderFancy(src, 1.3f, 0.5f, glow);
+            string Letters(string s) => System.Text.RegularExpressions.Regex.Replace(s, "<[^>]*>", "");
+            Assert.AreEqual("Speed +500% ok wow", Letters(main), "the same letters, just coloured");
+            Assert.AreEqual(Letters(main), Letters(glow.ToString()), "the glow copy lines up letter for letter");
+            StringAssert.Contains("<color=#7BE38A>ok</color>", main, "plain colours stay as they were");
+            StringAssert.Contains("<color=#FFD24D7F>wow", glow.ToString(), "the glow words glow gold at the asked alpha");
+            StringAssert.Contains("<color=#00000000>Speed", glow.ToString(), "everything else is see-through in the glow");
+            Assert.IsFalse(main.Contains("FE>") || main.Contains("FD>"), "no effect marks left in what's shown");
+        }
+
+        [Test]
+        public void CardTextColoursAreKnownNames()
+        {
+            Assert.AreEqual("<color=#6FB8FF>a</color> <color=#12ABEF>b</color>", UltraPuck.Game.CardScreen.Markup("[blue]a[/] [#12ABEF]b[/]"));
+            Assert.AreEqual("<color=#FF8AD8FD>x</color> <color=#FF8A8AFE>y</color> <color=#FF8A8AFC>z</color>",
+                UltraPuck.Game.CardScreen.Markup("[glow pink]x[/] [rainbow]y[/] [glow rainbow]z[/]"));
+            foreach (var c in Library().Cards)
+            {
+                var all = (c.Name ?? "") + (c.Flavor ?? "") + (c.Text ?? "");
+                foreach (var r in c.Face) all += r.Label + r.Value;
+                var left = System.Text.RegularExpressions.Regex.Replace(UltraPuck.Game.CardScreen.Markup(all), "</?color(=#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?)?>", "");
+                Assert.IsFalse(System.Text.RegularExpressions.Regex.IsMatch(left, @"\[[a-z#][a-z0-9]*\]|\[/\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+                    c.Id + " has a colour tag the game doesn't know: " + left);
+            }
         }
     }
 }

@@ -89,6 +89,37 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.23 (Claude, 7 Dec 2026): **Crit Glasses and Ukulele out, Ice Trail 30% / 12 s, card text layout and live card edits (protocol 151).**
+  Cards: `ultrapuck.critglasses` and `ultrapuck.ukulele` removed from ultrapuck.json (every later card's index moves, hence the
+  bump); their Core workings (Crit, Ukulele stats, the lightning aura) stay, and CardMechanicsTests adds the two back from a
+  `Retired` JSON string so their tests still run. Ice Trail: `IceSlow` 3/10 (was 1/10), `IceLife` 12 s (was 15), to match the
+  owner's face text. The owner's card editor text edits ship as they are. Card face (CardScreen.Build): under the flavor
+  everything lines up with the picture's edges (rule as wide as the art, labels on its left edge, values on its right, the
+  note wrapped to its width: 33 / 43 characters with Bigger card text on / off); a card with no rows uses the note's size.
+  New card field `"textAlign"`: "left" (default) / "center" / "right" for the note (`CardDef.TextAlign`); "Press [icon] to
+  use." always stays centred. Live card edits: `GameRunner.WatchCards` looks at the card files' save times every 0.5 s and
+  copies only words and looks (`CopyLooks`: name, text, flavor, face, art, colour, finish, glare, text boxes / outline /
+  shadows, pure black, aura, textAlign) onto the loaded cards, then `CardScreen.Remake` rebuilds the cards on screen in
+  place; rules (stats, limits, odds, tier, chaos) wait for a restart. Card editor (Tools/card_editor.html): line breaks shown
+  in the footnote preview, colour buttons undo with Ctrl+Z (`execCommand('insertText')`) and swap a colour already there
+  instead of nesting, cards listed A to Z (display only; the file order numbers the cards), footnote alignment menu.
+- 0.2.23 (Claude, 7 Dec 2026): **Card look test zone (looks only, no protocol bump).** In the main menu's Cards list,
+  key 1 switches the card text (`CardScreen.LookText`: Today's / Bigger: picture 1.8 at y 0.72, every line under it x1.18
+  from just under it, row anchors x1.1) and key 2 (Shift+2 back) the way the finish is kept off the words
+  (`CardScreen.LookFx`: As now, Quiet Zone, Shadow Pool, Soft Shadow, Faded Finish, Shine on the Art, Heavier Type,
+  Faded + Soft Shadow). The cards rebuild in place (`RebuildBrowser`); the choice is for the session only (not saved)
+  and every card pick uses it too. `Card.shader` `_Calm` / `_CalmY`: lerps the body back to its colour before any
+  finish (glare and sparkle included) below the picture, frame excluded. `LookTests` / `SoftShadows` in CardScreen.
+  ChaosGlitch's `_ArtRect` / `_TextRect` follow the picture. Shot scene "cardlook" (cardlook-today, cardlook-0..7).
+  Mock-ups the ideas came from: the user's "Ultra Puck card layout mock-ups" design canvas.
+- 0.2.23 (Claude, 7 Dec 2026): **Quick Recharge 40% (protocol 150).** `ultrapuck.quickrecharge` DashCooldown `/1.4` (was `/1.6`),
+  face "-40%".
+- 0.2.23 (Claude, 7 Dec 2026): **Online menus, stepper arrow clicks (menus only, no protocol bump).** Main menu: "Local match",
+  "Online match". `MainMenu.Page.Online` is now Competitive match / Casual match (greyed out, "Coming soon", `Enabled = false`) /
+  Private match / Back; the old online choices moved to `Page.Private` (Host Steam match, Join Steam match, Host by IP, Join by IP,
+  Back). Join by IP, the Steam list and `LeaveOnline` go back to Private. `MainMenu.SkipGreyed` keeps the focus off greyed rows.
+  Stepper clicks: the side is decided by the halfway point between the two arrows (`MainMenu.StepperArea`, and `area` in
+  `Menus.DrawRow`), not the middle of the whole row. Shot scene "menus" (menus-main / -online / -private).
 - 0.2.22 (Claude, 6 Dec 2026): **Puck Gun sound, three new songs.** `Sfx.PuckGun` (Sound.cs): a muffled eight-bit cannon thud (square 260->45 Hz, bit-crushed noise, lowpass 1200), played quietly from `MatchSounds` when a player's `GunCooldown` jumps up (only `FireGun` raises it), so no Core change and no protocol bump. Unrelenting V1, Unrelenting V2 and Focus added to Music/Match (the Ultra Puck playlist).
 - 0.2.21 (Claude, 6 Dec 2026): **Bot brain 5, varied card picks, Shoot at player (protocol 149).** `Simulation.NewestBrain`
   5: with Wavedash (card or `Tuning.WavedashForAll`) a carrier with open ice and a long way to go taps a tiny charged

@@ -19,8 +19,13 @@ namespace UltraPuck.Tests
             var files = Directory.GetFiles(Path.Combine(Application.streamingAssetsPath, "Cards"), "*.json");
             System.Array.Sort(files, System.StringComparer.Ordinal);
             foreach (var f in files) lib.AddJson(File.ReadAllText(f), Path.GetFileName(f));
+            lib.AddJson(Retired, "retired");
             return lib;
         }
+
+        // Crit Glasses and Ukulele were taken out of the game in 0.2.23; their workings are still in Core, tested here
+        private const string Retired = "{\"cards\":[{\"id\":\"ultrapuck.critglasses\",\"name\":\"Crit Glasses\",\"max\":3,\"stats\":{\"Crit\":\"+1\"}},"
+            + "{\"id\":\"ultrapuck.ukulele\",\"name\":\"Ukulele\",\"max\":1,\"stats\":{\"Ukulele\":\"+1\"}}]}";
 
         private CardLibrary _lib;
         private Simulation _sim;
@@ -2715,7 +2720,7 @@ namespace UltraPuck.Tests
             s.Players[1].Pos = s.Ice[1].Pos; s.Players[1].Vel = FixVec2.Zero;
             s.Players[2].Pos = s.Ice[1].Pos + At(0, 0.1); s.Players[2].Vel = FixVec2.Zero;
             _sim.Step(s, new PlayerInput[3]);
-            Assert.AreEqual(0.1, s.Players[1].Slow.ToDouble(), 1e-3, "an opponent on the ice is 10% slower");
+            Assert.AreEqual(0.3, s.Players[1].Slow.ToDouble(), 1e-3, "an opponent on the ice is 30% slower");
             Assert.AreEqual(Fix.Zero, s.Players[2].SlowTime, "a teammate isn't");
             Assert.AreEqual(0.6, s.Players[2].Fast.ToDouble(), 1e-3, "a teammate is 60% faster");
             Assert.Greater(s.Players[2].FastTime.ToDouble(), 0.0);
@@ -2744,8 +2749,8 @@ namespace UltraPuck.Tests
             var n = s.Ice.Length;
             Assert.Greater(n, 0);
             for (var t = 0; t < 120 * 2; t++) _sim.Step(s, new PlayerInput[2]);
-            for (var t = 0; t < 120 * 12; t++) _sim.Step(s, new PlayerInput[2]);
-            Assert.Greater(s.Ice.Length, 0, "still there after 14 s: it lasts 15");
+            for (var t = 0; t < 120 * 9; t++) _sim.Step(s, new PlayerInput[2]);
+            Assert.Greater(s.Ice.Length, 0, "still there after 11 s: it lasts 12");
             for (var t = 0; t < 120 * 3; t++) _sim.Step(s, new PlayerInput[2]);
             Assert.AreEqual(0, s.Ice.Length, "melted soon after: the trail was short, so the slow melt didn't take long");
         }

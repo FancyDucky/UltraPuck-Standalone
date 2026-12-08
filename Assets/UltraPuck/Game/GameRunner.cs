@@ -433,6 +433,21 @@ namespace UltraPuck.Game
                 yield return Shot("title-4");
             }
 
+            if (want("menus"))
+            {
+                // the main menu, Online match (Competitive / Casual greyed out) and Private match
+                _mainMenu.Show(MainMenu.Page.Main);
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("menus-main");
+                _mainMenu.Show(MainMenu.Page.Online);
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("menus-online");
+                _mainMenu.Show(MainMenu.Page.Private);
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("menus-private");
+                _mainMenu.Show(MainMenu.Page.Main);
+            }
+
             if (want("music"))
             {
                 // nothing to look at: this one is read in the log. In a match, the song that's playing is jumped to
@@ -916,7 +931,7 @@ namespace UltraPuck.Game
                     if (count == 4 && _cards != null && _state.Players.Length > 0)
                     {
                         // the newest cards, so their faces get looked at
-                        var ids = new[] { "ultrapuck.critglasses", "ultrapuck.ukulele", "ultrapuck.counter", "ultrapuck.loyal" };
+                        var ids = new[] { "ultrapuck.icetrail", "ultrapuck.friendlyfire", "ultrapuck.counter", "ultrapuck.loyal" };
                         var offer = new List<int>();
                         foreach (var id in ids) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
                         _state.Players[0].Offer = offer.ToArray();
@@ -1515,6 +1530,87 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("cardlook"))
+            {
+                // the card look tests (the card list's keys 1 / 2) in a real pick: today's look, then Bigger card text with
+                // the cards' own looks (soft shadow; long names shrunk to fit; glare under the words), then each look test
+                for (var look = -1; look < CardScreen.LookFxNames.Length; look++)
+                {
+                    Settings.ShotBiggerCardText = look < 0 ? 0 : 1;
+                    CardScreen.LookFx = look < 0 ? 0 : look;
+                    _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                    _mainMenu.Show(MainMenu.Page.None);
+                    StartMatch(true);
+                    _sim.T.CardsOffered = 4;
+                    yield return new WaitForSecondsRealtime(0.8f);
+                    PickACard();
+                    if (_cards != null && _state.Players.Length > 0)
+                    {
+                        var offer = new List<int>();
+                        foreach (var id in look == 0 ? new[] { "ultrapuck.newhand", "ultrapuck.doublecard", "ultrapuck.quickrecharge", "ultrapuck.counter" } : new[] { "ultrapuck.counter", "ultrapuck.portalgun", "ultrapuck.speedup", "ultrapuck.loyal" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                        _state.Players[0].Offer = offer.ToArray();
+                    }
+                    yield return new WaitForSecondsRealtime(2.2f);
+                    CardScreen.ShotTilt = new Vector2(0.35f, 0.2f);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    yield return Shot(look < 0 ? "cardlook-today" : "cardlook-" + look + "-" + CardScreen.LookFxNames[look].Replace(" ", "").Replace("+", "-").Replace("'", "").ToLowerInvariant());
+                    CardScreen.ShotTilt = Vector2.zero;
+                    GoMainMenu();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
+                // the card list, switched to a new look while it's open (as keys 1 / 2 do)
+                Settings.ShotBiggerCardText = 0;
+                CardScreen.LookFx = 0;
+                for (var wait = 0; wait < 40 && _cardScreen.Showing; wait++) yield return new WaitForSecondsRealtime(0.1f);
+                OpenCards();
+                yield return new WaitForSecondsRealtime(2f);
+                Settings.ShotBiggerCardText = 1;
+                CardScreen.LookFx = 4;
+                _cardScreen.RebuildBrowser();
+                yield return new WaitForSecondsRealtime(1f);
+                yield return Shot("cardlook-list");
+                _cardScreen.CloseBrowser();
+                yield return new WaitForSecondsRealtime(1.5f);
+                Settings.ShotBiggerCardText = -1;
+                CardScreen.LookFx = 0;
+            }
+
+            if (want("cardfx"))
+            {
+                // [rainbow] / [glow] card text, tried on a few cards' face values (in memory only: the card file isn't touched)
+                var tries = new[]
+                {
+                    ("ultrapuck.speedup", "[rainbow]+500%[/]"), ("ultrapuck.quickrecharge", "[glow]-90%[/]"),
+                    ("ultrapuck.counter", "[glow rainbow]x10[/]"), ("ultrapuck.doublecard", "[glow pink]3 random[/]"),
+                };
+                var was = new List<(CardDef, string)>();
+                foreach (var (id, text) in tries) { var c = _cards?.ById(id); if (c != null && c.Face.Count > 0) { was.Add((c, c.Face[0].Value)); c.Face[0].Value = text; } }
+                Settings.ShotBiggerCardText = 1;
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 4;
+                yield return new WaitForSecondsRealtime(0.8f);
+                PickACard();
+                if (_cards != null && _state.Players.Length > 0)
+                {
+                    var offer = new List<int>();
+                    foreach (var (id, _) in tries) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                    _state.Players[0].Offer = offer.ToArray();
+                }
+                yield return new WaitForSecondsRealtime(2.2f);
+                CardScreen.ShotTilt = new Vector2(0.35f, 0.2f);
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("cardfx-a");
+                yield return new WaitForSecondsRealtime(0.7f);
+                yield return Shot("cardfx-b");
+                CardScreen.ShotTilt = Vector2.zero;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+                foreach (var (c, value) in was) c.Face[0].Value = value;
+                Settings.ShotBiggerCardText = -1;
+            }
+
             if (want("dip"))
             {
                 // the new cards in a hand (Double Dip a chaos card), then the pause menu opened over the card screen
@@ -1709,7 +1805,7 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
-            if (want("ukulele"))
+            if (want("ukulele") && _cards != null && _cards.ById("ultrapuck.ukulele") != null && _cards.ById("ultrapuck.critglasses") != null) // (both out of the game since 0.2.23)
             {
                 // Ukulele lightning jumping down a line of the other team, and Crit Glasses' "CRIT!" on each
                 _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
@@ -2711,6 +2807,62 @@ namespace UltraPuck.Game
             Debug.Log("Ultra Puck: controllers " + when + ": " + (names.Count == 0 ? "none" : string.Join(", ", names.ToArray())));
         }
 
+        // ------------------------------------------------------------------ card text while running
+
+        // Saving in the card editor (Tools/card_editor.py, which copies the file into the local builds too) shows
+        // up without a restart: every half second the card files' save times are looked at, and when one changes
+        // its words and looks are copied onto the cards already loaded and any cards on screen are made again.
+        // Never the rules (stats, limits, odds, tier, chaos): those could change a match half way, or split an
+        // online game. They wait for the next start.
+        private float _cardsCheckAt;
+        private System.DateTime _cardsStamp;
+
+        private void WatchCards()
+        {
+            if (_cards == null || Time.unscaledTime < _cardsCheckAt) return;
+            _cardsCheckAt = Time.unscaledTime + 0.5f;
+            try
+            {
+                if (!Directory.Exists(CardsFolder)) return;
+                var files = Directory.GetFiles(CardsFolder, "*.json");
+                System.Array.Sort(files, System.StringComparer.Ordinal);
+                var stamp = System.DateTime.MinValue;
+                foreach (var f in files) { var t = File.GetLastWriteTimeUtc(f); if (t > stamp) stamp = t; }
+                if (_cardsStamp == System.DateTime.MinValue) { _cardsStamp = stamp; return; } // (the first look: as loaded)
+                if (stamp == _cardsStamp) return;
+                _cardsStamp = stamp;
+                var fresh = new CardLibrary();
+                foreach (var f in files) fresh.AddJson(File.ReadAllText(f), Path.GetFileName(f));
+                var n = 0;
+                foreach (var c in _cards.Cards)
+                {
+                    var d = fresh.ById(c.Id);
+                    if (d == null) continue;
+                    CopyLooks(d, c);
+                    n++;
+                }
+                _cardScreen.Remake();
+                Debug.Log("Ultra Puck: card file saved, " + n + " cards' words and looks updated");
+            }
+            catch (System.Exception ex)
+            {
+                // most likely caught half written: look again next time
+                Debug.LogWarning("Ultra Puck: card file changed but couldn't be read yet (" + ex.Message + ")");
+                _cardsStamp = new System.DateTime(1);
+            }
+        }
+
+        /// <summary>A card's words and looks (display only) from a newer copy of it.</summary>
+        private static void CopyLooks(CardDef from, CardDef to)
+        {
+            to.Name = from.Name; to.Text = from.Text; to.Art = from.Art; to.Flavor = from.Flavor; to.Color = from.Color;
+            to.Finish = from.Finish; to.Glare = from.Glare; to.TextBoxes = from.TextBoxes; to.TextOutline = from.TextOutline;
+            to.SoftShadow = from.SoftShadow; to.ShadowPool = from.ShadowPool; to.PureBlack = from.PureBlack; to.Aura = from.Aura;
+            to.TextAlign = from.TextAlign;
+            to.Face.Clear();
+            to.Face.AddRange(from.Face);
+        }
+
         /// <summary>Every card file in StreamingAssets/Cards, in name order (so every PC numbers the cards the same).</summary>
         private CardLibrary LoadCards()
         {
@@ -2876,6 +3028,7 @@ namespace UltraPuck.Game
         {
             if (_sim == null) return;
             SteamNet.Update();
+            WatchCards();
             TouchControls.Playing = InMatch && !_menus.IsOpen && !_cardScreen.Showing; // (the on-screen stick and buttons only show while you play)
             if (_mode == Mode.Online) OnlineColours();
             RinkColours();
@@ -3931,7 +4084,7 @@ namespace UltraPuck.Game
             _menus.Close();
             _mode = Mode.Menu;
             _sim = _matchSim;
-            _mainMenu.Show(MainMenu.Page.Online);
+            _mainMenu.Show(MainMenu.Page.Private);
             _mainMenu.Message = why;
         }
 

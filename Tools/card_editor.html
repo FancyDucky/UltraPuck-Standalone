@@ -61,10 +61,20 @@
   .rule { height:2px; background:var(--accent); margin:0 9px 4px; }
   .face { padding:0 9px; font-size:12px; }
   .face div { display:flex; justify-content:space-between; gap:6px; }
-  .text { padding:4px 9px; font-size:11.5px; }
+  .text { white-space:pre-line; padding:4px 9px; font-size:11.5px; }
   .inner.outlined .title, .inner.outlined .flavor, .inner.outlined .face, .inner.outlined .text {
     text-shadow:-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 -1px 0 #000, 0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000; }
+  .inner.soft .title, .inner.soft .flavor, .inner.soft .face, .inner.soft .text { text-shadow:0 1px 3px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.6); }
+  .inner.pool { background-image:linear-gradient(to bottom, transparent 140px, rgba(3,3,5,.8) 175px); }
   .tags { position:absolute; bottom:8px; right:10px; font-size:10px; color:var(--dim); }
+  .palette { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:2px 0 4px; }
+  .palette button { padding:2px 7px; font-size:12px; background:#2a2c34; }
+  .palette input[type=color] { width:30px; height:24px; padding:0; border:none; background:none; }
+  .fx-rainbow { background:linear-gradient(90deg,#ff8a8a,#ffd27a,#9cf58f,#7ad7ff,#b48cff,#ff8ad8,#ff8a8a) 0 0/200% 100%; -webkit-background-clip:text; background-clip:text; color:transparent !important; animation:fxflow 2.5s linear infinite; }
+  .fx-glowbow { filter:drop-shadow(0 0 3px rgba(255,170,230,.9)); }
+  .fx-glow { text-shadow:0 0 4px var(--g), 0 0 9px var(--g); animation:fxpulse 2s ease-in-out infinite; }
+  @keyframes fxflow { to { background-position:-200% 0; } }
+  @keyframes fxpulse { 50% { text-shadow:0 0 2px var(--g), 0 0 4px var(--g); } }
   .good { color:var(--good); } .bad { color:var(--bad); } .note { color:var(--note); } .gold { color:var(--gold); }
 </style>
 </head>
@@ -84,11 +94,58 @@
 
 <script>
 const TIER = { S:'#F5C442', A:'#BA8CFF', B:'#5CA8F5', C:'#6BD68A', D:'#A1A1A1', F:'#C27A59' };
-const ORDER = ['id','name','tier','odds','chaos','finish','aura','glare','pureBlack','textBoxes','textOutline','max','maxTeam','minTeam','requires','noBots','art','color','flavor','face','text','stats'];
+const ORDER = ['id','name','tier','odds','chaos','finish','aura','glare','pureBlack','textBoxes','textOutline','softShadow','shadowPool','textAlign','max','maxTeam','minTeam','requires','noBots','art','color','flavor','face','text','stats'];
 let cards = [], stats = [], finishes = [], art = [], version = '', sel = -1, dirty = false, artStamp = Date.now();
 
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const markup = s => esc(s).replace(/\[(good|bad|note|gold)\]/g, '<span class="$1">').replace(/\[\/\]/g, '</span>');
+// Card text colours: keep in step with CardScreen.TextColours in the game. [#RRGGBB] works for any other colour.
+const COLOURS = { good:'#7BE38A', bad:'#FF7A7A', note:'#A0A0A8', gold:'#FFD24D', blue:'#6FB8FF', cyan:'#5CE1E6', purple:'#B98CFF',
+                  pink:'#FF8AD8', orange:'#FFA24D', yellow:'#FFF07A', white:'#FFFFFF' };
+// [rainbow], [glow] / [glow pink] / [glow #FF5500], [glow rainbow]: moving effects for big stats (FancyText in the game)
+const fx = (kind, c) => {
+  if (kind !== 'glow' || c === 'rainbow') return kind === 'rainbow' ? '<span class="fx-rainbow">' : '<span class="fx-rainbow fx-glowbow">';
+  const h = !c ? COLOURS.gold : c[0] === '#' ? c : (COLOURS[c] || COLOURS.gold);
+  return `<span class="fx-glow" style="color:${h};--g:${h}">`;
+};
+const markup = s => esc(s).replace(/\[(rainbow glow|glow rainbow|rainbow|glow)(?: ([a-z]+|#[0-9A-Fa-f]{6}))?\]/g, (m, k, c) => fx(k, c))
+  .replace(/\[([a-z]+)\]/g, (m, n) => COLOURS[n] ? `<span style="color:${COLOURS[n]}">` : m)
+  .replace(/\[#([0-9A-Fa-f]{6})\]/g, '<span style="color:#$1">').replace(/\[\/\]/g, '</span>');
+// Colour buttons wrap the selected words of the last text box clicked in (title, flavor, face rows, footnote).
+let lastBox = null;
+document.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('#edit') && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'number' && e.target.type !== 'checkbox' && e.target.type !== 'color') lastBox = e.target; });
+function paint(tag) {
+  const b = lastBox; if (!b || !document.body.contains(b)) { msg('Click in a text box and select some words first.', true); return; }
+  let a = b.selectionStart, z = b.selectionEnd;
+  const v = b.value;
+  // already coloured: swap the colour instead of putting a second one round it.
+  // Words picked just inside their tags ([good]|words|[/]) take the tags in too...
+  const open = new RegExp('\\[(?:#[0-9A-Fa-f]{6}|(?:rainbow glow|glow rainbow|rainbow|glow)(?: (?:[a-z]+|#[0-9A-Fa-f]{6}))?|'
+    + Object.keys(COLOURS).join('|') + ')\\]', 'g');
+  const openEnd = new RegExp('(?:' + open.source + ')$');
+  for (let m; (m = openEnd.exec(v.slice(0, a))) && v.startsWith('[/]', z); ) { a -= m[0].length; z += 3; }
+  // ...and any whole colours inside the pick are taken out (left alone if the pick cuts one in half)
+  let inner = v.slice(a, z);
+  const opens = (inner.match(open) || []).length, closes = inner.split('[/]').length - 1;
+  if (opens > 0 && opens === closes) inner = inner.replace(open, '').split('[/]').join('');
+  const put = '[' + tag + ']' + inner + '[/]';
+  // typed in as if by the keyboard, so Ctrl+Z takes it back out (setting .value would wipe the box's undo)
+  b.focus(); b.setSelectionRange(a, z);
+  if (!document.execCommand('insertText', false, put)) {
+    b.value = v.slice(0, a) + put + v.slice(z);
+    b.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  b.setSelectionRange(a + tag.length + 2, a + tag.length + 2 + inner.length);
+}
+function paintCustom() { const h = document.getElementById('customColour').value.slice(1).toUpperCase(); paint('#' + h); }
+const palette = () => `<div class="palette">${Object.entries(COLOURS).map(([n, h]) =>
+    `<button title="[${n}]...[/]" style="color:${h}" onmousedown="event.preventDefault()" onclick="paint('${n}')">${n}</button>`).join('')}
+    <input type="color" id="customColour" value="#6FB8FF" title="Any colour">
+    <button onmousedown="event.preventDefault()" onclick="paintCustom()">this colour</button>
+    <span style="color:var(--dim);font-size:11px;margin-left:6px">effects:</span>
+    <button class="fx-rainbow" title="[rainbow]...[/]" onmousedown="event.preventDefault()" onclick="paint('rainbow')">rainbow</button>
+    <button title="[glow]...[/] (gold)" onmousedown="event.preventDefault()" onclick="paint('glow')"><span class="fx-glow" style="color:#FFD24D;--g:#FFD24D">glow</span></button>
+    <button title="[glow rainbow]...[/]" onmousedown="event.preventDefault()" onclick="paint('glow rainbow')"><span class="fx-rainbow fx-glowbow">glow rainbow</span></button>
+    <button title="[glow #RRGGBB]...[/] in the picked colour" onmousedown="event.preventDefault()" onclick="paint('glow #' + document.getElementById('customColour').value.slice(1).toUpperCase())">glow this colour</button></div>`;
 const artFile = c => { const b = c.art || c.id; return art.find(f => f.replace(/\.(jpg|jpeg|png)$/i,'') === b); };
 
 function msg(t, err) { const m = document.getElementById('msg'); m.textContent = t; m.className = err ? 'err' : ''; }
@@ -105,29 +162,31 @@ function cardHtml(c, i) {
   const tier = c.tier || 'C', frame = TIER[tier] || TIER.C, accent = c.color || frame, f = artFile(c);
   const tags = [c.max ? 'max ' + c.max : '', c.maxTeam ? 'team max ' + c.maxTeam : '', c.minTeam ? 'team of ' + c.minTeam + '+' : '',
                 c.noBots ? 'no bots' : '', c.requires ? 'needs ' + c.requires.replace(/^ultrapuck\./,'') : ''].filter(Boolean).join(' · ');
-  return `<div class="card${i === sel ? ' sel' : ''}${c.chaos ? ' chaos' : ''}${c.aura ? ' ' + esc(c.aura) : ''}" style="--accent:${esc(accent)};background:linear-gradient(150deg,${frame},#333 55%,${frame})" onclick="pick(${i})">
-    <div class="inner${c.textOutline ? ' outlined' : ''}"${c.pureBlack ? ' style="background:#000"' : ''}>
+  return `<div class="card${i === sel ? ' sel' : ''}${c.chaos ? ' chaos' : ''}${c.aura ? ' ' + esc(c.aura) : ''}" data-i="${i}" style="--accent:${esc(accent)};background:linear-gradient(150deg,${frame},#333 55%,${frame})" onclick="pick(${i})">
+    <div class="inner${c.textOutline ? ' outlined' : ''}${c.softShadow === false ? '' : ' soft'}${c.shadowPool ? ' pool' : ''}"${c.pureBlack ? ' style="background:#000"' : ''}>
       <div class="title"><span style="color:${esc(accent)}">${esc(c.name || '?')}</span><span class="tier" style="background:${frame}">${esc(tier)}</span></div>
       <div class="art" style="${f ? `background-image:url('/art/${encodeURIComponent(f)}?v=${artStamp}')` : ''}">${f ? '' : 'no art: ' + esc(c.art || c.id)}</div>
       ${c.flavor ? `<div class="flavor">${markup(c.flavor)}</div>` : '<div style="height:8px"></div>'}
       <div class="rule"></div>
       <div class="face">${(c.face || []).map(r => `<div><span>${markup(r.label)}</span><span>${markup(r.value)}</span></div>`).join('')}</div>
-      ${c.text ? `<div class="text">${markup(c.text)}</div>` : ''}
+      ${c.text ? `<div class="text" style="text-align:${esc(c.textAlign || 'left')}">${markup(c.text)}</div>` : ''}
     </div>
     <div class="tags">${esc(tags)}</div>
   </div>`;
 }
 
-function drawAll() { document.getElementById('grid').innerHTML = cards.map(cardHtml).join(''); }
+// shown A to Z by name (only here: the file keeps its order, which numbers the cards in the game)
+const byName = () => cards.map((c, i) => i).sort((a, b) => (cards[a].name || '').localeCompare(cards[b].name || '', undefined, { sensitivity: 'base' }));
+function drawAll() { document.getElementById('grid').innerHTML = byName().map(i => cardHtml(cards[i], i)).join(''); }
 function drawOne() {
-  const el = document.getElementById('grid').children[sel];
+  const el = document.querySelector(`#grid > [data-i="${sel}"]`);
   if (el) el.outerHTML = cardHtml(cards[sel], sel);
 }
 
 // set a field, keeping the usual key order; empty removes it
 function setField(key, val) {
   const c = cards[sel];
-  const empty = val === '' || val === null || val === undefined || (val === false && key !== 'glare'); // glare is on unless it says false
+  const empty = val === '' || val === null || val === undefined || (val === false && key !== 'glare' && key !== 'softShadow'); // glare and soft shadow are on unless they say false
   if (empty) delete c[key];
   else if (key in c) c[key] = val;
   else {
@@ -169,6 +228,8 @@ function form() {
       <div><label class="f">Text boxes</label><input type="checkbox" style="width:auto" ${c.textBoxes ? 'checked' : ''} onchange="setField('textBoxes', this.checked)"></div>
       <div><label class="f">Pure black (OLED)</label><input type="checkbox" style="width:auto" ${c.pureBlack ? 'checked' : ''} onchange="setField('pureBlack', this.checked)"></div>
       <div><label class="f">Text outline</label><input type="checkbox" style="width:auto" ${c.textOutline ? 'checked' : ''} onchange="setField('textOutline', this.checked)"></div>
+      <div><label class="f">Soft shadow</label><input type="checkbox" style="width:auto" ${c.softShadow === false ? '' : 'checked'} onchange="setField('softShadow', this.checked ? '' : false)"></div>
+      <div><label class="f">Shadow pool</label><input type="checkbox" style="width:auto" ${c.shadowPool ? 'checked' : ''} onchange="setField('shadowPool', this.checked)"></div>
       <div><label class="f">Chaos card</label><input type="checkbox" style="width:auto" ${c.chaos ? 'checked' : ''} onchange="setField('chaos', this.checked)"></div>
       <div><label class="f">No bots</label><input type="checkbox" style="width:auto" ${c.noBots ? 'checked' : ''} onchange="setField('noBots', this.checked)"></div></div>
     <label class="f">Effect round the card</label>
@@ -185,13 +246,18 @@ function form() {
     <label class="f">Only offered if the team has</label>
     <select onchange="setField('requires', this.value)">${reqOpts}</select>
     ${txt('flavor', 'Flavor (under the title; Enter for a new line)', true)}
-    <label class="f">Face rows (label / value) — [good]..[/] [bad]..[/] [note]..[/] [gold]..[/]</label>
+    <label class="f">Text colours: select words in the flavor, a face row or the footnote, then pick a colour</label>
+    ${palette()}
+    <label class="f">Face rows (label / value)</label>
     <div id="faces">${(c.face || []).map((r, j) => `<div class="row">
       <input value="${esc(r.label)}" oninput="faceSet(${j}, 'label', this.value)">
       <input value="${esc(r.value)}" oninput="faceSet(${j}, 'value', this.value)">
       <button onclick="faceDel(${j})">✕</button></div>`).join('')}</div>
     <button style="margin-top:4px" onclick="faceAdd()">+ row</button>
-    ${txt('text', 'Footnote (same markup)', true)}
+    ${txt('text', 'Footnote (same markup; Enter for a new line)', true)}
+    <label class="f">Footnote alignment ("Press … to use." always stays in the middle)</label>
+    <select onchange="setField('textAlign', this.value === 'left' ? '' : this.value)">${[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]
+      .map(([v, n]) => `<option value="${v}"${v === (c.textAlign || 'left') ? ' selected' : ''}>${n}</option>`).join('')}</select>
     <label class="f">Stats (what the card really does) — "x1.5" multiplies, "/1.6" divides, "+1" adds</label>
     <div>${Object.entries(c.stats || {}).map(([k, v], j) => `<div class="row">
       <select onchange="statKey(${j}, this.value)">${statOpts(k)}</select>
@@ -239,7 +305,7 @@ function statDel(j) { statsFrom(Object.entries(cards[sel].stats).filter((_, i) =
 function freeId(base) { let id = base, n = 2; while (cards.some(c => c.id === id)) id = base + n++; return id; }
 function addCard() {
   cards.push({ id: freeId('ultrapuck.newcard'), name: 'New Card', tier: 'C', flavor: '', face: [{ label: 'Move Speed', value: '[good]+10%[/]' }], stats: { MoveSpeed: 'x1.1' } });
-  setDirty(true); pick(cards.length - 1); document.getElementById('grid').lastElementChild.scrollIntoView();
+  setDirty(true); pick(cards.length - 1); document.querySelector(`#grid > [data-i="${sel}"]`).scrollIntoView();
 }
 function dup() {
   const c = JSON.parse(JSON.stringify(cards[sel]));

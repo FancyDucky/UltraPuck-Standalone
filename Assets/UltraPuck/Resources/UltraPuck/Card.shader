@@ -19,6 +19,10 @@
 //   _Sparkle  tiny glints that twinkle as the card moves
 //   _Sweep    a bright band of light crossing the card (its position; animated from C#), _SweepStrength how bright
 //   _Rim      a sheen that slides around the frame as the card tilts
+//   _Calm     card look tests: how much of the finish, glare and sparkle is taken back off the body below _CalmY (a uv
+//             height: just under the picture), so the words sit on plain card; 1 = none left there. The frame keeps its own.
+//   _GlareCalm  the glare streak kept off the body under _CalmY (cards with a soft shadow under their words: a bright
+//             streak behind the shadow made it look like dark smudges)
 // Additive blending (for glows and sparks): set _SrcBlend 5 (SrcAlpha) and _DstBlend 1 (One).
 // _Size is the quad's width, height and corner radius in the same units, so corners stay round at any size.
 Shader "UltraPuck/Card"
@@ -53,6 +57,9 @@ Shader "UltraPuck/Card"
         _Sweep ("Shine sweep position", Float) = -3
         _SweepStrength ("Shine sweep strength", Range(0,2)) = 0
         _Rim ("Frame sheen", Range(0,1)) = 0
+        _Calm ("Finish taken off under the picture", Range(0,1)) = 0
+        _CalmY ("Where that starts (uv height)", Float) = 0.4
+        _GlareCalm ("Glare kept off the words (under _CalmY)", Range(0,1)) = 0
         [HideInInspector] _SrcBlend ("", Float) = 5
         [HideInInspector] _DstBlend ("", Float) = 10
     }
@@ -73,7 +80,7 @@ Shader "UltraPuck/Card"
             sampler2D _MainTex; float4 _MainTex_ST;
             fixed4 _Color, _Color2, _BorderColor, _FxColor;
             float4 _Size, _Tilt;
-            float _Border, _Foil, _Pearl, _Metal, _Poly, _Special, _SpecialAmt, _Glare, _Sparkle, _Alpha, _Shadow, _Sweep, _SweepStrength, _Rim;
+            float _Border, _Foil, _Pearl, _Metal, _Poly, _Special, _SpecialAmt, _Glare, _Sparkle, _Alpha, _Shadow, _Sweep, _SweepStrength, _Rim, _Calm, _CalmY, _GlareCalm;
             float _FxSpeed, _FxBright, _FxSat, _FxFoil, _FxPhase, _GlitchSeed, _GlitchTwitch;
 
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -294,6 +301,7 @@ Shader "UltraPuck/Card"
                 // border
                 float inside = saturate(0.5 - (d + _Border) / aa);
                 if (_Border > 0) c.rgb = lerp(_BorderColor.rgb, c.rgb, inside);
+                float3 plain = c.rgb; // the card before any finish (for _Calm)
 
                 float2 t = _Tilt.xy;
                 float lum = dot(c.rgb, float3(0.299, 0.587, 0.114));
@@ -508,7 +516,8 @@ Shader "UltraPuck/Card"
                 float2 dl = uv - light;
                 float streak = exp(-pow(dot(dl, normalize(float2(1.0, -0.55))) * 4.5, 2.0));
                 float spot = exp(-dot(dl * float2(1.0, 0.75), dl * float2(1.0, 0.75)) * 7.0);
-                c.rgb += (streak * 0.22 + spot * 0.28) * _Glare * (1.0 - spaceMask * 0.8);
+                float glareOff = _GlareCalm * inside * smoothstep(_CalmY + 0.015, _CalmY - 0.035, uv.y);
+                c.rgb += (streak * 0.22 + spot * 0.28) * _Glare * (1.0 - spaceMask * 0.8) * (1.0 - glareOff);
 
                 // sparkles: tiny glints in a grid of cells, each twinkling at its own moment
                 float2 grid = uv * float2(46.0, 64.0);
@@ -518,6 +527,14 @@ Shader "UltraPuck/Card"
                 float2 f = frac(grid) - 0.5;
                 float star = saturate(1.0 - length(f) * 3.2) + saturate(1.0 - abs(f.x) * 12.0) * saturate(1.0 - abs(f.y) * 2.5) * 0.5;
                 c.rgb += step(0.86, h) * twinkle * star * _Sparkle * 1.4;
+
+                // card look tests: the finish (and the glare and sparkles over it) taken back off under the picture
+                if (_Calm > 0.001)
+                {
+                    float calm = _Calm * inside * smoothstep(_CalmY + 0.015, _CalmY - 0.035, uv.y);
+                    c.rgb = lerp(c.rgb, plain, calm);
+                    glass = lerp(glass, 1.0, calm);
+                }
 
                 c.a *= alpha * _Alpha * glass;
                 return c;

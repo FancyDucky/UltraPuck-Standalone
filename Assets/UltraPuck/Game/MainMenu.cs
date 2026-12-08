@@ -14,7 +14,7 @@ namespace UltraPuck.Game
     internal sealed class MainMenu : MonoBehaviour
     {
         /// <summary><see cref="Title"/> is the "press any button" screen the game starts on (see <see cref="TitleScreen"/>).</summary>
-        public enum Page { None, Main, Online, JoinIp, Browse, OnlineLobby, Friends, Title, Profile, Character, Replays, Saved, History, Loading }
+        public enum Page { None, Main, Online, JoinIp, Browse, OnlineLobby, Friends, Title, Profile, Character, Replays, Saved, History, Loading, Private }
 
         public Page Current { get; private set; }
         public GameRunner Runner;
@@ -182,8 +182,8 @@ namespace UltraPuck.Game
             switch (Current)
             {
                 case Page.Main:
-                    _rows.Add(new Row { Label = "Play", Detail = "Local match: everyone on this PC", Press = () => Runner.GoLocalLobby() });
-                    _rows.Add(new Row { Label = "Online", Detail = "Steam, or by IP address", Press = () => Show(Page.Online) });
+                    _rows.Add(new Row { Label = "Local match", Detail = "Everyone on this PC", Press = () => Runner.GoLocalLobby() });
+                    _rows.Add(new Row { Label = "Online match", Detail = "Play with people on other PCs", Press = () => Show(Page.Online) });
                     _rows.Add(new Row { Label = "Free play", Detail = "Practice, bots optional", Press = () => Runner.StartFreePlayFrom(_lastDevice) });
                     _rows.Add(new Row { Label = "Profile", Detail = "Your character's look, and your saved replays", Press = () => Show(Page.Profile) });
                     if (GameRunner.RinkMakerOn) _rows.Add(new Row { Label = "Custom rinks", Detail = "Make your own rinks", Press = () => Runner.OpenCustomRinks() });
@@ -245,17 +245,24 @@ namespace UltraPuck.Game
                     _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Replays) });
                     break;
                 case Page.Online:
-                    if (!GamePaths.Android) _rows.Add(new Row { Label = "Host on Steam", Detail = "Friends join through Steam, no setup", Press = () => Runner.HostSteam(), Enabled = () => SteamNet.Ready });
-                    if (!GamePaths.Android) _rows.Add(new Row { Label = "Find games on Steam", Press = () => { Show(Page.Browse); SteamNet.Search(); }, Enabled = () => SteamNet.Ready });
+                    // (Competitive and Casual aren't made yet: greyed out, and the cursor passes over them)
+                    _rows.Add(new Row { Label = "Competitive match", Detail = "Coming soon", Enabled = () => false });
+                    _rows.Add(new Row { Label = "Casual match", Detail = "Coming soon", Enabled = () => false });
+                    _rows.Add(new Row { Label = "Private match", Detail = "Host a game for friends, or join one", Press = () => Show(Page.Private) });
+                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Main) });
+                    break;
+                case Page.Private:
+                    if (!GamePaths.Android) _rows.Add(new Row { Label = "Host Steam match", Detail = "Friends join through Steam, no setup", Press = () => Runner.HostSteam(), Enabled = () => SteamNet.Ready });
+                    if (!GamePaths.Android) _rows.Add(new Row { Label = "Join Steam match", Detail = "Open games on Steam", Press = () => { Show(Page.Browse); SteamNet.Search(); }, Enabled = () => SteamNet.Ready });
                     _rows.Add(new Row { Label = "Host by IP", Detail = "Same PC, home network, or Tailscale / ZeroTier", Press = () => Runner.HostIp() });
                     _rows.Add(new Row { Label = "Join by IP", Press = () => Show(Page.JoinIp) });
-                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Main) });
+                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Online) });
                     break;
                 case Page.JoinIp:
                     _rows.Add(new Row { Label = "Address", TextField = true });
                     _rows.Add(new Row { Label = "Join", Press = () => { PlayerPrefs.SetString("join_address", _address); Runner.JoinIp(_address); } });
                     _rows.Add(new Row { Label = "Join this PC (127.0.0.1)", Detail = "Two copies of the game on one PC", Press = () => Runner.JoinIp("127.0.0.1") });
-                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Online) });
+                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Private) });
                     break;
                 case Page.Browse:
                     foreach (var l in SteamNet.Found)
@@ -271,7 +278,7 @@ namespace UltraPuck.Game
                         });
                     }
                     _rows.Add(new Row { Label = SteamNet.Searching ? "Searching..." : "Refresh", Press = SteamNet.Search, Enabled = () => !SteamNet.Searching });
-                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Online) });
+                    _rows.Add(new Row { Label = "Back", Press = () => Show(Page.Private) });
                     break;
                 case Page.Friends:
                     if (Time.unscaledTime - _friendsAt > 3f) { _friends = SteamNet.OnlineFriends(); _friendsAt = Time.unscaledTime; }
@@ -343,7 +350,7 @@ namespace UltraPuck.Game
                 // typing an address: the keyboard is for text, so only Enter, Escape, Tab and the arrows do anything
                 var kb = UnityEngine.InputSystem.Keyboard.current;
                 if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)) { _typing = false; _focus = 1; Sound.Select(); _rows[1].Press(); return; }
-                if (kb != null && (kb.escapeKey.wasPressedThisFrame)) { Sound.Back(); Show(Page.Online); return; }
+                if (kb != null && (kb.escapeKey.wasPressedThisFrame)) { Sound.Back(); Show(Page.Private); return; }
                 if (kb != null && (kb.downArrowKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)) { _typing = false; _focus = 1; Sound.Move(); }
                 return;
             }
@@ -362,7 +369,8 @@ namespace UltraPuck.Game
                 if (Current == Page.Online || Current == Page.Profile) Show(Page.Main);
                 else if (Current == Page.Character || Current == Page.Replays) Show(Page.Profile);
                 else if (Current == Page.Saved || Current == Page.History) Show(Page.Replays);
-                else if (Current == Page.JoinIp || Current == Page.Browse) Show(Page.Online);
+                else if (Current == Page.Private) Show(Page.Online);
+                else if (Current == Page.JoinIp || Current == Page.Browse) Show(Page.Private);
                 else if (Current == Page.Friends) Show(Page.OnlineLobby);
                 return;
             }
@@ -383,11 +391,23 @@ namespace UltraPuck.Game
                 if (_focus != was) Sound.Move();
             }
             _focus = Mathf.Clamp(_focus, 0, _rows.Count - 1);
+            SkipGreyed();
             var row = _rows[_focus];
             if (!row.Enabled()) return;
             if (row.TextField && m.Confirm) { Sound.Select(); _typing = true; return; }
             if (m.X != 0 && row.Step != null) { row.Step(m.X); Sound.Step(m.X); }
             else if (m.Confirm && row.Press != null) { PressSound(row); row.Press(); }
+        }
+
+        /// <summary>The focus is on a greyed-out row (e.g. the first one on the page): on to the next one that works.</summary>
+        private void SkipGreyed()
+        {
+            if (_rows.Count == 0 || _rows[_focus].Enabled()) return;
+            for (var k = 1; k < _rows.Count; k++)
+            {
+                var i = (_focus + k) % _rows.Count;
+                if (_rows[i].Enabled()) { _focus = i; return; }
+            }
         }
 
         /// <summary>The sound for pressing a row: going back or leaving sounds different from choosing.</summary>
@@ -570,7 +590,7 @@ namespace UltraPuck.Game
                 if (row.Value != null)
                 {
                     // a stepper: the value centred in the row's right half, between triangles just inside its ends
-                    var half = new Rect(r.x + r.width * 0.45f, r.y, r.width * 0.55f, r.height);
+                    var half = StepperArea(r);
                     Ui.StepArrows(half, new Color(col.r, col.g, col.b, col.a * 0.75f));
                     Ui.Label(half, row.Value(), Ui.Font(font, i == _focus, TextAnchor.MiddleCenter), col);
                 }
@@ -585,11 +605,15 @@ namespace UltraPuck.Game
                 if (on && row.Step != null && r.Contains(mouse) && Time.frameCount != _openedFrame && PlayScreens.TakeRightClick()) { row.Step(-1); Sound.Step(-1); }
                 if (on && r.Contains(mouse) && Time.frameCount != _openedFrame && Ui.TakeClick())
                 {
-                    if (row.Step != null) { var d = mouse.x < r.center.x ? -1 : 1; row.Step(d); Sound.Step(d); }
+                    // the halfway point between the two arrows (the middle of the value's half of the row) decides
+                    if (row.Step != null) { var d = mouse.x < StepperArea(r).center.x ? -1 : 1; row.Step(d); Sound.Step(d); }
                     else if (row.Press != null) { PressSound(row); row.Press(); }
                 }
             }
         }
+
+        /// <summary>A stepper row's value and its two arrows: the right part of the row.</summary>
+        private static Rect StepperArea(Rect r) { return new Rect(r.x + r.width * 0.45f, r.y, r.width * 0.55f, r.height); }
 
         private GUIStyle _wrap;
         private GUIStyle WrapStyle()
@@ -864,7 +888,8 @@ namespace UltraPuck.Game
         {
             switch (Current)
             {
-                case Page.Online: return "Online";
+                case Page.Online: return "Online match";
+                case Page.Private: return "Private match";
                 case Page.JoinIp: return "Join by IP";
                 case Page.Browse: return "Games on Steam";
                 case Page.Friends: return "Invite friends";
@@ -898,7 +923,7 @@ namespace UltraPuck.Game
         {
             switch (Current)
             {
-                case Page.Online:
+                case Page.Private:
                     return SteamNet.Ready ? "Signed in to Steam as " + SteamNet.Name + "." : (SteamNet.Problem ?? "Steam isn't available.");
                 case Page.JoinIp:
                     return "The host's address, with :port if it isn't " + UdpTransport.DefaultPort + ". On the same PC use 127.0.0.1; on a home network, the host's 192.168... address; across the internet, a Tailscale or ZeroTier address (or forward UDP port " + UdpTransport.DefaultPort + ").";

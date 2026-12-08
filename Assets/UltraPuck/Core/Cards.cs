@@ -44,6 +44,13 @@ namespace UltraPuck.Core
         public bool TextBoxes;
         /// <summary>A thin dark outline round each piece of the card's text (easier to read), display only: "textOutline": true.</summary>
         public bool TextOutline;
+        /// <summary>A soft dark shadow under each line of the card's text, display only: on unless "softShadow": false.</summary>
+        public bool SoftShadow = true;
+        /// <summary>A soft dark glow behind the card's words, fading out with no edge, display only: "shadowPool": true.</summary>
+        public bool ShadowPool;
+        /// <summary>How the note (the words under the rows) lines up, display only: "textAlign": "left" (the default), "center" or "right". ("Press … to use." always sits in the middle.)</summary>
+        public string TextAlign = "left";
+        public static readonly string[] AlignNames = { "left", "center", "right" };
         /// <summary>
         /// A chaos card: it changes the arena for everyone (both teams), not just its holder. Its face glitches out
         /// (CardScreen.ChaosGlitch, display only): "chaos": true.
@@ -86,7 +93,7 @@ namespace UltraPuck.Core
     ///                "stats": { "MoveSpeed": "x1.15" } } ] }
     /// </code>
     /// Stat values: "x1.5" multiplies, "/1.6" divides, "+1" or "-0.5" adds. Prefix a stat with "Opponent" to change
-    /// the other team's instead. Face value markup: [good]...[/], [bad]...[/], [note]...[/], [gold]...[/].
+    /// the other team's instead. Face value markup: [good]...[/], [bad]...[/], [note]...[/], [gold]...[/], also [blue] [cyan] [purple] [pink] [orange] [yellow] [white] and [#RRGGBB] (CardScreen.TextColours); moving effects [rainbow], [glow] / [glow pink] / [glow #RRGGBB], [glow rainbow].
     /// Cards that need new mechanics (not just numbers) are added in code later.
     /// </summary>
     public sealed class CardLibrary
@@ -135,6 +142,8 @@ namespace UltraPuck.Core
                     Glare = !(Json.Get(o, "glare") is bool) || (bool)Json.Get(o, "glare"),
                     TextBoxes = Json.Get(o, "textBoxes") is bool && (bool)Json.Get(o, "textBoxes"),
                     TextOutline = Json.Get(o, "textOutline") is bool && (bool)Json.Get(o, "textOutline"),
+                    SoftShadow = !(Json.Get(o, "softShadow") is bool) || (bool)Json.Get(o, "softShadow"),
+                    ShadowPool = Json.Get(o, "shadowPool") is bool && (bool)Json.Get(o, "shadowPool"),
                     Chaos = Json.Get(o, "chaos") is bool && (bool)Json.Get(o, "chaos"),
                     Stacks = Json.Get(o, "stacks") is bool && (bool)Json.Get(o, "stacks"),
                     PureBlack = Json.Get(o, "pureBlack") is bool && (bool)Json.Get(o, "pureBlack"),
@@ -152,6 +161,13 @@ namespace UltraPuck.Core
                     finish = finish.ToLowerInvariant();
                     if (Array.IndexOf(CardDef.FinishNames, finish) < 0) throw new FormatException(what + ": finish must be one of " + string.Join(", ", CardDef.FinishNames));
                     c.Finish = finish;
+                }
+                var align = Json.Str(Json.Get(o, "textAlign"), null);
+                if (!string.IsNullOrEmpty(align))
+                {
+                    align = align.ToLowerInvariant();
+                    if (Array.IndexOf(CardDef.AlignNames, align) < 0) throw new FormatException(what + ": textAlign must be left, center or right");
+                    c.TextAlign = align;
                 }
                 if (c.Art == null) c.Art = c.Id;
                 if (Json.Get(o, "face") != null)

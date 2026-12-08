@@ -375,6 +375,8 @@ namespace UltraPuck.Game
                     _rows.Add(Switch("Puck trail", () => Settings.PuckTrail, v => Settings.PuckTrail = v));
                     _rows.Add(Switch("Puck glow", () => Settings.PuckGlow, v => Settings.PuckGlow = v, "A bright glow round the puck, so it's easier to see."));
                     _rows.Add(Switch("Puck ping", () => Settings.PuckPing, v => Settings.PuckPing = v, "A ring spreads out from the puck now and then, so it's easier to see."));
+                    _rows.Add(Switch("Bigger card text", () => Settings.BiggerCardText, v => Settings.BiggerCardText = v,
+                        "Bigger words on the power-up cards (their pictures a little smaller to make room)."));
                     _rows.Add(Slider("Aim line", () => Settings.AimLine, v => Settings.AimLine = v,
                         v => v < 0.01f ? "Off" : Mathf.RoundToInt(v * 100f) + "%",
                         "How long the shot aim line is while you have the puck. 100% is the original length."));
@@ -1804,7 +1806,7 @@ namespace UltraPuck.Game
                 var area = new Rect(right.x - Ui.ArrowInset, r.y, r.xMax - right.x + Ui.ArrowInset, r.height);
                 Ui.StepArrows(area, new Color(col.r, col.g, col.b, col.a * 0.75f));
                 Ui.Label(area, row.Value(), Ui.Font(18, focused, TextAnchor.MiddleCenter), col);
-                if (clicked) { var d = mouse.x < right.center.x ? -1 : 1; row.Step(d); Sound.Step(d); }
+                if (clicked) { var d = mouse.x < area.center.x ? -1 : 1; row.Step(d); Sound.Step(d); } // (halfway between the arrows)
             }
             else if (row.Value != null)
             {

@@ -199,7 +199,7 @@ namespace UltraPuck.Core
         /// laid (so each later bit lasts a little longer). How much it slows per copy, how wide it is, and how far
         /// apart its points are.
         /// </summary>
-        public Fix IceTime = Fix.FromInt(3), IceLife = Fix.FromInt(15), IceMeltPace = Fix.One, IceBoost = Fix.Ratio(6, 10), IceSlow = Fix.Ratio(1, 10), IceRadius = Fix.Ratio(9, 10), IceSpacing = Fix.Ratio(2, 5);
+        public Fix IceTime = Fix.FromInt(3), IceLife = Fix.FromInt(12), IceMeltPace = Fix.One, IceBoost = Fix.Ratio(6, 10), IceSlow = Fix.Ratio(3, 10), IceRadius = Fix.Ratio(9, 10), IceSpacing = Fix.Ratio(2, 5);
         /// <summary>A pass caught by a teammate carries them on: this share of the puck's speed, up to the most.</summary>
         public Fix PassBoost = Fix.Ratio(3, 20), PassBoostMax = Fix.FromInt(6);
         /// <summary>

@@ -118,6 +118,19 @@ namespace UltraPuck.Game
         /// <summary>Screenshots: 0 / 1 shows the wedge outline off / on without saving anything (-1: the player's own setting).</summary>
         public static int ShotWedgeOutline = -1;
 
+        /// <summary>
+        /// Bigger card text (Graphics > Visibility): the card picture a little smaller and higher, so every line of text
+        /// under it can be about 18% bigger (a long name still shrinks to fit). Display only. On by default.
+        /// </summary>
+        public static bool BiggerCardText
+        {
+            get { if (ShotBiggerCardText >= 0) return ShotBiggerCardText == 1; if (_biggerCardText < 0) _biggerCardText = PlayerPrefs.GetInt("bigger_card_text", 1) != 0 ? 1 : 0; return _biggerCardText == 1; }
+            set { _biggerCardText = value ? 1 : 0; PlayerPrefs.SetInt("bigger_card_text", _biggerCardText); }
+        }
+        private static int _biggerCardText = -1;
+        /// <summary>Screenshots: 0 / 1 shows the card text normal / bigger without saving anything (-1: the player's own setting).</summary>
+        public static int ShotBiggerCardText = -1;
+
         /// <summary>Online: see (and download) the host's custom arena. On by default.</summary>
         public static bool OtherArenas
         {

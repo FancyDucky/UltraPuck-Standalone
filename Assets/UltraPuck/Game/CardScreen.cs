@@ -2847,6 +2847,7 @@ namespace UltraPuck.Game
             var ready = Time.unscaledTime - _stageAt > 0.4f;
             if (ready && m.Back) { BrowseClose(); return; }
             if (ready && m.Tab != 0) Resort(m.Tab);
+            LookKeys(ready);
             if (m.X != 0 || m.Y != 0) _mouseOff = false; // the keyboard / a controller: the focused card is raised again
             if (m.X != 0) SetFocus(Mathf.Clamp(_focus + m.X, 0, EditCount - 1));
             if (m.Y != 0)
@@ -2962,7 +2963,142 @@ namespace UltraPuck.Game
                 Ui.Box(new Rect(track.x, track.y + (track.height - thumbH) * at, track.width, thumbH), new Color(1f, 1f, 1f, 0.6f), 3f);
             }
             var gold = new Color(1f, 0.92f, 0.6f, 0.95f);
-            SideHints(null, 1f, (focusName, gold), (focusPicks, gold), ("{nav}   Card", HintColor), ("{tabs}   Sort", HintColor), ("{back}   Back", HintColor));
+            SideHints(null, 1f, (focusName, gold), (focusPicks, gold), ("{nav}   Card", HintColor), ("{tabs}   Sort", HintColor), ("{back}   Back", HintColor),
+                ("1   Bigger card text: " + (Settings.BiggerCardText ? "On" : "Off"), HintColor), ("2   Behind the words: " + LookFxNames[LookFx], HintColor));
+        }
+
+        // ------------------------------------------------------------------ card look tests (the card list: keys 1 and 2)
+        // Key 1 is the Bigger card text setting (Settings > Visibility): the picture a little smaller and higher, every
+        // line of text about 18% bigger.
+
+        /// <summary>
+        /// Card look test, for this session only (not saved; every card pick uses it too): how the card's finish is
+        /// kept off the words. 0 the card's own (its file's "softShadow", on unless false, and "shadowPool"), 1 Quiet Zone
+        /// (no finish under the picture), 2 Shadow Pool (a soft dark glow behind the words), 3 Soft Shadow (a wide soft
+        /// shadow under each line), 4 Faded Finish (the finish at about a fifth under the picture), 5 Shine on the Art
+        /// (no finish on the body at all: the picture and frame keep theirs), 6 Heavier Type (bolder, whiter words),
+        /// 7 Faded + Soft Shadow.
+        /// </summary>
+        public static int LookFx;
+        public static readonly string[] LookFxNames = { "Card's own", "Quiet Zone", "Shadow Pool", "Soft Shadow", "Faded Finish", "Shine on the Art", "Heavier Type", "Faded + Soft Shadow" };
+
+        /// <summary>The picture's size and height on the card being built (Bigger text moves it).</summary>
+        private float _artSize = 2.02f, _artY = 0.6f;
+
+        /// <summary>The card list: 1 = next text size, 2 = next way of keeping the finish off the words (Shift+2 back).</summary>
+        private void LookKeys(bool ready)
+        {
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (!ready || kb == null) return;
+            var one = kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame;
+            var two = kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame;
+            if (!one && !two) return;
+            if (one) Settings.BiggerCardText = !Settings.BiggerCardText;
+            else LookFx = (LookFx + (kb.shiftKey.isPressed ? -1 : 1) + LookFxNames.Length) % LookFxNames.Length;
+            Debug.Log("Ultra Puck: card look test: bigger card text " + Settings.BiggerCardText + ", behind the words " + LookFxNames[LookFx]);
+            Sound.Move();
+            RebuildBrowser();
+        }
+
+        /// <summary>
+        /// Every card on screen made again in place, where it is now (the card file was saved while the game runs:
+        /// <see cref="GameRunner"/> copies the new words and looks onto the cards, then calls this).
+        /// </summary>
+        public void Remake()
+        {
+            for (var k = 0; k < _cards.Count; k++) _cards[k] = Remade(_cards[k]);
+            foreach (var m in _minis) m.V = Remade(m.V);
+        }
+
+        private CardView Remade(CardView old)
+        {
+            if (old == null || old.Def == null || old.Root == null) return old;
+            var v = Build(old.Def, old.Index);
+            v.BeamReach = old.BeamReach; v.Home = old.Home; v.Pos = old.Pos; v.PosVel = old.PosVel; v.Rot = old.Rot; v.RotVel = old.RotVel;
+            v.Scale = old.Scale; v.ScaleVel = old.ScaleVel; v.Size = old.Size; v.Fan = old.Fan; v.Order = old.Order; v.Corner = old.Corner;
+            v.Landed = old.Landed; v.Dealt = old.Dealt; v.Delay = old.Delay; v.VeilA = old.VeilA; v.GlowTarget = old.GlowTarget; v.GlowBoost = old.GlowBoost;
+            v.Root.localPosition = old.Root.localPosition; v.Root.localRotation = old.Root.localRotation; v.Root.localScale = old.Root.localScale;
+            foreach (var m in _motes) if (m.Card == old) m.Card = v;
+            Destroy(old.Root.gameObject); Destroy(old.Shadow.gameObject);
+            return v;
+        }
+
+        /// <summary>The card list's cards made again in place (a new card look), where they are now.</summary>
+        public void RebuildBrowser()
+        {
+            if (!_browse || _browseLib == null) return;
+            for (var p = 0; p < _cards.Count && p < _order.Count; p++)
+            {
+                var old = _cards[p];
+                var v = Build(_browseLib.Cards[_order[p]], p);
+                v.BeamReach = old.BeamReach; v.Home = old.Home; v.Pos = old.Pos; v.Rot = old.Rot; v.Scale = old.Scale;
+                v.Size = old.Size; v.Fan = old.Fan; v.Order = old.Order; v.Landed = old.Landed; v.Dealt = old.Dealt; v.Delay = 0f;
+                v.Root.localPosition = old.Root.localPosition; v.Root.localRotation = old.Root.localRotation; v.Root.localScale = old.Root.localScale;
+                Destroy(old.Root.gameObject); Destroy(old.Shadow.gameObject);
+                _cards[p] = v;
+            }
+        }
+
+        /// <summary>A built card's text changed for Bigger card text, the Shadow Pool and the Heavier type look test.</summary>
+        private void LookTests(CardView v, float artBottom, bool shadowPool)
+        {
+            var texts = new List<TextMesh>();
+            foreach (var r in v.Texts)
+            {
+                var tm = r.GetComponent<TextMesh>();
+                if (tm != null && !v.Motes.Contains(tm)) texts.Add(tm);
+            }
+            if (Settings.BiggerCardText)
+            {
+                // everything under today's picture (from y -0.44 down) grows by k, from just under the new one (the name clear of it)
+                const float k = 1.18f, from = -0.44f;
+                var to = artBottom - 0.05f;
+                Vector3 Move(Vector3 p) => new Vector3(p.x * 1.1f, to + (p.y - from) * k, p.z);
+                foreach (var tm in texts) { tm.characterSize *= k; tm.transform.localPosition = Move(tm.transform.localPosition); }
+                var rule = v.Tilt.Find("Rule");
+                if (rule != null) { rule.localPosition = Move(rule.localPosition); rule.localScale = Vector3.Scale(rule.localScale, new Vector3(1.1f, 1.2f, 1f)); }
+                if (v.PromptIcon != null)
+                {
+                    var t = v.PromptIcon.transform;
+                    t.localPosition = Move(t.localPosition);
+                    t.localScale *= k;
+                }
+            }
+            if (LookFx == 6)
+                foreach (var tm in texts) { tm.fontStyle = FontStyle.Bold; tm.color = Color.Lerp(tm.color, Color.white, 0.6f); }
+            if (shadowPool)
+            {
+                // a soft dark glow behind the words, fading out with no edge (from just over the picture's foot to the card's)
+                float top = artBottom + 0.12f, bottom = -1.75f;
+                var pool = Part(v, "Pool", new Vector2(2.5f, top - bottom), new Vector3(0f, (top + bottom) * 0.5f, -0.0045f), 1, 0.3f);
+                pool.SetColor("_Color", new Color(0.02f, 0.02f, 0.03f, 0.8f));
+                pool.SetFloat("_Shadow", 0.65f);
+            }
+        }
+
+        /// <summary>Soft Shadow look test: each line of text gets a wide, soft, slightly dropped shadow (two rings of faint dark copies).</summary>
+        private void SoftShadows(CardView v)
+        {
+            foreach (var t in new List<Renderer>(v.Texts))
+            {
+                var src = t.GetComponent<TextMesh>();
+                if (src == null || v.Motes.Contains(src)) continue;
+                var ol = new TextOutline { Src = src };
+                var w = Mathf.Clamp(src.characterSize * src.fontSize * 0.0055f, 0.0045f, 0.015f);
+                for (var ring = 1; ring <= 2; ring++)
+                    for (var k = 0; k < 6; k++)
+                    {
+                        var ang = (k + ring * 0.5f) * Mathf.PI / 3f;
+                        var rr = w * ring;
+                        var at = src.transform.localPosition + new Vector3(Mathf.Cos(ang) * rr, Mathf.Sin(ang) * rr - w * 0.7f, 0.0003f);
+                        var copy = Text(v, "", at, src.fontSize, src.characterSize, new Color(0f, 0f, 0f, ring == 1 ? 0.32f : 0.16f), src.fontStyle, src.anchor, ol.Rs);
+                        copy.alignment = src.alignment;
+                        copy.lineSpacing = src.lineSpacing;
+                        ol.Copies.Add(copy);
+                    }
+                ol.Sync();
+                v.Outlines.Add(ol);
+            }
         }
 
         // ------------------------------------------------------------------ building a card
@@ -3012,8 +3148,9 @@ namespace UltraPuck.Game
 
             public void Sync()
             {
-                if (Src.text == _was) return;
+                if (Src.text == _was && (Copies.Count == 0 || Copies[0].characterSize == Src.characterSize)) return;
                 _was = Src.text;
+                foreach (var c in Copies) c.characterSize = Src.characterSize; // (a name shrunk to fit)
                 var plain = Colours.Replace(Src.text, ""); // its own colour tags would show through the outline's black
                 foreach (var c in Copies) c.text = plain;
             }
@@ -3021,6 +3158,9 @@ namespace UltraPuck.Game
 
         private sealed class CardView
         {
+            /// <summary>The card it shows, and the number it was built with (so <see cref="Remake"/> can build it again).</summary>
+            public CardDef Def;
+            public int Index;
             public Transform Root, Tilt;
             public Vector3 Home, Pos, PosVel, Rot, RotVel;
             /// <summary>Tilt along the fan when more than three are offered (degrees).</summary>
@@ -3066,6 +3206,22 @@ namespace UltraPuck.Game
             /// <summary>"textBoxes" cards: a snug black box behind each piece of text.</summary>
             public readonly List<TextBox> TextBoxes = new List<TextBox>();
             public readonly List<TextOutline> Outlines = new List<TextOutline>();
+            /// <summary>Text with [rainbow] / [glow] in it, animated while the front is showing.</summary>
+            public readonly List<FancyText> Fancy = new List<FancyText>();
+            /// <summary>The card's name, made smaller once laid out if it's wider than the card (<see cref="FitTitle"/>).</summary>
+            public TextMesh Title;
+            public bool TitleFitted;
+
+            /// <summary>A long name (Quick Recharge with Bigger card text) shrinks to fit inside the frame. Its size is only known once laid out.</summary>
+            private void FitTitle()
+            {
+                if (TitleFitted || Title == null) return;
+                var w = Title.GetComponent<Renderer>().localBounds.size.x;
+                if (w < 0.001f) return;
+                TitleFitted = true;
+                const float most = 2.0f; // inside the frame, a little clear of it
+                if (w > most) Title.characterSize *= most / w;
+            }
             public float SweepAt = -10f, NextSweep, GlowBoost, GlowTarget, MoteTimer;
             public bool Landed;
             /// <summary>Has left the deck (its deal sound has played).</summary>
@@ -3097,6 +3253,8 @@ namespace UltraPuck.Game
                 var front = Vector3.Dot(Tilt.forward, cam.transform.forward) > 0f;
                 for (var k = 0; k < Front.Count; k++) { Front[k].enabled = front; Front[k].sortingOrder = order + FrontOrder[k]; }
                 foreach (var r in Texts) { r.enabled = front; r.sortingOrder = order + 5; }
+                FitTitle();
+                foreach (var f in Fancy) { if (front) f.Animate(Time.unscaledTime); foreach (var r in f.Rs) { r.enabled = front; r.sortingOrder = order + 4; } }
                 foreach (var o in Outlines) { o.Sync(); foreach (var r in o.Rs) { r.enabled = front; r.sortingOrder = order + 4; } } // over any text box (3), under the text
                 foreach (var r in Back) { r.enabled = !front; r.sortingOrder = order + 1; }
                 foreach (var r in BackTexts) { r.enabled = !front; r.sortingOrder = order + 5; }
@@ -3148,7 +3306,7 @@ namespace UltraPuck.Game
 
         private CardView Build(CardDef def, int index)
         {
-            var v = new CardView { Phase = index * 2.1f + Random.value };
+            var v = new CardView { Phase = index * 2.1f + Random.value, Def = def, Index = index };
             v.Root = new GameObject("Card " + def.Name).transform;
             v.Root.SetParent(_root, false);
             v.Tilt = new GameObject("Tilt").transform;
@@ -3211,8 +3369,21 @@ namespace UltraPuck.Game
             body.SetFloat("_SweepStrength", 0f); // no timed shine sweep (the owner preferred without it)
             v.BodyMat = body;
 
-            // the picture
-            var art = Part(v, "Art", new Vector2(2.02f, 2.02f), new Vector3(0f, 0.6f, -0.003f), 1, 0.12f);
+            // the picture (Bigger text, a card look test: a little smaller and higher, so the words get more room)
+            var bigText = Settings.BiggerCardText;
+            _artSize = bigText ? 1.8f : 2.02f;
+            _artY = bigText ? 0.72f : 0.6f;
+            var artBottom = _artY - _artSize * 0.5f;
+            // card look tests: the finish kept off the words (from just under the picture down), see Card.shader _Calm
+            var calm = LookFx == 1 || LookFx == 5 ? 1f : LookFx == 4 || LookFx == 7 ? 0.78f : 0f;
+            body.SetFloat("_Calm", calm);
+            body.SetFloat("_CalmY", LookFx == 5 ? 2f : (artBottom + 1.75f) / 3.5f - 0.01f);
+            // the card's own text looks (the card file; the look tests can stand in for them)
+            var softShadow = LookFx == 0 ? def.SoftShadow : LookFx == 3 || LookFx == 7;
+            var shadowPool = LookFx == 0 ? def.ShadowPool : LookFx == 2;
+            // a soft shadow under a moving glare streak looks like dark smudges: the glare stays off the words
+            body.SetFloat("_GlareCalm", softShadow ? 1f : 0f);
+            var art = Part(v, "Art", new Vector2(_artSize, _artSize), new Vector3(0f, _artY, -0.003f), 1, 0.12f);
             art.SetTexture("_MainTex", Art(def.Art));
             art.SetFloat("_Border", 0.018f);
             art.SetColor("_BorderColor", new Color(0f, 0f, 0f, 1f));
@@ -3246,11 +3417,17 @@ namespace UltraPuck.Game
             // a flavour on more than one line ("\n" in it): the title moves up and the rule down to make room
             var flavorLines = hasFlavor ? def.Flavor.Split('\n').Length : 0;
             var extra = Mathf.Max(0, flavorLines - 1) * 0.14f;
-            Text(v, def.Name, new Vector3(0f, (hasFlavor ? -0.54f : -0.66f) + extra * 0.4f, -0.006f), 170, 0.0158f, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter, v.Texts);
+            v.Title = Text(v, def.Name, new Vector3(0f, (hasFlavor ? -0.54f : -0.66f) + extra * 0.4f, -0.006f), 170, 0.0158f, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter, v.Texts);
             if (hasFlavor)
                 Text(v, Markup(def.Flavor), new Vector3(0f, -0.76f - extra * 0.35f, -0.006f), 110, 0.0094f, new Color(0.78f, 0.78f, 0.82f), FontStyle.Normal, TextAnchor.MiddleCenter, v.Texts);
             var ruleY = (hasFlavor ? -0.88f : -0.87f) - extra * 0.75f;
-            var rule = Part(v, "Rule", new Vector2(1.55f, 0.022f), new Vector3(0f, ruleY, -0.005f), 2, 0f);
+            // under the flavour, everything lines up with the picture's edges (like the card editor's preview):
+            // the rule as wide as it, the rows' labels on its left edge and values on its right, the note from its
+            // left edge. (Bigger card text spreads x by 1.1 afterwards, in LookTests: allowed for here.)
+            var spread = bigText ? 1.1f : 1f;
+            var edge = (_artSize * 0.5f - 0.02f) / spread;
+            var noteWrap = bigText ? 33 : 43;
+            var rule = Part(v, "Rule", new Vector2(2f * edge, 0.022f), new Vector3(0f, ruleY, -0.005f), 2, 0f);
             rule.SetColor("_Color", new Color(accent.r, accent.g, accent.b, 0.85f));
             rule.SetColor("_Color2", new Color(accent.r, accent.g, accent.b, 0.85f));
             rule.SetFloat("_Glare", 0f);
@@ -3263,12 +3440,12 @@ namespace UltraPuck.Game
                 // wouldn't fit above the card's bottom edge
                 if (!string.IsNullOrEmpty(def.Text))
                 {
-                    var lines = NoteLines(def.Text, NoteWrap);
+                    var lines = NoteLines(def.Text, noteWrap);
                     var need = lines * NoteFont * NoteChar * 0.145f + 0.05f;
                     var fit = (y - 0.02f - need - NoteBottom) / rows;
                     step = Mathf.Clamp(Mathf.Min(step, fit), 0.105f, step);
                 }
-                const float xL = -0.78f, xR = 0.78f;
+                float xL = -edge, xR = edge;
                 var font = rows >= 5 ? 100 : 112;
                 var ch = rows >= 5 ? 0.0084f : 0.0092f;
                 for (var i = 0; i < rows; i++)
@@ -3279,10 +3456,11 @@ namespace UltraPuck.Game
                     y -= step;
                 }
                 if (!string.IsNullOrEmpty(def.Text))
-                    Footnote(v, def.Text, y - 0.02f, NoteFont, NoteChar, new Color(0.84f, 0.84f, 0.88f), NoteWrap);
+                    Footnote(v, def.Text, def.TextAlign, edge, y - 0.02f, NoteFont, NoteChar, new Color(0.84f, 0.84f, 0.88f), noteWrap);
             }
             else if (!string.IsNullOrEmpty(def.Text))
-                Footnote(v, def.Text, -0.95f, 120, 0.0099f, new Color(0.88f, 0.88f, 0.9f));
+                Footnote(v, def.Text, def.TextAlign, edge, ruleY - 0.08f, NoteFont, NoteChar, new Color(0.88f, 0.88f, 0.9f), noteWrap); // (no rows: the note's own size, like the preview)
+            LookTests(v, artBottom, shadowPool);
 
             // "textBoxes": a black box behind each piece of text, just around the words (easier to read over a busy
             // finish like starfield)
@@ -3317,6 +3495,8 @@ namespace UltraPuck.Game
                     ol.Sync();
                     v.Outlines.Add(ol);
                 }
+            if (softShadow) SoftShadows(v);
+            FancyTexts(v);
 
             // a veil to dim it (over everything on the front)
             var veil = Part(v, "Veil", new Vector2(2.5f, 3.5f), new Vector3(0f, 0f, -0.012f), 8, 0.17f);
@@ -3353,12 +3533,12 @@ namespace UltraPuck.Game
             if (_chaosShader == null) { Destroy(go); return; }
             var m = new Material(_chaosShader);
             m.SetTexture("_MainTex", Art(def.Art));
-            m.SetVector("_ArtRect", new Vector4(0f, 0.6f, 1.01f, 1.01f));
+            m.SetVector("_ArtRect", new Vector4(0f, _artY, _artSize * 0.5f, _artSize * 0.5f));
             m.SetVector("_Card", new Vector4(2.5f, 3.5f, 0.17f, 0.075f));
             m.SetColor("_BorderColor", accent);
             m.SetColor("_BodyColor", def.PureBlack ? Color.black : new Color(0.12f, 0.12f, 0.13f));
             // from just under the picture to the frame's inner edge: the name, flavour, rule, rows and note
-            m.SetVector("_TextRect", new Vector4(-1.145f, -1.675f, 1.145f, -0.425f));
+            m.SetVector("_TextRect", new Vector4(-1.145f, -1.675f, 1.145f, _artY - _artSize * 0.5f - 0.015f));
             m.SetVector("_Size", new Vector4(size.x, size.y, 0f, 0f));
             m.SetFloat("_Amt", 1f);
             m.SetFloat("_Seed", v.Phase);
@@ -3591,8 +3771,8 @@ namespace UltraPuck.Game
         /// Footnote under the face rows. If the text has {utility} (or another action), draws "Press [button] to activate"
         /// with a Kenney icon that follows the device in use; any other words stay as normal text.
         /// </summary>
-        // the note under a card's stat rows: size, and characters a line
-        private const int NoteFont = 108, NoteWrap = 30;
+        // the note under a card's stat rows: its size (characters a line: Build, from the picture's width)
+        private const int NoteFont = 108;
         private const float NoteChar = 0.0089f, NoteBottom = -1.66f;
 
         /// <summary>How many lines a note takes (its words wrapped, plus the "Press [button] to use." line if it has one).</summary>
@@ -3609,12 +3789,15 @@ namespace UltraPuck.Game
             return lines + (action != null ? 1 : 0);
         }
 
-        private void Footnote(CardView v, string raw, float y, int fontSize, float charSize, Color colour, int wrap = 34)
+        private void Footnote(CardView v, string raw, string align, float edge, float y, int fontSize, float charSize, Color colour, int wrap)
         {
+            // the card's "textAlign": from the picture's left edge (the default), its middle or its right edge
+            var x = align == "center" ? 0f : align == "right" ? edge : -edge;
+            var anchor = align == "center" ? TextAnchor.UpperCenter : align == "right" ? TextAnchor.UpperRight : TextAnchor.UpperLeft;
             var action = ActionIn(raw);
             if (action == null)
             {
-                Text(v, Wrap(Markup(raw), wrap), new Vector3(0f, y, -0.006f), fontSize, charSize, colour, FontStyle.Normal, TextAnchor.UpperCenter, v.Texts);
+                Text(v, Wrap(Markup(raw), wrap), new Vector3(x, y, -0.006f), fontSize, charSize, colour, FontStyle.Normal, anchor, v.Texts);
                 return;
             }
             // words before "Press {…}" (a description) go above it, wrapped like any footnote
@@ -3623,10 +3806,10 @@ namespace UltraPuck.Game
             if (before.Length > 0)
             {
                 var wrapped = Wrap(Markup(before), wrap);
-                Text(v, wrapped, new Vector3(0f, y, -0.006f), fontSize, charSize, colour, FontStyle.Normal, TextAnchor.UpperCenter, v.Texts);
+                Text(v, wrapped, new Vector3(x, y, -0.006f), fontSize, charSize, colour, FontStyle.Normal, anchor, v.Texts);
                 y -= wrapped.Split((char)10).Length * fontSize * charSize * 0.145f + 0.03f;
             }
-            // "Press" [icon] "to use." — tight gaps so the glyph sits with the words
+            // "Press" [icon] "to use." in the middle — tight gaps so the glyph sits with the words
             const float icon = 0.18f, gap = 0.02f;
             var mid = y - 0.02f;
             Text(v, "Press", new Vector3(-(icon * 0.5f + gap), mid, -0.006f), fontSize, charSize, colour, FontStyle.Normal, TextAnchor.MiddleRight, v.Texts);
@@ -3676,15 +3859,174 @@ namespace UltraPuck.Game
             v.PromptMat.color = Color.white;
         }
 
-        /// <summary>Card markup to colours: [good] green, [bad] red, [note] grey, [gold] bright gold (big buffs).</summary>
-        private static string Markup(string s)
+        /// <summary>Card text colours by name: [good] green, [bad] red, [note] grey, [gold] bright gold (big buffs),
+        /// then plain colours. Keep in step with COLOURS in Tools/card_editor.html.</summary>
+        public static readonly (string Name, string Hex)[] TextColours =
         {
-            return (s ?? "")
-                .Replace("[good]", "<color=#7BE38A>")
-                .Replace("[bad]", "<color=#FF7A7A>")
-                .Replace("[note]", "<color=#A0A0A8>")
-                .Replace("[gold]", "<color=#FFD24D>")
-                .Replace("[/]", "</color>");
+            ("good", "7BE38A"), ("bad", "FF7A7A"), ("note", "A0A0A8"), ("gold", "FFD24D"),
+            ("blue", "6FB8FF"), ("cyan", "5CE1E6"), ("purple", "B98CFF"), ("pink", "FF8AD8"),
+            ("orange", "FFA24D"), ("yellow", "FFF07A"), ("white", "FFFFFF"),
+        };
+
+        private static readonly System.Text.RegularExpressions.Regex HexTag =
+            new System.Text.RegularExpressions.Regex(@"\[#([0-9A-Fa-f]{6})\]");
+
+        private static readonly System.Text.RegularExpressions.Regex EffectTag =
+            new System.Text.RegularExpressions.Regex(@"\[(rainbow glow|glow rainbow|rainbow|glow)(?: ([a-z]+|#[0-9A-Fa-f]{6}))?\]");
+
+        /// <summary>
+        /// Card markup to colours: [name]...[/] for a name in <see cref="TextColours"/>, or [#RRGGBB]...[/].
+        /// Moving effects for big stats: [rainbow] (hues flowing along the letters), [glow] (a pulsing gold halo;
+        /// [glow pink] / [glow #FF5500] another colour) and [glow rainbow] (both). They come out as colour tags whose
+        /// alpha marks the effect (<see cref="FancyText"/> animates them): FE rainbow, FD glow, FC both.
+        /// </summary>
+        public static string Markup(string s)
+        {
+            s = EffectTag.Replace(s ?? "", m =>
+            {
+                var kind = m.Groups[1].Value;
+                if (kind != "glow") return "<color=#FF8A8A" + (kind == "rainbow" ? "FE" : "FC") + ">";
+                var hex = "FFD24D";
+                var c = m.Groups[2].Value;
+                if (c.StartsWith("#")) hex = c.Substring(1).ToUpperInvariant();
+                else if (c == "rainbow") return "<color=#FF8A8AFC>";
+                else if (c.Length > 0) foreach (var (name, h) in TextColours) if (name == c) hex = h;
+                return "<color=#" + hex + "FD>";
+            });
+            var sb = new System.Text.StringBuilder(s);
+            foreach (var (name, hex) in TextColours) sb.Replace("[" + name + "]", "<color=#" + hex + ">");
+            sb.Replace("[/]", "</color>");
+            return HexTag.Replace(sb.ToString(), "<color=#$1>");
+        }
+
+        /// <summary>
+        /// A piece of card text with [rainbow] / [glow] in it: redrawn each frame from its marked-up source, rainbow
+        /// letters a hue each (flowing along), glow letters copied in their glow colour round about (two soft rings,
+        /// pulsing) with every other letter see-through in the copies, so the halo sits only behind the glowing words.
+        /// </summary>
+        private sealed class FancyText
+        {
+            public TextMesh Tm;
+            public string Source;
+            public readonly List<TextMesh> Glows = new List<TextMesh>();
+            public readonly List<Renderer> Rs = new List<Renderer>();
+            public float Phase;
+
+            public static bool Has(string s) => s != null && (s.Contains("FE>") || s.Contains("FD>") || s.Contains("FC>"));
+
+            /// <summary>The text to show at time <paramref name="t"/>, and (glow != null) its glow copy at alpha <paramref name="glowA"/>.</summary>
+            public static string Render(string src, float t, float glowA, System.Text.StringBuilder glow, float bright = 0f)
+            {
+                var main = new System.Text.StringBuilder(src.Length * 2);
+                // stack of open colour tags: rgb (or null = the text's own colour), rainbow?, glow colour (null none, "" rainbow)
+                var stack = new List<(string Rgb, bool Rainbow, string Glow)>();
+                var letter = 0;
+                string mainOpen = null, glowOpen = null;
+                void Put(System.Text.StringBuilder sb, ref string open, string colour, char ch)
+                {
+                    if (colour != open)
+                    {
+                        if (open != null) sb.Append("</color>");
+                        if (colour != null) sb.Append("<color=#").Append(colour).Append('>');
+                        open = colour;
+                    }
+                    sb.Append(ch);
+                }
+                for (var i = 0; i < src.Length; i++)
+                {
+                    if (src[i] == '<')
+                    {
+                        var end = src.IndexOf('>', i);
+                        if (end > i)
+                        {
+                            var tag = src.Substring(i + 1, end - i - 1);
+                            if (tag == "/color") { if (stack.Count > 0) stack.RemoveAt(stack.Count - 1); i = end; continue; }
+                            if (tag.StartsWith("color=#"))
+                            {
+                                var hex = tag.Substring(7);
+                                var mark = hex.Length == 8 ? hex.Substring(6) : "";
+                                var rgb = hex.Substring(0, Mathf.Min(6, hex.Length));
+                                var under = stack.Count > 0 ? stack[stack.Count - 1].Glow : null;
+                                stack.Add(mark == "FE" ? (null, true, under)
+                                        : mark == "FC" ? (null, true, "")
+                                        : mark == "FD" ? (rgb, false, rgb)
+                                        : (rgb, false, under));
+                                i = end; continue;
+                            }
+                        }
+                    }
+                    var ch = src[i];
+                    var top = stack.Count > 0 ? stack[stack.Count - 1] : (null, false, null);
+                    var blank = ch == ' ' || ch == '\n';
+                    var hue = Mathf.Repeat(t * 0.35f - letter * 0.075f, 1f);
+                    string colour = top.Rainbow ? (blank ? mainOpen : ColorUtility.ToHtmlStringRGB(Color.HSVToRGB(hue, 0.5f - 0.2f * bright * (top.Glow != null ? 1f : 0f), 1f))) : top.Rgb;
+                    // glowing words brighten a little as the glow swells
+                    if (!top.Rainbow && top.Glow != null && top.Rgb == top.Glow && bright > 0.01f && ColorUtility.TryParseHtmlString("#" + top.Rgb, out var gc))
+                        colour = ColorUtility.ToHtmlStringRGB(Color.Lerp(gc, Color.white, 0.3f * bright));
+                    Put(main, ref mainOpen, colour, ch);
+                    if (glow != null)
+                    {
+                        var a = ((int)(Mathf.Clamp01(glowA) * 255f)).ToString("X2");
+                        string g = top.Glow == null ? "00000000"
+                                 : top.Glow == "" ? (blank ? glowOpen : ColorUtility.ToHtmlStringRGB(Color.HSVToRGB(hue, 0.85f, 1f)) + a)
+                                 : top.Glow + a;
+                        Put(glow, ref glowOpen, g, ch);
+                    }
+                    if (!blank) letter++;
+                }
+                if (mainOpen != null) main.Append("</color>");
+                if (glow != null && glowOpen != null) glow.Append("</color>");
+                return main.ToString();
+            }
+
+            public void Animate(float now)
+            {
+                var t = now + Phase;
+                var pulse = 0.5f + 0.5f * Mathf.Sin(t * 3.2f);
+                if (Glows.Count == 0) { Tm.text = Render(Source, t, 0f, null); return; }
+                for (var ring = 0; ring < 3; ring++)
+                {
+                    var sb = new System.Text.StringBuilder(Source.Length * 3);
+                    var text = Render(Source, t, ring == 0 ? 0.5f + 0.3f * pulse : ring == 1 ? 0.26f + 0.16f * pulse : 0.12f + 0.1f * pulse, sb, pulse);
+                    if (ring == 0) Tm.text = text;
+                    var g = sb.ToString();
+                    for (var k = ring * 8; k < (ring + 1) * 8 && k < Glows.Count; k++) // (ring 0 the nearest)
+                    {
+                        Glows[k].text = g;
+                        Glows[k].characterSize = Tm.characterSize;
+                    }
+                }
+            }
+        }
+
+        /// <summary>For tests: <see cref="FancyText.Render"/>.</summary>
+        public static string RenderFancy(string src, float t, float glowA, System.Text.StringBuilder glow) => FancyText.Render(src, t, glowA, glow);
+
+        /// <summary>Hooks the card's [rainbow] / [glow] text up to be animated (after the text has found its place).</summary>
+        private void FancyTexts(CardView v)
+        {
+            foreach (var r in new List<Renderer>(v.Texts))
+            {
+                var src = r.GetComponent<TextMesh>();
+                if (src == null || v.Motes.Contains(src) || !FancyText.Has(src.text)) continue;
+                var ft = new FancyText { Tm = src, Source = src.text, Phase = v.Phase };
+                if (src.text.Contains("FD>") || src.text.Contains("FC>"))
+                {
+                    var w = Mathf.Clamp(src.characterSize * src.fontSize * 0.008f, 0.006f, 0.02f);
+                    for (var ring = 1; ring <= 3; ring++)
+                        for (var k = 0; k < 8; k++)
+                        {
+                            var ang = (k + ring * 0.5f) * Mathf.PI / 4f;
+                            var at = src.transform.localPosition + new Vector3(Mathf.Cos(ang) * w * ring, Mathf.Sin(ang) * w * ring, 0.0002f);
+                            var copy = Text(v, "", at, src.fontSize, src.characterSize, Color.white, src.fontStyle, src.anchor, ft.Rs);
+                            copy.alignment = src.alignment;
+                            copy.lineSpacing = src.lineSpacing;
+                            ft.Glows.Add(copy);
+                        }
+                }
+                ft.Animate(Time.unscaledTime);
+                v.Fancy.Add(ft);
+            }
         }
 
         /// <summary>Wraps text to about <paramref name="width"/> letters a line (colour tags don't count).</summary>

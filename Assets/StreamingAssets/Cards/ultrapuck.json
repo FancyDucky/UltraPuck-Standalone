@@ -7,6 +7,7 @@
 //   flavor  short line under the title (above the coloured rule)
 //   face    rows under the rule: { "label", "value" } — label left, value right; value may use [good]/[bad]/[note]/[gold]
 //   text    optional footnote under the face rows (same markup)
+//   textAlign  how the footnote lines up: "left" (default), "center" or "right"
 //   stats   "x1.5" multiplies, "/1.6" divides, "+1" adds; "Opponent..." changes the other team instead
 {
   "cards": [
@@ -16,10 +17,11 @@
       "tier": "S",
       "finish": "polychrome",
       "glare": false,
+      "textAlign": "center",
       "color": "#2E7EFF",
       "flavor": "Like that game with the karts",
       "face": [
-        { "label": "Number of Dashes", "value": "[good]+1[/]" }
+        { "label": "Number of Dashes", "value": "[orange]+1[/]" }
       ],
       "stats": { "ExtraDashes": "+1" }
     },
@@ -45,9 +47,8 @@
       "max": 1,
       "flavor": "Why even charge up?",
       "face": [
-        { "label": "Quick Shot", "value": "[good]100% charge[/]" }
+        { "label": "Quick shot power", "value": "[good]200%[/]" }
       ],
-      "text": "[note]Over Charge doesn't add to it.[/]",
       "stats": { "QuickShotFull": "+1" }
     },
     {
@@ -56,13 +57,11 @@
       "tier": "A",
       "finish": "neon",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#F2B21B",
       "flavor": "Catch this.",
-      "face": [
-        { "label": "Knock Back", "value": "[good]+100%[/]" }
-      ],
-      "text": "[note]Full charge shots. Opponents who catch it are knocked back.[/]",
+      "text": "[yellow]Fully charged shots[/] knock opponents back.",
       "stats": { "CannonBall": "+1" }
     },
     {
@@ -74,9 +73,9 @@
       "color": "#2E7EFF",
       "flavor": "DASH DASH DASH DASH",
       "face": [
-        { "label": "Dash Cooldown", "value": "[good]-60%[/]" }
+        { "label": "Dash Cooldown", "value": "[good]-40%[/]" }
       ],
-      "stats": { "DashCooldown": "/1.6" }
+      "stats": { "DashCooldown": "/1.4" }
     },
     {
       "id": "ultrapuck.heavyweight",
@@ -97,6 +96,7 @@
       "name": "Featherweight",
       "tier": "B",
       "glare": false,
+      "textAlign": "center",
       "max": 2,
       "color": "#2E7EFF",
       "flavor": "Just a little guy.",
@@ -142,14 +142,12 @@
       "name": "Head Start",
       "tier": "B",
       "glare": false,
+      "textAlign": "center",
       "max": 3,
       "art": "ultrapuck.betterspawn",
       "color": "#66D9A6",
       "flavor": "Yoink",
-      "face": [
-        { "label": "Face-off Puck", "value": "[good]your team[/]" }
-      ],
-      "text": "[note]More copies win the tie; equal copies start in the middle.[/]",
+      "text": "Your team[gold] starts with the puck.[/] \nUnless the [bad]other team[/] has [good]this card [/]too...",
       "stats": { "HeadStart": "+1" }
     },
     {
@@ -157,13 +155,11 @@
       "name": "Double Agent",
       "tier": "B",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#59618C",
       "flavor": "Under cover.",
-      "face": [
-        { "label": "Spawn", "value": "[good]their side[/]" }
-      ],
-      "text": "[note]You start in their colours, under one of their names.[/]",
+      "text": "Changes [blue]your spawn[/] to be the [good]opponents side.[/]",
       "stats": { "DoubleAgent": "+1" }
     },
     {
@@ -171,6 +167,7 @@
       "name": "Pylon Goalie",
       "tier": "F",
       "glare": false,
+      "textAlign": "center",
       "max": 2,
       "color": "#B3B8C2",
       "flavor": "It's his first day, be kind.",
@@ -204,11 +201,12 @@
       "glare": false,
       "pureBlack": true,
       "textBoxes": true,
+      "textAlign": "center",
       "max": 1,
       "maxTeam": 1,
       "color": "#E100FF",
       "flavor": "\"That's what it says: A horrible person...\"",
-      "text": "Only [good]one person per team[/] can have this card. Use it wisely. Press {utility} to use.",
+      "text": "Only [bad]one person per team[/] can have this card. Use it wisely. Press {utility} to use.",
       "stats": { "PortalGun": "+1" }
     },
     {
@@ -216,6 +214,7 @@
       "name": "RAGE",
       "tier": "A",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#3FA34D",
       "flavor": "PUCK SMASH",
@@ -223,10 +222,9 @@
         { "label": "Hits taken", "value": "[good]3-4 to rage[/]" },
         { "label": "Size, weight", "value": "[good]x2.5 for 9.3 s[/]" },
         { "label": "Speed", "value": "[good]x2[/]" },
-        { "label": "Dash cooldown", "value": "[good]-90%[/]" },
-        { "label": "Knockback", "value": "[good]x7, take ~0[/]" }
+        { "label": "Dash cooldown", "value": "[orange]-90%[/]" },
+        { "label": "Knockback", "value": "[orange]x7, take ~0[/]" }
       ],
-      "text": "[note]No puck while enraged.[/]",
       "stats": { "Rage": "+1" }
     },
     {
@@ -269,15 +267,15 @@
       "tier": "B",
       "finish": "frosted",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#8FD3F5",
-      "flavor": "\"Friends call me Snow Miser...\"",
+      "flavor": "\"Friends call me [cyan]Snow Miser[/]...\"",
       "face": [
         { "label": "Teammates on Ice", "value": "[good]+60%[/]" },
-        { "label": "Enemies on Ice", "value": "[good]-10%[/]" },
-        { "label": "Trail Life", "value": "[good]15 s[/]" }
+        { "label": "Enemies on Ice", "value": "[good]-30%[/]" },
+        { "label": "Trail Life", "value": "[good]12 s[/]" }
       ],
-      "text": "[note]Every shot lays it. Picking up the puck ends the trail there.[/]",
       "stats": { "IceTrail": "+1" }
     },
     {
@@ -286,17 +284,17 @@
       "tier": "A",
       "finish": "molten",
       "glare": false,
-      "textBoxes": true,
-      "textOutline": true,
+      "shadowPool": true,
+      "textAlign": "center",
       "max": 1,
       "minTeam": 2,
       "color": "#FF7359",
       "flavor": "Bob, throw me!",
       "face": [
-        { "label": "Thrown Teammate", "value": "[good]+15% speed[/]" },
+        { "label": "Thrown Teammate", "value": "[good]+15% Speed[/]" },
         { "label": "Duration", "value": "[good]4 s[/]" }
       ],
-      "text": "Hold charge to pick up a teammate, then shoot them as if they were the puck.",
+      "text": "Hold [blue]charge[/] to pick up and throw a teammate.",
       "stats": { "FriendlyFire": "+1" }
     },
     {
@@ -320,13 +318,11 @@
       "name": "Swap",
       "tier": "A",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "maxTeam": 1,
       "color": "#A86BFF",
       "flavor": "Boogie woogie.",
-      "face": [
-        { "label": "Cooldown", "value": "[note]none[/]" }
-      ],
       "text": "Throw a rock and then swap places with it! [good]One person per team.[/] Press {utility} to use.",
       "stats": { "Swap": "+1" }
     },
@@ -335,6 +331,7 @@
       "name": "Team Play",
       "tier": "S",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "minTeam": 2,
       "color": "#4DC78C",
@@ -351,6 +348,7 @@
       "name": "Stone Wall",
       "tier": "A",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#9A9AA6",
       "flavor": "This rocks!",
@@ -368,37 +366,34 @@
       "odds": 60,
       "finish": "prism",
       "aura": "beam",
+      "textAlign": "center",
       "color": "#FF5FA2",
       "flavor": "Pick a card, any card!",
-      "face": [
-        { "label": "Pick", "value": "[good]any card[/]" }
-      ],
-      "text": "[note]Choose any card from the deck![/]",
+      "text": "[white]Choose [orange]any card[/] from the deck![/]",
       "stats": { "Choose": "+1" }
     },
     {
       "id": "ultrapuck.newhand",
       "name": "New Hand",
       "tier": "B",
+      "textAlign": "center",
       "max": 1,
       "color": "#5FD4C8",
       "flavor": "Run it back.",
       "face": [
         { "label": "Re-roll", "value": "[good]once a pick[/]" }
       ],
-      "text": "[note]From now on, press your utility button on the card screen for new cards.[/]",
+      "text": "[gold]From now on[/], press your [blue]utility button[/] on the card screen for new cards.",
       "stats": { "NewHand": "+1" }
     },
     {
       "id": "ultrapuck.doublecard",
       "name": "Double Card",
       "tier": "A",
+      "textAlign": "center",
       "color": "#B47CFF",
       "flavor": "Just give me whatever...",
-      "face": [
-        { "label": "Cards", "value": "[good]2 random[/]" }
-      ],
-      "text": "[note]Get two random cards from the deck.[/]",
+      "text": "Get [gold]two[/] [good]random cards[/] from the deck.",
       "stats": { "DoubleCard": "+1" }
     },
     {
@@ -413,7 +408,6 @@
       "face": [
         { "label": "Your shots keep", "value": "[good]+33% speed[/]" }
       ],
-      "text": "[note]Your shot never slows below 33% of the speed you shot it at. Each card adds 33%.[/]",
       "stats": { "Momentum": "+1" }
     },
     {
@@ -422,10 +416,12 @@
       "tier": "C",
       "finish": "prism",
       "glare": false,
+      "shadowPool": true,
+      "textAlign": "center",
       "max": 1,
       "color": "#E6C34A",
-      "flavor": "You wouldn't shoot on your own net, right?",
-      "text": "[note]Your shots can go in your own net without counting. Cannon Ball cards will still apply however.[/] Teammates you bump, Shockwave or Puck Gun keep the puck.",
+      "flavor": "You wouldn't shoot on your own net, [bad]right?[/]",
+      "text": "Allows the user to [good]shoot on their own net[/] and bump their teammates with [orange]no penalty[/]",
       "stats": { "Loyal": "+1" }
     },
     {
@@ -436,6 +432,7 @@
       "stacks": true,
       "pureBlack": true,
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "freeMax": 2,
       "color": "#FFFFFF",
@@ -467,12 +464,11 @@
       "tier": "B",
       "chaos": true,
       "pureBlack": true,
+      "textAlign": "center",
       "max": 1,
       "color": "#FFFFFF",
       "flavor": "Seconds, anyone?",
-      "face": [
-        { "label": "After every goal", "value": "[gold]Both teams pick[/]" }
-      ],
+      "text": "After every goal [gold]both teams pick a card![/]",
       "stats": { "DoubleDip": "+1" }
     },
     {
@@ -481,13 +477,11 @@
       "tier": "C",
       "finish": "infinity",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#3DF266",
       "flavor": "Point and shoot",
-      "face": [
-        { "label": "Shot Preview", "value": "[good]Laser[/]" }
-      ],
-      "text": "[note]Shows while you charge, bounces included. Only your team can see it.[/]",
+      "text": "Charge shots show a [good] laser beam[/].\nDoesn't show for [bad]opponents.[/]",
       "stats": { "LaserSight": "+1" }
     },
     {
@@ -495,6 +489,7 @@
       "name": "Wavedash",
       "tier": "B",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#2E7EFF",
       "flavor": "Movement tech!",
@@ -510,13 +505,14 @@
       "tier": "A",
       "finish": "polychrome",
       "glare": false,
+      "textAlign": "center",
       "max": 1,
       "color": "#A86BFF",
       "flavor": "Nice try.",
       "face": [
         { "label": "Window", "value": "[good]0.35 s[/]" },
-        { "label": "Checks sent back", "value": "[good]2x[/]" },
-        { "label": "Stuns them", "value": "[good]1 s[/]" }
+        { "label": "Knock back", "value": "[good]2x[/]" },
+        { "label": "Stun", "value": "[orange]1 s[/]" }
       ],
       "text": "Press {utility} to use.",
       "stats": { "Counter": "+1" }
@@ -541,6 +537,7 @@
       "tier": "B",
       "chaos": true,
       "stacks": true,
+      "textAlign": "center",
       "color": "#B46CFF",
       "flavor": "Pack your bags!",
       "face": [],
@@ -553,6 +550,7 @@
       "tier": "B",
       "chaos": true,
       "aura": "heal",
+      "textAlign": "center",
       "max": 1,
       "color": "#4FD98A",
       "flavor": "That's enough of that!",
@@ -572,38 +570,6 @@
       "face": [],
       "text": "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out. Brake as you hit the boards to recover.",
       "stats": { "Smash": "+1" }
-    },
-    {
-      "id": "ultrapuck.critglasses",
-      "name": "Crit Glasses",
-      "tier": "A",
-      "finish": "pearl",
-      "glare": false,
-      "pureBlack": true,
-      "max": 3,
-      "color": "#FF3B3B",
-      "flavor": "Chance of sky water.",
-      "face": [
-        { "label": "Crit chance", "value": "[good]+33%[/]" },
-        { "label": "Crit damage", "value": "[good]5x[/]" }
-      ],
-      "stats": { "Crit": "+1" }
-    },
-    {
-      "id": "ultrapuck.ukulele",
-      "name": "Ukulele",
-      "tier": "A",
-      "aura": "lightning",
-      "glare": false,
-      "max": 1,
-      "color": "#0091FF",
-      "flavor": "\"...and his music was electric.\"",
-      "face": [
-        { "label": "Lightning jumps", "value": "[good]3[/]" },
-        { "label": "Lightning power", "value": "[good]80%[/] of a check" }
-      ],
-      "text": "Checking an opponent sends [good]chain lightning[/] jumping to nearby opponents.",
-      "stats": { "Ukulele": "+1" }
     }
   ]
 }
