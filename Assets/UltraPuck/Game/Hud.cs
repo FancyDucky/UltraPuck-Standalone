@@ -751,8 +751,8 @@ namespace UltraPuck.Game
             {
                 _fpsStyle = new GUIStyle(GUI.skin.label)
                 {
+                    font = Ui.Bold,
                     fontSize = 12,
-                    fontStyle = FontStyle.Bold,
                     alignment = TextAnchor.UpperLeft,
                     richText = false,
                 };

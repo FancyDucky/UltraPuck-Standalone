@@ -29,6 +29,7 @@ namespace UltraPuck.Game
         {
             var k = Screen.height / 720f * Settings.UiScale * scale;
             GUI.matrix = Matrix4x4.Scale(new Vector3(k, k, 1f));
+            UseInter();
             W = Screen.width / k;
             H = Screen.height / k;
         }
@@ -320,12 +321,25 @@ namespace UltraPuck.Game
         /// <summary>While set (the players screens): every label is bold and has no drop shadow.</summary>
         public static bool Flat;
 
+        private static Font _regular, _bold;
+
+        /// <summary>Inter, the game's font (the Regular and the real Bold: Unity thickening a regular font for bold left notches in the letters).</summary>
+        public static Font Regular { get { if (_regular == null) _regular = Resources.Load<Font>("Fonts/Inter-Regular"); return _regular; } }
+        public static Font Bold { get { if (_bold == null) _bold = Resources.Load<Font>("Fonts/Inter-Bold"); return _bold; } }
+
+        /// <summary>Every GUI style that doesn't pick a font (buttons, text fields, plain labels) uses Inter too.</summary>
+        public static void UseInter()
+        {
+            if (GUI.skin.font != Regular && Regular != null) GUI.skin.font = Regular;
+        }
+
         public static GUIStyle Font(int size, bool bold = false, TextAnchor align = TextAnchor.MiddleLeft)
         {
             if (Flat) bold = true;
-            var key = size * 4 + (bold ? 1 : 0);
-            foreach (var f in _fonts) if (f.fontSize == size && (f.fontStyle == FontStyle.Bold) == bold) { f.alignment = align; return f; }
-            var s = new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = bold ? FontStyle.Bold : FontStyle.Normal, alignment = align, wordWrap = false, richText = true, clipping = TextClipping.Overflow };
+            UseInter();
+            var face = bold ? Bold : Regular;
+            foreach (var f in _fonts) if (f.fontSize == size && f.font == face) { f.alignment = align; return f; }
+            var s = new GUIStyle(GUI.skin.label) { font = face, fontSize = size, fontStyle = FontStyle.Normal, alignment = align, wordWrap = false, richText = true, clipping = TextClipping.Overflow };
             s.normal.textColor = Color.white;
             var list = new System.Collections.Generic.List<GUIStyle>(_fonts) { s };
             _fonts = list.ToArray();

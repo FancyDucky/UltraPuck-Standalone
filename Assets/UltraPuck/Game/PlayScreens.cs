@@ -390,8 +390,8 @@ namespace UltraPuck.Game
         }
 
         /// <summary>
-        /// The players screen's backdrop: red on the left, blue on the right, split by a jagged line down the middle,
-        /// with the team names huge and faint behind (drawn first, under the title).
+        /// The players screen's backdrop: red on the left, blue on the right, split by a jagged line down the middle
+        /// (drawn first, under the title). <paramref name="appear"/> is unused now the big faint team names are gone.
         /// </summary>
         public static void VersusBackdrop(float w, float h, float appear)
         {
@@ -402,9 +402,6 @@ namespace UltraPuck.Game
                 Ui.Box(new Rect(0f, 0f, w, h), red, 0f);
                 DrawSplit(w, h, blue);
             }
-            var faint = new Color(1f, 1f, 1f, 0.07f * appear);
-            Ui.Label(new Rect(w * 0.02f, h * 0.06f, w * 0.6f, 230f), Palette.ColourNames[0].ToUpperInvariant(), Ui.Font(210, true, TextAnchor.UpperLeft), faint, false);
-            Ui.Label(new Rect(w * 0.38f, h * 0.94f - 230f, w * 0.6f, 230f), Palette.ColourNames[1].ToUpperInvariant(), Ui.Font(210, true, TextAnchor.LowerRight), faint, false);
         }
 
         // the blue side's outline (fractions of the screen; y down): across the top from 56%, down the right, back along
@@ -570,12 +567,12 @@ namespace UltraPuck.Game
 
         private static readonly Dictionary<int, GUIStyle> _readyStyles = new Dictionary<int, GUIStyle>();
 
-        /// <summary>READY: bold and italic (its own style, so the shared one isn't changed).</summary>
+        /// <summary>READY: bold (the Bold font) and italic (its own style, so the shared one isn't changed).</summary>
         private static GUIStyle ReadyStyle(int size, TextAnchor align)
         {
             var key = size * 16 + (int)align;
             GUIStyle st;
-            if (!_readyStyles.TryGetValue(key, out st)) { st = new GUIStyle(Ui.Font(size, true, align)) { fontStyle = FontStyle.BoldAndItalic }; _readyStyles[key] = st; }
+            if (!_readyStyles.TryGetValue(key, out st)) { st = new GUIStyle(Ui.Font(size, true, align)) { fontStyle = FontStyle.Italic }; _readyStyles[key] = st; }
             return st;
         }
 

@@ -22,7 +22,6 @@ namespace UltraPuck.Game
 
         private Camera _cam;
         private Shader _shader;
-        private Font _font;
         private Transform _root;
         private Material _dimMat;
         private float _dim;
@@ -212,7 +211,6 @@ namespace UltraPuck.Game
         private void Awake()
         {
             _shader = Resources.Load<Shader>("UltraPuck/Card");
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var go = new GameObject("CardCamera");
             _cam = go.AddComponent<Camera>();
             _cam.clearFlags = CameraClearFlags.Depth;
@@ -3042,10 +3040,10 @@ namespace UltraPuck.Game
         /// <summary>A built card's text changed for Bigger card text, the Shadow Pool and the Heavier type look test.</summary>
         private void LookTests(CardView v, float artBottom, bool shadowPool)
         {
-            var texts = new List<TextMesh>();
+            var texts = new List<CardText>();
             foreach (var r in v.Texts)
             {
-                var tm = r.GetComponent<TextMesh>();
+                var tm = r.GetComponent<CardText>();
                 if (tm != null && !v.Motes.Contains(tm)) texts.Add(tm);
             }
             if (Settings.BiggerCardText)
@@ -3076,28 +3074,14 @@ namespace UltraPuck.Game
             }
         }
 
-        /// <summary>Soft Shadow look test: each line of text gets a wide, soft, slightly dropped shadow (two rings of faint dark copies).</summary>
+        /// <summary>Soft Shadow look test: each piece of text gets a wide, soft, slightly dropped shadow (its material's underlay).</summary>
         private void SoftShadows(CardView v)
         {
-            foreach (var t in new List<Renderer>(v.Texts))
+            foreach (var t in v.Texts)
             {
-                var src = t.GetComponent<TextMesh>();
+                var src = t.GetComponent<CardText>();
                 if (src == null || v.Motes.Contains(src)) continue;
-                var ol = new TextOutline { Src = src };
-                var w = Mathf.Clamp(src.characterSize * src.fontSize * 0.0055f, 0.0045f, 0.015f);
-                for (var ring = 1; ring <= 2; ring++)
-                    for (var k = 0; k < 6; k++)
-                    {
-                        var ang = (k + ring * 0.5f) * Mathf.PI / 3f;
-                        var rr = w * ring;
-                        var at = src.transform.localPosition + new Vector3(Mathf.Cos(ang) * rr, Mathf.Sin(ang) * rr - w * 0.7f, 0.0003f);
-                        var copy = Text(v, "", at, src.fontSize, src.characterSize, new Color(0f, 0f, 0f, ring == 1 ? 0.32f : 0.16f), src.fontStyle, src.anchor, ol.Rs);
-                        copy.alignment = src.alignment;
-                        copy.lineSpacing = src.lineSpacing;
-                        ol.Copies.Add(copy);
-                    }
-                ol.Sync();
-                v.Outlines.Add(ol);
+                src.Shadow(new Color(0f, 0f, 0f, 0.55f), 0.25f, 0.6f, 0.35f, -0.55f);
             }
         }
 
@@ -3134,28 +3118,6 @@ namespace UltraPuck.Game
             }
         }
 
-        /// <summary>
-        /// "textOutline" cards: dark copies of a piece of text, nudged a hair each way round it (eight of them), so the
-        /// words get a thin dark outline. Kept in step with the text.
-        /// </summary>
-        private sealed class TextOutline
-        {
-            public TextMesh Src;
-            public readonly List<TextMesh> Copies = new List<TextMesh>();
-            public readonly List<Renderer> Rs = new List<Renderer>();
-            private string _was;
-            private static readonly System.Text.RegularExpressions.Regex Colours = new System.Text.RegularExpressions.Regex("</?color[^>]*>");
-
-            public void Sync()
-            {
-                if (Src.text == _was && (Copies.Count == 0 || Copies[0].characterSize == Src.characterSize)) return;
-                _was = Src.text;
-                foreach (var c in Copies) c.characterSize = Src.characterSize; // (a name shrunk to fit)
-                var plain = Colours.Replace(Src.text, ""); // its own colour tags would show through the outline's black
-                foreach (var c in Copies) c.text = plain;
-            }
-        }
-
         private sealed class CardView
         {
             /// <summary>The card it shows, and the number it was built with (so <see cref="Remake"/> can build it again).</summary>
@@ -3181,7 +3143,7 @@ namespace UltraPuck.Game
             /// <summary>Purification's healing aura round the card ("aura": "heal"), and the little plus signs drifting up it.</summary>
             public Material Aura;
             public Transform AuraT;
-            public readonly List<TextMesh> Motes = new List<TextMesh>();
+            public readonly List<CardText> Motes = new List<CardText>();
             /// <summary>Choose's loot beam ("aura": "beam"): a column of light rising out of the card.</summary>
             public Material Beam;
             /// <summary>Ukulele's lightning ("aura": "lightning"): bolts crackling round the card's edge.</summary>
@@ -3205,11 +3167,10 @@ namespace UltraPuck.Game
             public bool Rare;
             /// <summary>"textBoxes" cards: a snug black box behind each piece of text.</summary>
             public readonly List<TextBox> TextBoxes = new List<TextBox>();
-            public readonly List<TextOutline> Outlines = new List<TextOutline>();
             /// <summary>Text with [rainbow] / [glow] in it, animated while the front is showing.</summary>
             public readonly List<FancyText> Fancy = new List<FancyText>();
             /// <summary>The card's name, made smaller once laid out if it's wider than the card (<see cref="FitTitle"/>).</summary>
-            public TextMesh Title;
+            public CardText Title;
             public bool TitleFitted;
 
             /// <summary>A long name (Quick Recharge with Bigger card text) shrinks to fit inside the frame. Its size is only known once laid out.</summary>
@@ -3255,7 +3216,6 @@ namespace UltraPuck.Game
                 foreach (var r in Texts) { r.enabled = front; r.sortingOrder = order + 5; }
                 FitTitle();
                 foreach (var f in Fancy) { if (front) f.Animate(Time.unscaledTime); foreach (var r in f.Rs) { r.enabled = front; r.sortingOrder = order + 4; } }
-                foreach (var o in Outlines) { o.Sync(); foreach (var r in o.Rs) { r.enabled = front; r.sortingOrder = order + 4; } } // over any text box (3), under the text
                 foreach (var r in Back) { r.enabled = !front; r.sortingOrder = order + 1; }
                 foreach (var r in BackTexts) { r.enabled = !front; r.sortingOrder = order + 5; }
                 // the finishes follow the tilt (and a little of the movement), like light on a real card
@@ -3476,24 +3436,10 @@ namespace UltraPuck.Game
 
             // "textOutline": a thin dark outline round each piece of text (easier to read over a bright finish)
             if (def.TextOutline)
-                foreach (var t in new List<Renderer>(v.Texts))
+                foreach (var t in v.Texts)
                 {
-                    var src = t.GetComponent<TextMesh>();
-                    if (src == null) continue;
-                    var ol = new TextOutline { Src = src };
-                    // how thick: a little thicker for bigger text
-                    var w = Mathf.Clamp(src.characterSize * src.fontSize * 0.0032f, 0.0024f, 0.0085f);
-                    for (var k = 0; k < 8; k++)
-                    {
-                        var ang = k * Mathf.PI / 4f;
-                        var at = src.transform.localPosition + new Vector3(Mathf.Cos(ang) * w, Mathf.Sin(ang) * w, 0.0003f);
-                        var copy = Text(v, "", at, src.fontSize, src.characterSize, new Color(0f, 0f, 0f, 0.9f), src.fontStyle, src.anchor, ol.Rs);
-                        copy.alignment = src.alignment;
-                        copy.lineSpacing = src.lineSpacing;
-                        ol.Copies.Add(copy);
-                    }
-                    ol.Sync();
-                    v.Outlines.Add(ol);
+                    var src = t.GetComponent<CardText>();
+                    if (src != null) src.Outline(0.3f, new Color(0f, 0f, 0f, 0.9f));
                 }
             if (softShadow) SoftShadows(v);
             FancyTexts(v);
@@ -3671,14 +3617,13 @@ namespace UltraPuck.Game
             return m;
         }
 
-        private TextMesh Text(CardView v, string text, Vector3 at, int fontSize, float charSize, Color c, FontStyle style, TextAnchor anchor, List<Renderer> into)
+        private CardText Text(CardView v, string text, Vector3 at, int fontSize, float charSize, Color c, FontStyle style, TextAnchor anchor, List<Renderer> into)
         {
             var go = new GameObject("Text");
             go.layer = Layer;
             go.transform.SetParent(v.Tilt, false);
-            go.transform.localPosition = at;
-            var tm = go.AddComponent<TextMesh>();
-            tm.font = _font;
+            var tm = CardText.Make(go);
+            go.transform.localPosition = at; // (after: the object is a RectTransform now)
             tm.fontSize = fontSize;
             tm.characterSize = charSize;
             tm.fontStyle = style;
@@ -3688,13 +3633,10 @@ namespace UltraPuck.Game
                 : anchor == TextAnchor.MiddleRight || anchor == TextAnchor.UpperRight || anchor == TextAnchor.LowerRight
                     ? TextAlignment.Right
                     : TextAlignment.Center;
-            tm.richText = true;
             tm.color = c;
             tm.text = text;
             tm.lineSpacing = 1.05f;
-            var r = go.GetComponent<MeshRenderer>();
-            r.sharedMaterial = _font.material;
-            into.Add(r);
+            into.Add(go.GetComponent<MeshRenderer>());
             return tm;
         }
 
@@ -3901,14 +3843,14 @@ namespace UltraPuck.Game
 
         /// <summary>
         /// A piece of card text with [rainbow] / [glow] in it: redrawn each frame from its marked-up source, rainbow
-        /// letters a hue each (flowing along), glow letters copied in their glow colour round about (two soft rings,
+        /// letters a hue each (flowing along), glow letters copied in their glow colour, grown and blurred (three soft rings,
         /// pulsing) with every other letter see-through in the copies, so the halo sits only behind the glowing words.
         /// </summary>
         private sealed class FancyText
         {
-            public TextMesh Tm;
+            public CardText Tm;
             public string Source;
-            public readonly List<TextMesh> Glows = new List<TextMesh>();
+            public readonly List<CardText> Glows = new List<CardText>();
             public readonly List<Renderer> Rs = new List<Renderer>();
             public float Phase;
 
@@ -3990,10 +3932,10 @@ namespace UltraPuck.Game
                     var text = Render(Source, t, ring == 0 ? 0.5f + 0.3f * pulse : ring == 1 ? 0.26f + 0.16f * pulse : 0.12f + 0.1f * pulse, sb, pulse);
                     if (ring == 0) Tm.text = text;
                     var g = sb.ToString();
-                    for (var k = ring * 8; k < (ring + 1) * 8 && k < Glows.Count; k++) // (ring 0 the nearest)
+                    if (ring < Glows.Count) // (ring 0 the nearest)
                     {
-                        Glows[k].text = g;
-                        Glows[k].characterSize = Tm.characterSize;
+                        Glows[ring].text = g;
+                        Glows[ring].characterSize = Tm.characterSize;
                     }
                 }
             }
@@ -4007,23 +3949,19 @@ namespace UltraPuck.Game
         {
             foreach (var r in new List<Renderer>(v.Texts))
             {
-                var src = r.GetComponent<TextMesh>();
+                var src = r.GetComponent<CardText>();
                 if (src == null || v.Motes.Contains(src) || !FancyText.Has(src.text)) continue;
                 var ft = new FancyText { Tm = src, Source = src.text, Phase = v.Phase };
                 if (src.text.Contains("FD>") || src.text.Contains("FC>"))
-                {
-                    var w = Mathf.Clamp(src.characterSize * src.fontSize * 0.008f, 0.006f, 0.02f);
-                    for (var ring = 1; ring <= 3; ring++)
-                        for (var k = 0; k < 8; k++)
-                        {
-                            var ang = (k + ring * 0.5f) * Mathf.PI / 4f;
-                            var at = src.transform.localPosition + new Vector3(Mathf.Cos(ang) * w * ring, Mathf.Sin(ang) * w * ring, 0.0002f);
-                            var copy = Text(v, "", at, src.fontSize, src.characterSize, Color.white, src.fontStyle, src.anchor, ft.Rs);
-                            copy.alignment = src.alignment;
-                            copy.lineSpacing = src.lineSpacing;
-                            ft.Glows.Add(copy);
-                        }
-                }
+                    for (var ring = 0; ring < 3; ring++)
+                    {
+                        // a copy of the words, grown and blurred into a halo in their glow colour (wider and softer each ring)
+                        var copy = Text(v, "", src.transform.localPosition + new Vector3(0f, 0f, 0.0002f), src.fontSize, src.characterSize, Color.white, src.fontStyle, src.anchor, ft.Rs);
+                        copy.alignment = src.alignment;
+                        copy.lineSpacing = src.lineSpacing;
+                        copy.Halo(0.35f + 0.25f * ring, 0.5f + 0.25f * ring);
+                        ft.Glows.Add(copy);
+                    }
                 ft.Animate(Time.unscaledTime);
                 v.Fancy.Add(ft);
             }

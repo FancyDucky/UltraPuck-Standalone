@@ -1,7 +1,7 @@
 {
     "name": "UltraPuck.Editor",
     "rootNamespace": "UltraPuck.Editor",
-    "references": ["UltraPuck.Core", "UltraPuck.Game"],
+    "references": ["UltraPuck.Core", "UltraPuck.Game", "Unity.TextMeshPro"],
     "includePlatforms": ["Editor"],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

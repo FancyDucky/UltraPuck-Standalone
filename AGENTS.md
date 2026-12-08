@@ -89,6 +89,15 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.24 (Claude, 8 Dec 2026): **Inter font everywhere, TextMeshPro card text (looks only, no protocol bump).** Fonts:
+  `Assets/Resources/Fonts/Inter-Regular.ttf` / `Inter-Bold.ttf` (Inter 4.1, SIL OFL, licence next to them). Menus and HUD
+  (IMGUI) use them through `Ui.Font` (the Bold file for bold, never Unity's fake bold) and `Ui.UseInter` (GUI.skin.font).
+  Card text is TextMeshPro (`com.unity.ugui` 2.6.0; TMP Essential Resources in `Assets/TextMesh Pro`) via `Game/CardText.cs`,
+  which takes the old TextMesh numbers (font size x character size x `CardText.Scale` 0.933, anchor, alignment), so
+  `CardScreen` layout is unchanged. Outline / soft shadow are the material's underlay, [glow] halos are three dilated,
+  blurred copies (no more rings of offset copies). Font assets: `Inter-* SDF.asset` (dynamic), made by
+  `Editor/FontAssets.cs` (menu "Ultra Puck/Make card fonts"); `Inter-Regular SDF Underlay.mat` only exists so builds keep
+  the shader's UNDERLAY_ON version. The lobby backdrop's big faint RED / BLUE words are gone (`PlayScreens.VersusBackdrop`).
 - 0.2.23 (Claude, 7 Dec 2026): **Crit Glasses and Ukulele out, Ice Trail 30% / 12 s, card text layout and live card edits (protocol 151).**
   Cards: `ultrapuck.critglasses` and `ultrapuck.ukulele` removed from ultrapuck.json (every later card's index moves, hence the
   bump); their Core workings (Crit, Ukulele stats, the lightning aura) stay, and CardMechanicsTests adds the two back from a
