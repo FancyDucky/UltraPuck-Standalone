@@ -4,6 +4,33 @@ using UnityEngine;
 
 namespace UltraPuck.Game
 {
+    /// <summary>
+    /// A counter in the game (hits, Smash hits) watched for going up, for an effect each time it does. Online, the
+    /// game drawn is a guess that can be put right: a counter may dip back and go up again for the same hit, so only
+    /// going past the highest seen counts. A dip that lasts a second is taken as a fresh start (a new match).
+    /// </summary>
+    internal sealed class Rise
+    {
+        private int _high = -1;
+        private float _dipAt = -1f;
+
+        /// <summary>How far <paramref name="value"/> went past the highest seen (0 the first time, and for a dip).</summary>
+        public int Up(int value)
+        {
+            if (_high < 0 || value >= _high)
+            {
+                var up = _high < 0 ? 0 : value - _high;
+                _high = value;
+                _dipAt = -1f;
+                return up;
+            }
+            var now = UnityEngine.Time.unscaledTime;
+            if (_dipAt < 0f) _dipAt = now;
+            else if (now - _dipAt > 1f) { _high = value; _dipAt = -1f; }
+            return 0;
+        }
+    }
+
     internal static class V
     {
         public static Vector2 Of(FixVec2 v) { return new Vector2(v.X.ToFloat(), v.Y.ToFloat()); }
@@ -223,7 +250,7 @@ namespace UltraPuck.Game
         // hit animation
         private readonly Mesh _flashMesh;
         private readonly GameObject _flash;
-        private int _hitsSeen = -1;
+        private readonly Rise _hitsSeen = new Rise();
         private float _hitAge = 10f, _hitPower, _hitAngle;
         private const float HitTime = 0.32f;
 
@@ -777,7 +804,7 @@ namespace UltraPuck.Game
             // a new hit starts the animation
             var fresh = 0f;
             hitAt = pos;
-            if (_hitsSeen >= 0 && hits > _hitsSeen)
+            if (_hitsSeen.Up(hits) > 0)
             {
                 _hitAge = 0f;
                 _hitPower = Mathf.Clamp01(hitPower);
@@ -785,7 +812,6 @@ namespace UltraPuck.Game
                 fresh = Mathf.Max(0.05f, _hitPower);
                 hitAt = pos + hitDir.normalized * _r;
             }
-            _hitsSeen = hits;
             HitAnimation();
             return fresh;
         }

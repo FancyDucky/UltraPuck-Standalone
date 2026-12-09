@@ -566,7 +566,7 @@ namespace UltraPuck.Game
 
         // ------------------------------------------------------------------ Smash: everyone's damage %
 
-        private int[] _smashSeen = new int[0];
+        private Rise[] _smashSeen = new Rise[0];
         private float[] _smashAt = new float[0];
 
         /// <summary>
@@ -578,7 +578,7 @@ namespace UltraPuck.Game
         {
             if (!Simulation.SmashOn(_state) || (_state.Phase != Phase.Play && _state.Phase != Phase.Countdown)) return;
             var n = _state.Players.Length;
-            if (_smashSeen.Length != n) { _smashSeen = new int[n]; _smashAt = new float[n]; for (var i = 0; i < n; i++) { _smashSeen[i] = _state.Players[i].SmashHits; _smashAt[i] = -10f; } }
+            if (_smashSeen.Length != n) { _smashSeen = new Rise[n]; _smashAt = new float[n]; for (var i = 0; i < n; i++) { _smashSeen[i] = new Rise(); _smashSeen[i].Up(_state.Players[i].SmashHits); _smashAt[i] = -10f; } }
             const float bw = 88f, bh = 50f, gap = 8f;
             // the score's box runs from w/2 - 230 to w/2 + 230, 12 down
             float left = w / 2f - 230f - gap - bw, right = w / 2f + 230f + gap;
@@ -589,7 +589,7 @@ namespace UltraPuck.Game
                 float x;
                 if (side == 0) { x = left; left -= bw + gap; }
                 else { x = right; right += bw + gap; }
-                if (p.SmashHits != _smashSeen[i]) { _smashSeen[i] = p.SmashHits; _smashAt[i] = Time.unscaledTime; }
+                if (_smashSeen[i].Up(p.SmashHits) > 0) _smashAt[i] = Time.unscaledTime;
                 var since = Time.unscaledTime - _smashAt[i];
                 var shake = since < 0.3f ? (1f - since / 0.3f) * 4f : 0f;
                 var r = new Rect(x + Mathf.Sin(since * 90f) * shake, 12f + Mathf.Cos(since * 70f) * shake * 0.5f, bw, bh);
@@ -608,6 +608,8 @@ namespace UltraPuck.Game
         private sealed class SmashPop { public Vector2 World; public float At; public int Amount; public int Total; }
         private readonly System.Collections.Generic.List<SmashPop> _smashPops = new System.Collections.Generic.List<SmashPop>();
         private float[] _smashDamage = new float[0];
+        // (a pop only for a new Smash hit: online, a corrected guess can nudge the damage without one)
+        private Rise[] _popHits = new Rise[0];
         private int _smashFrame = -1;
 
         private void SmashPops()
@@ -615,6 +617,7 @@ namespace UltraPuck.Game
             if (_state == null || !Simulation.SmashOn(_state)) { _smashPops.Clear(); _smashDamage = new float[0]; return; }
             var n = _state.Players.Length;
             if (_smashDamage.Length != n) { _smashDamage = new float[n]; for (var i = 0; i < n; i++) _smashDamage[i] = _state.Players[i].Damage.ToFloat(); }
+            if (_popHits.Length != n) { _popHits = new Rise[n]; for (var i = 0; i < n; i++) { _popHits[i] = new Rise(); _popHits[i].Up(_state.Players[i].SmashHits); } }
             if (_smashFrame != Time.frameCount)
             {
                 _smashFrame = Time.frameCount;
@@ -624,7 +627,8 @@ namespace UltraPuck.Game
                     var d = p.Damage.ToFloat();
                     var gained = Mathf.FloorToInt(d) - Mathf.FloorToInt(_smashDamage[i]);
                     _smashDamage[i] = d;
-                    if (gained > 0 && Settings.SmashPopups && p.OutTime <= Fix.Zero)
+                    var newHit = _popHits[i].Up(p.SmashHits) > 0;
+                    if (newHit && gained > 0 && Settings.SmashPopups && p.OutTime <= Fix.Zero)
                         _smashPops.Add(new SmashPop { World = new Vector2(p.Pos.X.ToFloat(), p.Pos.Y.ToFloat()), At = Clock.Now, Amount = gained, Total = Mathf.FloorToInt(d) });
                 }
             }

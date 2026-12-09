@@ -3853,7 +3853,7 @@ namespace UltraPuck.Core
         {
             var p = s.Players[i];
             // a bot (or a person's body the bot is running) waits longer between shots
-            p.GunCooldown = T.GunCooldown + (p.Bot || DriverOf(s, i) < 0 ? T.GunBotExtra : Fix.Zero);
+            p.GunCooldown = T.GunCooldown + (DriverOf(s, i) < 0 ? T.GunBotExtra : Fix.Zero); // (a bot body a person steers is theirs)
             var start = p.Pos + p.Facing * (RadiusOf(p) + T.ShotRadius + Fix.Ratio(1, 20));
             if (!PuckFits(p.Pos, start)) start = p.Pos; // against a wall: it starts from the middle and hits the wall at once
             var shots = new Shot[s.Shots.Length + 1];
@@ -4579,7 +4579,7 @@ namespace UltraPuck.Core
             if (a.Stats.Swap <= 0) return;
             if (s.Carrier == i) return; // holding the puck: no throw or teleport
             // the bot playing them (a bot, or a person's own player while they steer a bot teammate) waits between uses
-            var botRun = a.Bot || DriverOf(s, i) < 0;
+            var botRun = DriverOf(s, i) < 0; // (a bot body a person steers is theirs: no wait)
             if (botRun && a.SwapCooldown > Fix.Zero) return;
             for (var k = 0; k < s.Rocks.Length; k++)
             {

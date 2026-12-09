@@ -1457,6 +1457,29 @@ namespace UltraPuck.Tests
             Assert.LessOrEqual(swaps, 1, "at most one use in two seconds (bots wait three)");
         }
 
+        /// <summary>A person steering a bot teammate uses their Swap card with no wait (the wait is for bots alone).</summary>
+        [Test]
+        public void SteeringABotTeammateSwapsWithoutAWait()
+        {
+            var s = _sim.NewGame(new[] { 0, 0, 1 }, 1u, new[] { false, true, true });
+            Give(s, 0, "ultrapuck.swap");
+            Play(s);
+            s.Players[0].Pilot = 1; // the person steers the bot teammate (their cards go with them)
+            _sim.Cards.Recompute(s);
+            Assert.Greater(s.Players[1].Stats.Swap, 0, "the Swap card went with the person");
+            s.Players[2].Pos = At(12, 8);
+            var uses = 0;
+            for (var t = 0; t < 12; t++)
+            {
+                var raw = new PlayerInput[3];
+                raw[0] = new PlayerInput { Buttons = (byte)((t % 2 == 0 ? PlayerInput.Utility : 0) | PlayerInput.NoAutoSwap) };
+                var before = s.Players[1].Swaps + s.Rocks.Length;
+                _sim.Step(s, _sim.Route(s, raw));
+                if (s.Players[1].Swaps + s.Rocks.Length != before) uses++;
+            }
+            Assert.GreaterOrEqual(uses, 5, "a throw, then a swap on every press");
+        }
+
         /// <summary>The speed of a quick shot (shoot pressed with the puck) for a player holding these cards.</summary>
         private double QuickShot(params string[] cards)
         {

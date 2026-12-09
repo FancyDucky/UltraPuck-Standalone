@@ -5471,10 +5471,12 @@ namespace UltraPuck.Game
             _heardTick = s.Tick;
             _heardPhase = s.Phase;
             _heardKnocks = s.PuckKnocks;
+            // hits: the highest heard stays (online, a corrected guess can dip the count back, then the same hit comes again)
+            var keepHits = !jump && _heardHits.Count == s.Players.Length ? _heardHits.ToArray() : null;
             _heardHits.Clear(); _heardShots.Clear(); _heardDashes.Clear(); _heardSwaps.Clear(); _heardGuns.Clear();
             foreach (var p in s.Players)
             {
-                _heardHits.Add(p.Hits); _heardShots.Add(p.ShotsFired); _heardDashes.Add(p.DashCharge.ToFloat());
+                _heardHits.Add(keepHits != null ? Mathf.Max(keepHits[_heardHits.Count], p.Hits) : p.Hits); _heardShots.Add(p.ShotsFired); _heardDashes.Add(p.DashCharge.ToFloat());
                 _heardSwaps.Add(p.Swaps); _heardGuns.Add(p.GunCooldown.ToFloat());
             }
         }
@@ -5545,8 +5547,7 @@ namespace UltraPuck.Game
             }
             if (_seenSwaps[i] >= 0 && p.Swaps > _seenSwaps[i] && Settings.HitEffects)
             {
-                _effects.SwapBurst(V.Of(p.SwapFrom), V.Of(p.SwapTo));
-                _shake = Mathf.Max(_shake, 0.18f);
+                _effects.SwapBurst(V.Of(p.SwapFrom), V.Of(p.SwapTo)); // (no screen shake: it's your own move, often)
             }
             if (_seenRefreshes[i] >= 0 && p.Refreshes > _seenRefreshes[i])
                 _effects.Ring(pos, 0.6f, new Color(0.35f, 0.95f, 0.55f), 1.3f, 0.5f);
