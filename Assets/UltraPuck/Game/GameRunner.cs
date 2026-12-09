@@ -2291,6 +2291,8 @@ namespace UltraPuck.Game
                 StartMatch(false);
                 yield return null;
                 _shotNoInput = true;
+                // everyone in their own look, so Ava's borrowed one shows (bits: blue swatch, red << 7, wedge << 14, body << 28)
+                _shotColours = new[] { 2 << 7, 0, 3 | 2 << 14 | 1 << 28, 6 | 1 << 14 | 4 << 28 };
                 for (var round = 0; round < 2; round++)
                 {
                     _state.Players[0].Cards = new[] { _sim.Cards.ById("ultrapuck.doubleagent").Index };
@@ -2304,6 +2306,7 @@ namespace UltraPuck.Game
                 yield return Shot("agent-fading");
                 yield return new WaitForSecondsRealtime(1.2f);
                 yield return Shot("agent-back");
+                _shotColours = null;
                 GoMainMenu();
                 // with nobody on the other team at this PC, Ava keeps her own colour on her own screen (Cleo and Dex,
                 // bots here, would still see her in blue on theirs)
@@ -5879,7 +5882,15 @@ namespace UltraPuck.Game
                 _players[i].Wedge(Cosmetics.WedgeOf(colours));
                 // online lag: dimmed with a black line through them while their controls aren't arriving (eased in and out)
                 _players[i].Lag = Mathf.MoveTowards(_players[i].Lag, pb.Lagging ? 1f : 0f, Clock.Dt * 6f);
-                // a Double Agent keeps their own colours for their own team (unless someone on the other team shares the screen)
+                // a Double Agent keeps their own colours for their own team (unless someone on the other team shares the screen);
+                // to the rest they wear the look of the opponent whose name they borrow, shifting back to their own
+                var maskAs = pb.Disguised && pb.DisguiseAs >= 0 && pb.DisguiseAs < b.Players.Length && !SeesThroughDisguise(b, i) ? pb.DisguiseAs : -1;
+                if (maskAs >= 0)
+                {
+                    var theirs = ColoursOf(maskAs);
+                    _players[i].Mask(Cosmetics.Body(theirs, b.Players[maskAs].Team), Cosmetics.Accent(theirs), Cosmetics.BodyOf(theirs), Cosmetics.WedgeOf(theirs));
+                }
+                else _players[i].Unmask();
                 _players[i].Disguise(SeesThroughDisguise(b, i) ? 1f : DisguiseShown(pa, pb, t), RageShown(pb), pb.CounterTime > Fix.Zero ? 1f : 0f);
                 _players[i].Glow(Settings.PlayerGlow && IsLocalPerson(i));
                 // RAGE: the meter, for the person holding the card only

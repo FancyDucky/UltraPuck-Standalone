@@ -56,10 +56,14 @@ namespace UltraPuck.Game
             return i >= 0 && i == FirstPerson() ? Cosmetics.Mine : 0;
         }
 
+        /// <summary>Screenshot runs: everyone's colours, by player (null: as usual). Never saved.</summary>
+        private int[] _shotColours;
+
         /// <summary>Player <paramref name="i"/>'s colours (see <see cref="Cosmetics.MyColours"/>): like <see cref="StyleOf"/> (replays keep the plain ones).</summary>
         private int ColoursOf(int i)
         {
             if (_mode == Mode.Replay) return 0;
+            if (_shotColours != null && i >= 0 && i < _shotColours.Length) return _shotColours[i];
             if (_mode == Mode.Online && _session != null) return _session.ColoursOf(i);
             if (_mode == Mode.Menu) return PreviewLooks ? Cosmetics.MyColours : 0;
             return i >= 0 && i == FirstPerson() ? Cosmetics.MyColours : 0;

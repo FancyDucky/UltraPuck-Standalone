@@ -89,6 +89,7 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.27 (Claude, 8 Dec 2026): **Double Agent wears the borrowed opponent's look (looks only, no protocol bump).** `PlayerView.Mask` / `Unmask` (Views.cs): the `DisguiseAs` player's body colour on their team, symbol colour, body and wedge looks; `Disguise` hue-shifts the colours back to the agent's own and swaps the body/wedge shapes at the halfway point (`_chosenLook` / `_chosenWedge` hold the player's own while masked). No borrowed name (DisguiseAs -1): the other team's plain colours as before. Screenshot scene `agent` gives everyone their own look (`_shotColours`, GameRunner.Replays.cs).
 - 0.2.26 (Claude, 8 Dec 2026): **Bumps only look like hits when they are (protocol 152).** A plain bump (no dash) between the two teams at a closing speed of 7 or more (`Tuning.BumpStripSpeed`) knocks a carrier's puck loose (`Simulation.BumpLoose`, not through Counter) and is a hit (sparks, sound, squash, short pause); slower bumps and teammates' bumps record no hit at all. Tests `HardBumpsKnockThePuckLoose`, `SoftBumpsShowNothing`.
 - 0.2.25 (Claude, 8 Dec 2026): **Body looks, a body outline, anti-aliasing (looks only, no protocol bump).** Edit
   character has a new first tab, Player, with Body: Classic, Inverted, Inverted Dark, Lit, Top Light, Dome

@@ -516,6 +516,11 @@ namespace UltraPuck.Game
 
         public void Disguise(float own, float rage = 0f, float counter = 0f)
         {
+            // a borrowed look's body and wedge shapes until halfway through the shift back, then their own
+            var wantLook = _masked && own < 0.5f ? _maskLook : _chosenLook;
+            if (wantLook != _look) ApplyLook(wantLook);
+            var wantWedge = _masked && own < 0.5f ? _maskWedge : _chosenWedge;
+            if (wantWedge != _wedgeLook) { _wedgeLook = wantWedge; _ownShown = -1f; }
             var outline = Settings.WedgeOutline ? 1 : 0;
             if (outline != _outlineShown) { _wedgeOutline.SetActive(outline == 1); _outlineShown = outline; }
             own = Mathf.Clamp01(own);
@@ -530,19 +535,57 @@ namespace UltraPuck.Game
             if (Mathf.Abs(lag - _lagShown) >= 0.002f && _symbolMesh != null) Draw.Recolor(_symbolMesh, Color.Lerp(_accent, LagDark, lag * 0.6f));
             _lagShown = lag;
             var other = 1 - _ownTeam;
-            var fill = Color.Lerp(HueShift(Palette.Team(other), _ownBody, own), RageGreen, rage);
-            var front = Color.Lerp(HueShift(Palette.TeamTint(other), _ownFront, own), RageTint, rage);
+            // disguised as someone: their colours (and symbol colour), shifting round to the player's own
+            var fill = Color.Lerp(HueShift(_masked ? _maskBody : Palette.Team(other), _ownBody, own), RageGreen, rage);
+            var front = Color.Lerp(HueShift(_masked ? _maskFront : Palette.TeamTint(other), _ownFront, own), RageTint, rage);
+            if (_masked && _symbolMesh != null) Draw.Recolor(_symbolMesh, Color.Lerp(Color.Lerp(_maskAccent, _accent, own), LagDark, lag * 0.6f));
             var bodyNow = Color.Lerp(Color.Lerp(fill, CounterPurple, counter), LagDark, lag * 0.65f);
             PaintBody(bodyNow, lag);
             PaintWedge(bodyNow, Color.Lerp(Color.Lerp(front, CounterTint, counter), LagDark, lag * 0.65f));
         }
         private float _counterShown;
 
+        private bool _masked;
+        private Color _maskBody, _maskFront, _maskAccent;
+        private int _maskLook, _maskWedge, _chosenLook, _chosenWedge;
+
+        /// <summary>
+        /// Double Agent: the look of the player they're disguised as (their body colour on their team, symbol colour,
+        /// body and wedge looks), which <see cref="Disguise"/> shifts back to this player's own. Cheap every frame.
+        /// </summary>
+        public void Mask(Color body, Color accent, int look, int wedge)
+        {
+            if (_masked && body == _maskBody && accent == _maskAccent && look == _maskLook && wedge == _maskWedge) return;
+            _masked = true;
+            _maskBody = body;
+            _maskFront = Color.Lerp(body, Color.white, 0.45f);
+            _maskAccent = accent;
+            _maskLook = look;
+            _maskWedge = wedge;
+            _ownShown = -1f;
+        }
+
+        /// <summary>No borrowed look (a disguise shows the other team's plain colours, as before).</summary>
+        public void Unmask()
+        {
+            if (!_masked) return;
+            _masked = false;
+            if (_symbolMesh != null) Draw.Recolor(_symbolMesh, Color.Lerp(_accent, LagDark, _lagShown * 0.6f));
+            _ownShown = -1f;
+        }
+
         /// <summary>
         /// The body look (<see cref="Cosmetics.BodyNames"/>): 0 Classic, 1 Inverted, 2 Inverted with a dark symbol, 3 Lit,
         /// 4 Top Light, 5 Dome. Cheap to call every frame (only a change does anything).
         /// </summary>
         public void Look(int look)
+        {
+            _chosenLook = look;
+            if (_masked) return; // (Disguise puts it on once the borrowed look is done)
+            ApplyLook(look);
+        }
+
+        private void ApplyLook(int look)
         {
             if (look == _look) return;
             _look = look;
@@ -567,6 +610,8 @@ namespace UltraPuck.Game
         /// <summary>The wedge look (<see cref="Cosmetics.WedgeNames"/>): 0 Classic, 1 Gradient, 2 Solid.</summary>
         public void Wedge(int look)
         {
+            _chosenWedge = look;
+            if (_masked) return; // (Disguise puts it on once the borrowed look is done)
             if (look == _wedgeLook) return;
             _wedgeLook = look;
             _ownShown = -1f; // (painted again in Disguise)
