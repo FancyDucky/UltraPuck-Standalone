@@ -151,7 +151,7 @@ namespace UltraPuck.Game
             }
         }
 
-        public static readonly string[] BannerNames = { "Plain", "Team Stripes", "Flames", "Waves", "Starfield", "Circuit", "Checkered", "Sunburst", "Storm", "Honeycomb", "Sunset" };
+        public static readonly string[] BannerNames = { "Plain", "Team Stripes", "Flames", "Waves", "Starfield", "Circuit", "Checkered", "Sunburst", "Storm", "Honeycomb", "Sunset", "Sumo" };
 
         // ------------------------------------------------------------------ this PC's own (the first person playing here)
 
@@ -766,7 +766,10 @@ namespace UltraPuck.Game
         private static readonly Dictionary<long, Texture2D> _made = new Dictionary<long, Texture2D>();
 
         /// <summary>Styles drawn as one whole picture (the others repeat along the strip and scroll).</summary>
-        private static bool Whole(int style) { return style == 7 || style == 10; }
+        private static bool Whole(int style) { return style == 7 || style == 10 || style == SumoStyle; }
+
+        /// <summary>Sumo: the long dog walking left to right over polka dots drifting down and to the left.</summary>
+        private const int SumoStyle = 11;
 
         /// <summary>
         /// A banner: <paramref name="name"/> big, their <paramref name="title"/> small over it, and
@@ -782,7 +785,8 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(r.x - 3f, r.y - 3f, r.width + 6f, r.height + 6f), new Color(colour.r, colour.g, colour.b, a), 6f);
             var tex = Texture(style, colour, tint > 0);
             GUI.color = new Color(1f, 1f, 1f, a);
-            if (Whole(style)) GUI.DrawTexture(r, tex, ScaleMode.ScaleAndCrop);
+            if (style == SumoStyle) DrawSumo(r, tex, colour, a);
+            else if (Whole(style)) GUI.DrawTexture(r, tex, ScaleMode.ScaleAndCrop);
             else
             {
                 var across = r.width / r.height * tex.height / tex.width;
@@ -827,6 +831,72 @@ namespace UltraPuck.Game
             Cosmetics.DrawTitle(new Rect(over.x, over.y - 2f, over.width, over.height + 2f), Mathf.Max(0, title), Mathf.RoundToInt(big * 0.52f), TextAnchor.MiddleLeft, a);
             Ui.Label(new Rect(x, r.y + r.height * 0.24f, r.width - x + r.x - 10f - room, r.height * 0.5f), name, Ui.Font(big, true), new Color(1f, 1f, 1f, a));
             if (!string.IsNullOrEmpty(below)) Ui.Label(new Rect(x, r.y + r.height * 0.72f, r.width - x + r.x, r.height * 0.24f), below, Ui.Font(Mathf.RoundToInt(big * 0.42f), true), new Color(1f, 1f, 1f, 0.85f * a));
+        }
+
+        private static Texture2D _dog, _holes;
+
+        /// <summary>
+        /// The Sumo banner: <paramref name="back"/> (the dots' colours, fading across) seen through round holes in a
+        /// dark sheet that drifts down and to the left, then the dog over it all, walking right. All in the banner colour.
+        /// </summary>
+        private static void DrawSumo(Rect r, Texture2D back, Color colour, float a)
+        {
+            GUI.DrawTexture(r, back, ScaleMode.StretchToFill);
+            // the sheet: about four rows of dots from top to bottom
+            var rows = 2.1f;
+            var drift = Clock.Now * 0.22f;
+            GUI.color = new Color(1f, 1f, 1f, a) * SumoDark(colour);
+            GUI.DrawTextureWithTexCoords(r, Holes, new Rect(drift, drift, rows * r.width / r.height, rows));
+            if (_dog == null)
+            {
+                _dog = Resources.Load<Texture2D>("UltraPuck/Banners/Sumo");
+                if (_dog != null) _dog.wrapMode = TextureWrapMode.Repeat;
+            }
+            if (_dog != null)
+            {
+                // the picture wraps round (his back half is on the right), so it just slides, half his height a second.
+                // His body is longer than the banner: head and tail, then only body, then the next head and tail.
+                var across = r.width / r.height * _dog.height / _dog.width;
+                GUI.color = new Color(1f, 1f, 1f, a);
+                GUI.DrawTextureWithTexCoords(r, _dog, new Rect(-Mathf.Repeat(Clock.Now * 0.5f * _dog.height / _dog.width, 1f), 0f, across, 1f));
+            }
+        }
+
+        /// <summary>The sheet behind the dots: the banner colour turned a little and made deep (cyan gives navy).</summary>
+        private static Color SumoDark(Color c)
+        {
+            float h, s, v;
+            Color.RGBToHSV(c, out h, out s, out v);
+            var d = Color.HSVToRGB(Mathf.Repeat(h + 0.12f, 1f), Mathf.Min(1f, s * 0.95f), 0.12f + 0.32f * v);
+            d.a = 1f;
+            return d;
+        }
+
+        /// <summary>A repeating sheet with round holes in a staggered grid (white, clear in the holes).</summary>
+        private static Texture2D Holes
+        {
+            get
+            {
+                if (_holes != null) return _holes;
+                const int n = 64; const float step = 32f, row = 16f, rad = 8.6f;
+                _holes = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
+                var px = new Color32[n * n];
+                for (var y = 0; y < n; y++)
+                    for (var x = 0; x < n; x++)
+                    {
+                        var best = 99f;
+                        for (var k = 0; k < 2; k++)
+                        {
+                            var dy = Mathf.Repeat(y + 0.5f - row / 2f - k * row + row, 2f * row) - row;
+                            var dx = Mathf.Repeat(x + 0.5f - step / 2f - k * step / 2f + step / 2f, step) - step / 2f;
+                            best = Mathf.Min(best, Mathf.Sqrt(dx * dx + dy * dy));
+                        }
+                        px[y * n + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(best - rad + 0.5f));
+                    }
+                _holes.SetPixels32(px);
+                _holes.Apply();
+                return _holes;
+            }
         }
 
         private static Texture2D _fade;
@@ -995,6 +1065,13 @@ namespace UltraPuck.Game
                     if (dist < 0.28f && Mathf.Repeat(v * 14f, 1f) > 0.25f * (1f - v * 2f)) c = Color.Lerp(new Color(1f, 0.95f, 0.6f), new Color(1f, 0.6f, 0.3f), dist / 0.28f);
                     if (v < 0.18f) c = Color.Lerp(c, new Color(0.15f, 0.05f, 0.2f), 0.8f);
                     return c;
+                }
+                case SumoStyle: // the dots' colours under the sheet: the banner colour at the top left, turning and paling to the bottom right
+                {
+                    float hu, sa, val;
+                    Color.RGBToHSV(team, out hu, out sa, out val);
+                    var far = Color.HSVToRGB(Mathf.Repeat(hu + 0.16f, 1f), sa * 0.6f, Mathf.Max(0.25f, val * 0.9f));
+                    return Color.Lerp(team, far, Mathf.Clamp01(u * 0.75f + (1f - v) * 0.25f));
                 }
                 default: // plain: the colour, deeper and lighter in soft bands, with a gentle sheen along the top
                 {

@@ -1073,8 +1073,9 @@ namespace UltraPuck.Game
         private const float KickRingGap = 0.3f, KickRingLife = 0.8f;
 
         /// <summary>
-        /// The kick-off: <see cref="KickRings"/> rings in your team's colour, one after another, each closing in from wide
-        /// round your own player to just round them and fading out (<paramref name="into"/>: seconds into the countdown).
+        /// The kick-off: <see cref="KickRings"/> rings in your team's colour, one after another, each going out from just
+        /// round your own player to wide round them (quick, then slowing) and fading out (<paramref name="into"/>: seconds
+        /// into the countdown).
         /// </summary>
         private void KickOffRings(float into, float k)
         {
@@ -1096,7 +1097,7 @@ namespace UltraPuck.Game
                         if (f < 0f || f >= 1f) continue;
                         var left = 1f - f;
                         col.a = 0.9f * Mathf.Clamp01(f / 0.2f) * Mathf.Clamp01(left / 0.25f);
-                        Ui.Ring(centre, r * (1.25f + 5f * left * left), col);
+                        Ui.Ring(centre, r * (1.25f + 5f * (1f - left * left)), col);
                     }
                     break;
                 }
