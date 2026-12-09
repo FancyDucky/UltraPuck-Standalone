@@ -3411,13 +3411,18 @@ namespace UltraPuck.Core
                     }
                     if (aChecks) Knock(s, i, j, n);
                     else if (bChecks) Knock(s, j, i, -n);
-                    else if (closing >= T.BumpHitSpeed)
+                    else if (closing >= T.BumpStripSpeed && a.Team != b.Team)
                     {
-                        // a plain hard bump: no knockback, but both feel it (never a lightning-sized hit: that's for checks)
+                        // a plain bump at a proper speed (no dash) between the two teams: no knockback, but it knocks a
+                        // carrier's puck loose and both feel it (never a lightning-sized hit: that's for checks). A softer
+                        // bump shows nothing at all (no sparks, sound or squash), so nothing looks like a hit that should
+                        // have knocked the puck loose and didn't.
                         var power = Fix.Clamp01(closing / T.BumpHitMax);
                         Hit(a, n, Fix.Min(power, Fix.Ratio(7, 10)));
                         Hit(b, -n, Fix.Min(power, Fix.Ratio(7, 10)));
                         if (power > Fix.Ratio(3, 10)) { var lag = T.HitLagMax * power * Fix.Half; a.HitLag = Fix.Max(a.HitLag, lag); b.HitLag = Fix.Max(b.HitLag, lag); }
+                        BumpLoose(s, i, j, n);
+                        BumpLoose(s, j, i, -n);
                     }
 
                     // push apart (the lighter one moves more) and bounce
@@ -3468,6 +3473,15 @@ namespace UltraPuck.Core
         {
             return by >= 0 && by < s.Players.Length && j >= 0 && j < s.Players.Length && by != j
                 && s.Players[by].Team == s.Players[j].Team && s.Players[by].Stats.Loyal > 0;
+        }
+
+        /// <summary>A hard bump (<see cref="Tuning.BumpStripSpeed"/>) from <paramref name="from"/> knocks <paramref name="to"/>'s puck loose along <paramref name="n"/> (not through Counter).</summary>
+        private void BumpLoose(GameState s, int from, int to, FixVec2 n)
+        {
+            var k = PuckOf(s, to);
+            In(s, k);
+            if (s.Carrier == to && !Countering(s, s.Players[to], from)) KnockLoose(s, to, n, from, true);
+            Out(s, k);
         }
 
         /// <summary>

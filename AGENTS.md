@@ -89,6 +89,7 @@ so whoever works next knows what changed.
 - Updater: `Game/Updater.cs` (Windows zip via PowerShell, Linux tar.gz via shell script).
 
 ## Handoff log (newest first; add an entry for every session)
+- 0.2.26 (Claude, 8 Dec 2026): **Bumps only look like hits when they are (protocol 152).** A plain bump (no dash) between the two teams at a closing speed of 7 or more (`Tuning.BumpStripSpeed`) knocks a carrier's puck loose (`Simulation.BumpLoose`, not through Counter) and is a hit (sparks, sound, squash, short pause); slower bumps and teammates' bumps record no hit at all. Tests `HardBumpsKnockThePuckLoose`, `SoftBumpsShowNothing`.
 - 0.2.25 (Claude, 8 Dec 2026): **Body looks, a body outline, anti-aliasing (looks only, no protocol bump).** Edit
   character has a new first tab, Player, with Body: Classic, Inverted, Inverted Dark, Lit, Top Light, Dome
   (`Cosmetics.BodyNames`, saved as `look_body`). It rides in bits 28-30 of the colours number already sent online

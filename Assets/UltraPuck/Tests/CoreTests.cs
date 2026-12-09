@@ -845,19 +845,41 @@ namespace UltraPuck.Tests
         }
 
         [Test]
-        public void HardBumpsAreRecorded()
+        public void HardBumpsKnockThePuckLoose()
         {
             var sim = new Simulation(LoadRink());
             var s = sim.NewGame(new[] { 0, 1 });
             PlayNow(s);
-            s.Players[0].Pos = new FixVec2(Fix.FromInt(-2), Fix.FromInt(-5));
-            s.Players[1].Pos = new FixVec2(Fix.FromInt(2), Fix.FromInt(-5));
+            s.Players[0].Pos = new FixVec2(-Fix.Ratio(7, 10), Fix.FromInt(-5));
+            s.Players[1].Pos = new FixVec2(Fix.Ratio(7, 10), Fix.FromInt(-5));
             s.Players[0].Vel = new FixVec2(Fix.FromInt(7), Fix.Zero);
             s.Players[1].Vel = new FixVec2(Fix.FromInt(-7), Fix.Zero);
-            for (var t = 0; t < 60; t++) sim.Step(s, null);
-            Assert.AreEqual(1, s.Players[0].Hits);
+            s.Players[1].Facing = new FixVec2(Fix.Zero, Fix.One);
+            s.Carrier = 1;
+            for (var t = 0; t < 60 && s.Players[1].Hits == 0; t++) sim.Step(s, null);
+            Assert.AreEqual(1, s.Players[0].Hits, "a hard bump shows as a hit");
             Assert.AreEqual(1, s.Players[1].Hits);
+            Assert.AreNotEqual(1, s.Carrier, "and it knocked the puck loose");
+            for (var t = 0; t < 30; t++) sim.Step(s, null);
             Assert.Less(s.Players[0].Vel.X.ToDouble(), 0.0, "they bounced apart");
+        }
+
+        [Test]
+        public void SoftBumpsShowNothing()
+        {
+            var sim = new Simulation(LoadRink());
+            var s = sim.NewGame(new[] { 0, 1 });
+            PlayNow(s);
+            s.Players[0].Pos = new FixVec2(Fix.FromInt(-1), Fix.FromInt(-5));
+            s.Players[1].Pos = new FixVec2(Fix.FromInt(1), Fix.FromInt(-5));
+            s.Players[0].Vel = new FixVec2(Fix.FromInt(3), Fix.Zero);
+            s.Players[1].Vel = new FixVec2(Fix.FromInt(-2), Fix.Zero);
+            s.Players[1].Facing = new FixVec2(Fix.Zero, Fix.One);
+            s.Carrier = 1;
+            for (var t = 0; t < 60; t++) sim.Step(s, null);
+            Assert.AreEqual(0, s.Players[0].Hits, "a soft bump shows no hit (no sparks, sound or squash)");
+            Assert.AreEqual(0, s.Players[1].Hits);
+            Assert.AreEqual(1, s.Carrier, "and the carrier keeps the puck");
         }
 
         // ------------------------------------------------------------------ fairness

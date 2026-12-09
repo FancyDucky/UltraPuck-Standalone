@@ -62,6 +62,11 @@ namespace UltraPuck.Core
         public Fix PlayerBounce = Fix.Ratio(4, 5);
         /// <summary>Closing speed at which a plain bump counts as a hit (for the animation), and the speed that counts as the hardest.</summary>
         public Fix BumpHitSpeed = Fix.FromInt(3);
+        /// <summary>
+        /// Closing speed at which a plain bump (no dash) between the two teams knocks a carrier's puck loose and is shown
+        /// as a hit (sparks, sound, squash); slower bumps show nothing. About skating flat out into someone standing.
+        /// </summary>
+        public Fix BumpStripSpeed = Fix.FromInt(7);
         public Fix BumpHitMax = Fix.FromInt(14);
         public Fix WallBounce = Fix.Ratio(1, 2);
 
