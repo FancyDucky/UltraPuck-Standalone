@@ -62,6 +62,9 @@ namespace UltraPuck.Core
         public bool PureBlack;
         /// <summary>A look round the card instead of a chaos card's glitch, display only: "aura": "heal" (a green healing glow), "beam" (a loot beam) or "lightning" (bolts round the edge).</summary>
         public string Aura;
+        /// <summary>The picture's width in card units, display only: "artWidth" (0 = square, as tall as it is wide).
+        /// The card is 2.5 wide with its border's inside edge at 1.175 either side; 2.2 sits evenly, 2.24 at most.</summary>
+        public float ArtWidth;
         /// <summary>Every "finish" a card file may use (see Card.shader for what each looks like).</summary>
         public static readonly string[] FinishNames =
             { "foil", "polychrome", "holo", "pearl", "starfield", "gilded", "prism", "frosted", "neon", "aurora", "molten", "glitch", "glass", "borealis", "rainbow", "infinity" };
@@ -148,6 +151,7 @@ namespace UltraPuck.Core
                     Stacks = Json.Get(o, "stacks") is bool && (bool)Json.Get(o, "stacks"),
                     PureBlack = Json.Get(o, "pureBlack") is bool && (bool)Json.Get(o, "pureBlack"),
                     Aura = Json.Str(Json.Get(o, "aura"), null),
+                    ArtWidth = Json.Get(o, "artWidth") != null ? Math.Max(0f, Math.Min(2.3f, (float)Json.Num(Json.Get(o, "artWidth"), what + ".artWidth").ToDouble())) : 0f,
                     Odds = Json.Get(o, "odds") != null ? Math.Max(1, Math.Min(1000, Json.Int(Json.Get(o, "odds"), what + ".odds"))) : 100,
                 };
                 if (string.IsNullOrEmpty(c.Id)) throw new FormatException(what + ": needs an id");

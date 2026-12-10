@@ -1378,12 +1378,19 @@ namespace UltraPuck.Game
         }
 
         /// <summary>
-        /// Swap teleport: dark-blue particle bursts at both spots (Todo / Boogie Woogie vibe), no lightning.
+        /// Swap teleport: particle bursts at both spots in the team's colour (Todo / Boogie Woogie vibe), no lightning.
+        /// Blue keeps its original dark blue; other colours get a bright and a deep shade of their own.
         /// </summary>
-        public void SwapBurst(Vector2 from, Vector2 to)
+        public void SwapBurst(Vector2 from, Vector2 to, int colour)
         {
             var blue = new Color(0.25f, 0.35f, 0.95f);
             var deep = new Color(0.12f, 0.15f, 0.55f);
+            if ((colour & 7) != 1)
+            {
+                var c = Palette.Colours[colour & 7];
+                blue = Color.Lerp(c, Color.white, 0.08f);
+                deep = Palette.Darker(c, 0.55f);
+            }
             Sparks(from, 0.9f, blue, 22);
             Sparks(from, 0.55f, deep, 12);
             Sparks(to, 0.9f, blue, 22);

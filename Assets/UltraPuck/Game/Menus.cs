@@ -238,6 +238,7 @@ namespace UltraPuck.Game
                 _rows.Add(Button("Resume", Close));
                 if (FreePlay)
                 {
+                    _rows.Add(Button("Cards", () => { Close(); if (OnGetCard != null) OnGetCard(); })); // second, so it's quick to reach
                     _rows.Add(Button("Bots", OpenBots));
                     if (MapCount != null && MapCount() > 0)
                     {
@@ -257,7 +258,6 @@ namespace UltraPuck.Game
                             Press = () => { Sound.Select(); OnGenerateRink(); _pendingMap = CurrentMap != null ? CurrentMap() : _pendingMap; },
                             Hint = "A new random rink each press. Like one? Copy its seed (bottom right) to keep it.",
                         });
-                    _rows.Add(Button("Cards", () => { Close(); if (OnGetCard != null) OnGetCard(); }));
                 }
                 if ((CanEditMatch != null && CanEditMatch()) || (CanViewMatch != null && CanViewMatch())) _rows.Add(Button("Match settings", OpenMatch));
                 if (!FreePlay && TeamPlayers != null && TeamPlayers().Count > 0) _rows.Add(Button("Change team", OpenTeam));
@@ -381,8 +381,6 @@ namespace UltraPuck.Game
                     _rows.Add(Switch("Puck ping", () => Settings.PuckPing, v => Settings.PuckPing = v, "A ring spreads out from the puck now and then, so it's easier to see."));
                     _rows.Add(Switch("Smash damage pop-ups", () => Settings.SmashPopups, v => Settings.SmashPopups = v,
                         "With the Smash card: the damage a player takes pops up beside them, like +12%."));
-                    _rows.Add(Switch("Bigger card text", () => Settings.BiggerCardText, v => Settings.BiggerCardText = v,
-                        "Bigger words on the power-up cards (their pictures a little smaller to make room)."));
                     _rows.Add(Slider("Aim line", () => Settings.AimLine, v => Settings.AimLine = v,
                         v => v < 0.01f ? "Off" : Mathf.RoundToInt(v * 100f) + "%",
                         "How long the shot aim line is while you have the puck. 100% is the original length."));

@@ -2820,6 +2820,28 @@ namespace UltraPuck.Game
                 if (d == 0) d = string.Compare(cards[a].Name, cards[b].Name, System.StringComparison.OrdinalIgnoreCase);
                 return d != 0 ? d : a.CompareTo(b);
             });
+            // the art-shape sample stays first, whatever the sort
+            var sample = _order.FindIndex(k => cards[k].Id == SampleId);
+            if (sample > 0) { var k0 = _order[sample]; _order.RemoveAt(sample); _order.Insert(0, k0); }
+        }
+
+        /// <summary>The main menu's card list: a sample card first, showing the rectangular picture shape (never in a match).</summary>
+        public const string SampleId = "ultrapuck.sample.artshape";
+
+        /// <summary>The library for the main menu's card list: the sample card, then every real card.</summary>
+        public static CardLibrary WithSample(CardLibrary lib)
+        {
+            var shown = new CardLibrary();
+            shown.Cards.Add(new CardDef
+            {
+                Id = SampleId, Name = "Sample Card", Art = SampleId, Tier = CardTier.B, Color = "#4FA3FF",
+                Flavor = "Rectangular art: 2.2 wide x 1.8 tall", ArtWidth = 2.2f,
+                Text = "A picture 1530 x 1254 px fills this box.",
+            });
+            shown.Cards[0].Face.Add(new FaceStat { Label = "Art width", Value = "[good]2.2[/]" });
+            shown.Cards[0].Face.Add(new FaceStat { Label = "Art height", Value = "1.8" });
+            foreach (var c in lib.Cards) shown.Cards.Add(c);
+            return shown;
         }
 
         /// <summary>A new sort: the cards fly to their new places, and the focus stays on the same card.</summary>
@@ -2845,7 +2867,6 @@ namespace UltraPuck.Game
             var ready = Time.unscaledTime - _stageAt > 0.4f;
             if (ready && m.Back) { BrowseClose(); return; }
             if (ready && m.Tab != 0) Resort(m.Tab);
-            LookKeys(ready);
             if (m.X != 0 || m.Y != 0) _mouseOff = false; // the keyboard / a controller: the focused card is raised again
             if (m.X != 0) SetFocus(Mathf.Clamp(_focus + m.X, 0, EditCount - 1));
             if (m.Y != 0)
@@ -2961,8 +2982,7 @@ namespace UltraPuck.Game
                 Ui.Box(new Rect(track.x, track.y + (track.height - thumbH) * at, track.width, thumbH), new Color(1f, 1f, 1f, 0.6f), 3f);
             }
             var gold = new Color(1f, 0.92f, 0.6f, 0.95f);
-            SideHints(null, 1f, (focusName, gold), (focusPicks, gold), ("{nav}   Card", HintColor), ("{tabs}   Sort", HintColor), ("{back}   Back", HintColor),
-                ("1   Bigger card text: " + (Settings.BiggerCardText ? "On" : "Off"), HintColor), ("2   Behind the words: " + LookFxNames[LookFx], HintColor));
+            SideHints(null, 1f, (focusName, gold), (focusPicks, gold), ("{nav}   Card", HintColor), ("{tabs}   Sort", HintColor), ("{back}   Back", HintColor));
         }
 
         // ------------------------------------------------------------------ card look tests (the card list: keys 1 and 2)
@@ -2981,22 +3001,7 @@ namespace UltraPuck.Game
         public static readonly string[] LookFxNames = { "Card's own", "Quiet Zone", "Shadow Pool", "Soft Shadow", "Faded Finish", "Shine on the Art", "Heavier Type", "Faded + Soft Shadow" };
 
         /// <summary>The picture's size and height on the card being built (Bigger text moves it).</summary>
-        private float _artSize = 2.02f, _artY = 0.6f;
-
-        /// <summary>The card list: 1 = next text size, 2 = next way of keeping the finish off the words (Shift+2 back).</summary>
-        private void LookKeys(bool ready)
-        {
-            var kb = UnityEngine.InputSystem.Keyboard.current;
-            if (!ready || kb == null) return;
-            var one = kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame;
-            var two = kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame;
-            if (!one && !two) return;
-            if (one) Settings.BiggerCardText = !Settings.BiggerCardText;
-            else LookFx = (LookFx + (kb.shiftKey.isPressed ? -1 : 1) + LookFxNames.Length) % LookFxNames.Length;
-            Debug.Log("Ultra Puck: card look test: bigger card text " + Settings.BiggerCardText + ", behind the words " + LookFxNames[LookFx]);
-            Sound.Move();
-            RebuildBrowser();
-        }
+        private float _artSize = 2.02f, _artY = 0.6f, _artW = 2.02f;
 
         /// <summary>
         /// Every card on screen made again in place, where it is now (the card file was saved while the game runs:
@@ -3020,7 +3025,6 @@ namespace UltraPuck.Game
             Destroy(old.Root.gameObject); Destroy(old.Shadow.gameObject);
             return v;
         }
-
         /// <summary>The card list's cards made again in place (a new card look), where they are now.</summary>
         public void RebuildBrowser()
         {
@@ -3157,6 +3161,9 @@ namespace UltraPuck.Game
             public float GlowScale = 1f;
             public Transform ArtT;
             public Vector3 ArtHome;
+            /// <summary>A foreground picture ("&lt;art&gt;.fg.png") and its shadow, floating over the picture; ArtUnits = the picture's size.</summary>
+            public Material FgMat, FgShadeMat;
+            public Vector2 ArtUnits, FgScale;
             /// <summary>Kenney button picture on "Press … to activate" (utility cards); updated when the input device changes.</summary>
             public MeshRenderer PromptIcon;
             public Material PromptMat;
@@ -3231,6 +3238,15 @@ namespace UltraPuck.Game
 
                 // the picture slides a touch against the tilt, so it seems to sit deeper than the frame
                 ArtT.localPosition = ArtHome + new Vector3(-tilt.x * 0.05f, -tilt.y * 0.05f, 0f);
+                // a foreground layer slides the other way inside the picture's window, so it seems to float in front of
+                // it (its shadow slides less, so the gap between them opens as the card tilts)
+                if (FgMat != null)
+                {
+                    float tx = Mathf.Clamp(tilt.x, -1.5f, 1.5f), ty = Mathf.Clamp(tilt.y, -1.5f, 1.5f);
+                    var o = (Vector2.one - FgScale) * 0.5f;
+                    FgMat.SetTextureOffset("_MainTex", o + new Vector2(-tx * 0.08f / ArtUnits.x, -ty * 0.08f / ArtUnits.y));
+                    FgShadeMat.SetTextureOffset("_MainTex", o + new Vector2((-tx * 0.03f - 0.035f) / ArtUnits.x, (-ty * 0.03f + 0.045f) / ArtUnits.y));
+                }
                 // a band of light crossing the card
                 var sweep = (Time.unscaledTime - SweepAt) / 0.65f;
                 var at = sweep < 1f ? Mathf.Lerp(-0.4f, 1.4f, Ui.EaseOut(sweep)) : -3f;
@@ -3368,6 +3384,7 @@ namespace UltraPuck.Game
             var bigText = Settings.BiggerCardText;
             _artSize = bigText ? 1.8f : 2.02f;
             _artY = bigText ? 0.72f : 0.6f;
+            _artW = def.ArtWidth > 0f ? def.ArtWidth : _artSize; // a rectangular picture ("artWidth"), else square
             var artBottom = _artY - _artSize * 0.5f;
             // card look tests: the finish kept off the words (from just under the picture down), see Card.shader _Calm
             var calm = LookFx == 1 || LookFx == 5 ? 1f : LookFx == 4 || LookFx == 7 ? 0.78f : 0f;
@@ -3378,7 +3395,7 @@ namespace UltraPuck.Game
             var shadowPool = LookFx == 0 ? def.ShadowPool : LookFx == 2;
             // a soft shadow under a moving glare streak looks like dark smudges: the glare stays off the words
             body.SetFloat("_GlareCalm", softShadow ? 1f : 0f);
-            var art = Part(v, "Art", new Vector2(_artSize, _artSize), new Vector3(0f, _artY, -0.003f), 1, 0.12f);
+            var art = Part(v, "Art", new Vector2(_artW, _artSize), new Vector3(0f, _artY, -0.003f), 1, 0.12f);
             art.SetTexture("_MainTex", Art(def.Art));
             art.SetFloat("_Border", 0.018f);
             art.SetColor("_BorderColor", new Color(0f, 0f, 0f, 1f));
@@ -3400,6 +3417,29 @@ namespace UltraPuck.Game
             v.ArtMat = art;
             v.ArtT = v.Tilt.Find("Art");
             v.ArtHome = v.ArtT.localPosition;
+            var fg = Foreground(def.Art);
+            if (fg != null)
+            {
+                // the foreground layer (and a soft-edged shadow of it) on the picture's window, moving with the picture
+                // (inside the picture's thin dark frame: the quads are that much smaller, the image scaled to match)
+                v.ArtUnits = new Vector2(_artW, _artSize);
+                var inner = v.ArtUnits - Vector2.one * 0.036f;
+                v.FgScale = new Vector2(inner.x / v.ArtUnits.x, inner.y / v.ArtUnits.y);
+                v.FgShadeMat = Part(v, "ArtShade", inner, Vector3.zero, 2, 0.105f);
+                v.FgShadeMat.SetTexture("_MainTex", fg);
+                v.FgShadeMat.SetColor("_Color", new Color(0.05f, 0f, 0.12f, 0.45f));
+                v.FgShadeMat.SetColor("_Color2", new Color(0.05f, 0f, 0.12f, 0.45f));
+                v.FgMat = Part(v, "ArtFg", inner, Vector3.zero, 3, 0.105f);
+                v.FgMat.SetTexture("_MainTex", fg);
+                v.FgMat.SetTextureScale("_MainTex", v.FgScale);
+                v.FgShadeMat.SetTextureScale("_MainTex", v.FgScale);
+                foreach (var name in new[] { "ArtShade", "ArtFg" })
+                {
+                    var t = v.Tilt.Find(name);
+                    t.SetParent(v.ArtT, false);
+                    t.localPosition = new Vector3(0f, 0f, name == "ArtFg" ? -0.002f : -0.001f);
+                }
+            }
 
             if (def.Aura == "heal") HealAura(v);
             else if (def.Aura == "beam") LootBeam(v, accent);
@@ -3514,7 +3554,7 @@ namespace UltraPuck.Game
             if (_chaosShader == null) { Destroy(go); return; }
             var m = new Material(_chaosShader);
             m.SetTexture("_MainTex", Art(def.Art));
-            m.SetVector("_ArtRect", new Vector4(0f, _artY, _artSize * 0.5f, _artSize * 0.5f));
+            m.SetVector("_ArtRect", new Vector4(0f, _artY, _artW * 0.5f, _artSize * 0.5f));
             m.SetVector("_Card", new Vector4(2.5f, 3.5f, 0.17f, 0.075f));
             m.SetColor("_BorderColor", accent);
             m.SetColor("_BodyColor", def.PureBlack ? Color.black : new Color(0.12f, 0.12f, 0.13f));
@@ -3715,10 +3755,29 @@ namespace UltraPuck.Game
             while (ready != null && !ready()) yield return null;
             foreach (var c in cards.Cards)
             {
-                if (c.Art != null && !_art.ContainsKey(c.Art)) Art(c.Art);
+                if (c.Art != null && !_art.ContainsKey(c.Art)) { Art(c.Art); Foreground(c.Art); }
                 yield return null;
                 yield return null;
             }
+        }
+
+        private readonly Dictionary<string, Texture2D> _fg = new Dictionary<string, Texture2D>();
+
+        /// <summary>A card's foreground layer ("Cards/Art/&lt;id&gt;.fg.png", see-through round it), or null.</summary>
+        public Texture2D Foreground(string id)
+        {
+            if (id == null) return null;
+            Texture2D tex;
+            if (_fg.TryGetValue(id, out tex)) return tex;
+            tex = null;
+            var path = Path.Combine(GamePaths.Streaming, Path.Combine("Cards", Path.Combine("Art", id + ".fg.png")));
+            if (File.Exists(path))
+            {
+                tex = new Texture2D(2, 2, TextureFormat.RGBA32, true) { anisoLevel = 4, filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+                tex.LoadImage(File.ReadAllBytes(path));
+            }
+            _fg[id] = tex;
+            return tex;
         }
 
         public Texture2D Art(string id)

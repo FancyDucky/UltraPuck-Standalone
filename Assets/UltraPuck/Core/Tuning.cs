@@ -334,6 +334,8 @@ namespace UltraPuck.Core
         public Fix RockRadius = Fix.Ratio(2, 5), RockWeight = Fix.Ratio(12, 100), RockDrag = Fix.Ratio(326, 1000), RockSpeed = Fix.Ratio(69, 4);
         /// <summary>Bots wait this long between Swap uses so they don't spam throw/teleport.</summary>
         public Fix SwapBotCooldown = Fix.FromInt(3);
+        /// <summary>People wait this long between Swap uses (throw or teleport), so a turbo button or mashing can't flicker it.</summary>
+        public Fix SwapCooldown = Fix.Ratio(1, 10);
         /// <summary>A Swap rock disappears this long after it's thrown (flashing for the last <see cref="RockFlash"/>), so it
         /// can't be left as a safe spot to swap back to. (<see cref="RockStopSpeed"/> is from before, unused.)</summary>
         public Fix RockLife = Fix.FromInt(10), RockFlash = Fix.FromInt(3), RockStopSpeed = Fix.Half;

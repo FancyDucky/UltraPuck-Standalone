@@ -95,7 +95,8 @@ namespace UltraPuck.Core
                     mate = -1;
                     toGoal = aim * bankLen; // (how far it has to go, for when to let go)
                 }
-                var blocked = sim.Map.Route.Count > 1 && sim.Map.Blocked(pos, spot);
+                // a wall in the way: round a bend (bent rinks), or one out on the ice (random rinks) between us and the net
+                var blocked = sim.Map.Route.Count > 1 ? sim.Map.Blocked(pos, spot) : !banked && WallInTheWay(sim, pos, spot, sim.T.PuckRadius);
                 // (brain 3) a clear look at the net: on a breakaway (nobody of theirs nearer the net than us) no pass at
                 // all, go and score; in range, no pass back or across under pressure either: shoot, or take the bump
                 if (sim.BotBrain[me.Team & 1] >= 3 && mate >= 0 && !covered && !blocked)
@@ -142,10 +143,10 @@ namespace UltraPuck.Core
                     aim = FixVec2.Zero;
                     aimed = false;
                 }
-                // a wall between us and the goal (round a bend): follow the ice, don't shoot yet
+                // a wall between us and the goal: follow the ice round it (the way round is worked out below), don't shoot yet
                 if (shooting && blocked)
                 {
-                    target = AlongRoute(sim.Map, pos, target);
+                    if (sim.Map.Route.Count > 1) target = AlongRoute(sim.Map, pos, target);
                     aim = FixVec2.Zero;
                     aimed = false;
                 }
@@ -337,11 +338,10 @@ namespace UltraPuck.Core
             target = OutOfNets(sim, target);
             // on a bent rink, anywhere we can't see straight to: go by the ice
             if (s.Carrier != i && sim.Map.Route.Count > 1 && sim.Map.Blocked(pos, target)) target = AlongRoute(sim.Map, pos, target);
-            // a net in the way (out on the ice): round its nearest corner, not into its back
-            if (sim.Map.Route.Count <= 1 && sim.Map.Blocked(pos, target)) target = RoundNets(sim, pos, target); // (bent rinks: the route)
+            // walls out on the ice, or a net, in the way: the way round them
+            if (sim.Map.Route.Count <= 1) target = Steer(sim, pos, target); // (bent rinks: the route)
 
-            var m = target - pos;
-            if (m.SqrLength > Fix.One) m = m.Normalized;
+            var m = Unstick(sim, s, me, target - pos);
             return new PlayerInput { MoveX = Axis(m.X), MoveY = Axis(m.Y), AimX = Axis(aim.X), AimY = Axis(aim.Y), Buttons = b };
         }
 
@@ -368,9 +368,8 @@ namespace UltraPuck.Core
             else if (best > Fix.FromInt(64) && me.DashCharge >= Fix.One) b |= (byte)(PlayerInput.ShootCheck | PlayerInput.DashMove);
             target = OutOfNets(sim, target);
             if (sim.Map.Route.Count > 1 && sim.Map.Blocked(pos, target)) target = AlongRoute(sim.Map, pos, target);
-            if (sim.Map.Route.Count <= 1 && sim.Map.Blocked(pos, target)) target = RoundNets(sim, pos, target);
-            var m = target - pos;
-            if (m.SqrLength > Fix.One) m = m.Normalized;
+            if (sim.Map.Route.Count <= 1) target = Steer(sim, pos, target);
+            var m = Unstick(sim, s, me, target - pos);
             return new PlayerInput { MoveX = Axis(m.X), MoveY = Axis(m.Y), AimX = Axis(aim.X), AimY = Axis(aim.Y), Buttons = b };
         }
 
@@ -453,9 +452,8 @@ namespace UltraPuck.Core
             }
             target = OutOfNets(sim, target);
             if (sim.Map.Route.Count > 1 && sim.Map.Blocked(pos, target)) target = AlongRoute(sim.Map, pos, target);
-            if (sim.Map.Route.Count <= 1 && sim.Map.Blocked(pos, target)) target = RoundNets(sim, pos, target);
-            var m = target - pos;
-            if (m.SqrLength > Fix.One) m = m.Normalized;
+            if (sim.Map.Route.Count <= 1) target = Steer(sim, pos, target);
+            var m = Unstick(sim, s, me, target - pos);
             return new PlayerInput { MoveX = Axis(m.X), MoveY = Axis(m.Y), AimX = Axis(aim.X), AimY = Axis(aim.Y), Buttons = b };
         }
 
@@ -618,6 +616,75 @@ namespace UltraPuck.Core
             return (best - pos).SqrLength < Fix.Ratio(1, 4) ? target : best;
         }
 
+        /// <summary>
+        /// Where to skate for, to get to <paramref name="target"/> (an open rink, no route): straight there if nothing's
+        /// in the way; round any walls out on the ice by the shortest way (<see cref="BotPaths"/>); else round a net.
+        /// </summary>
+        private static FixVec2 Steer(Simulation sim, FixVec2 pos, FixVec2 target)
+        {
+            var paths = BotPaths.For(sim.Map, sim.T);
+            if (paths.Active)
+            {
+                target = paths.OutOfIslands(target);
+                FixVec2 way;
+                var found = paths.Way(pos, target, out way);
+                if (found == 0) return target;
+                if (found > 0)
+                {
+                    // (a waypoint right beside us: still at full speed, not easing off as if we'd arrived)
+                    var to = way - pos;
+                    if (to.SqrLength < Fix.One && to.SqrLength.Raw > 0) way = pos + to.Normalized;
+                    return way;
+                }
+            }
+            return sim.Map.Blocked(pos, target) ? RoundNets(sim, pos, target) : target;
+        }
+
+        /// <summary>
+        /// Would a puck (this <paramref name="lane"/> wide) from <paramref name="a"/> to <paramref name="b"/> hit a wall
+        /// on the way? Any wall crossed; on a rink with walls out on the ice, clipping one counts too.
+        /// </summary>
+        private static bool WallInTheWay(Simulation sim, FixVec2 a, FixVec2 b, Fix lane)
+        {
+            if (sim.Map.Blocked(a, b)) return true;
+            if (sim.Map.Route.Count > 1) return false;
+            var paths = BotPaths.For(sim.Map, sim.T);
+            return paths.Active && paths.ShotBlocked(a, b, lane);
+        }
+
+        /// <summary>
+        /// The move stick, from the way to where we're going: at most full. Stuck (pushing into a wall and hardly
+        /// moving, nobody knocking us about): slide along the wall instead, the way that's nearer where we're going,
+        /// and a little off it. Only looks at the moment, so nothing extra is kept between ticks.
+        /// </summary>
+        private static FixVec2 Unstick(Simulation sim, GameState s, PlayerState me, FixVec2 m)
+        {
+            var far = m.SqrLength > Fix.One;
+            var to = me.Pos + m;
+            if (far) m = m.Normalized;
+            if (!far || s.Phase != Phase.Play || me.Vel.SqrLength > Fix.Ratio(9, 4) || me.Stun > Fix.Zero || me.HeldBy >= 0) return m;
+            if (!sim.Map.Blocked(me.Pos, to)) return m; // (where we're going is on our side of the wall: pushing on is fine)
+            var touch = sim.T.WallThickness * Fix.Half + sim.RadiusOf(me) + Fix.Ratio(1, 5);
+            var best = touch * touch;
+            var wall = me.Pos;
+            var hit = false;
+            foreach (var w in sim.Map.Segments)
+            {
+                if (w.FarFrom(me.Pos, touch)) continue;
+                var q = BotPaths.Closest(me.Pos, w.A, w.B);
+                var d = (me.Pos - q).SqrLength;
+                if (d < best) { best = d; wall = q; hit = true; }
+            }
+            if (!hit) return m;
+            var off = (me.Pos - wall).Normalized;
+            if (off.SqrLength.Raw <= 0 || FixVec2.Dot(m, off) > -Fix.Ratio(3, 10)) return m; // (not pushing into it)
+            var along = new FixVec2(-off.Y, off.X);
+            var lean = FixVec2.Dot(along, m);
+            // (dead straight at it: the upper way, the same for both teams on a mirrored rink)
+            if (lean < Fix.Zero || (lean == Fix.Zero && along.Y < Fix.Zero)) along = -along;
+            return (along * Fix.Ratio(9, 10) + off * Fix.Ratio(2, 5)).Normalized;
+        }
+
         /// <summary>Does the straight line from <paramref name="a"/> to <paramref name="b"/> pass through the box?</summary>
         private static bool CrossesBox(FixVec2 a, FixVec2 b, FixVec2 lo, FixVec2 hi)
         {
@@ -697,7 +764,7 @@ namespace UltraPuck.Core
                 if (!pressured && (covered ? !shot || prog <= myProg - Fix.FromInt(4) : prog <= myProg - Fix.FromInt(3))) continue;
                 // not straight back to whoever just passed it to us, unless we're under pressure (no ping-pong)
                 if (j == s.Touch2 && !pressured && !covered) continue;
-                if (sim.Map.Blocked(me.Pos, them.Pos)) continue; // a wall in the way
+                if (WallInTheWay(sim, me.Pos, them.Pos, sim.T.PuckRadius)) continue; // a wall in the way
                 if ((them.Pos - me.Pos).SqrLength < Fix.FromInt(4)) continue; // too close
                 if ((them.Pos - me.Pos).SqrLength > Fix.FromInt(484)) continue; // too far for a pass (22)
                 if (!LaneClear(s, me.Pos, them.Pos, me.Team, lane)) continue; // it would be picked off

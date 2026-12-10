@@ -1457,7 +1457,7 @@ namespace UltraPuck.Tests
             Assert.LessOrEqual(swaps, 1, "at most one use in two seconds (bots wait three)");
         }
 
-        /// <summary>A person steering a bot teammate uses their Swap card with no wait (the wait is for bots alone).</summary>
+        /// <summary>A person steering a bot teammate waits only the people's short Swap wait, not the bots' 3 s.</summary>
         [Test]
         public void SteeringABotTeammateSwapsWithoutAWait()
         {
@@ -1469,7 +1469,7 @@ namespace UltraPuck.Tests
             Assert.Greater(s.Players[1].Stats.Swap, 0, "the Swap card went with the person");
             s.Players[2].Pos = At(12, 8);
             var uses = 0;
-            for (var t = 0; t < 12; t++)
+            for (var t = 0; t < 120; t++) // one second of mashing
             {
                 var raw = new PlayerInput[3];
                 raw[0] = new PlayerInput { Buttons = (byte)((t % 2 == 0 ? PlayerInput.Utility : 0) | PlayerInput.NoAutoSwap) };
@@ -1477,7 +1477,29 @@ namespace UltraPuck.Tests
                 _sim.Step(s, _sim.Route(s, raw));
                 if (s.Players[1].Swaps + s.Rocks.Length != before) uses++;
             }
-            Assert.GreaterOrEqual(uses, 5, "a throw, then a swap on every press");
+            Assert.GreaterOrEqual(uses, 8, "a throw, then a swap every 0.1 s (not the bots' 3 s)");
+            Assert.LessOrEqual(uses, 11, "no faster than one use every 0.1 s");
+        }
+
+        /// <summary>People wait 0.1 s between Swap uses, so mashing or a turbo button can't flicker it.</summary>
+        [Test]
+        public void SwapHasAShortWaitForPeople()
+        {
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.swap");
+            Play(s);
+            s.Players[0].Pos = At(0, -6);
+            s.Players[0].Facing = FixVec2.Right;
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Assert.AreEqual(1, s.Rocks.Length, "thrown");
+            Assert.AreEqual(0.1, s.Players[0].SwapCooldown.ToDouble(), 0.01, "a 0.1 s wait");
+            s.Rocks[0] = new Rock { Pos = At(8, -6), Vel = new FixVec2(Fix.Zero, Fix.One), Owner = 0, Carrier = -1, Life = Fix.FromInt(10) };
+            _sim.Step(s, new PlayerInput[2]);
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Assert.AreEqual(0, s.Players[0].Swaps, "pressed again at once: nothing");
+            for (var t = 0; t < 12; t++) _sim.Step(s, new PlayerInput[2]);
+            _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
+            Assert.AreEqual(1, s.Players[0].Swaps, "after 0.1 s: swapped");
         }
 
         /// <summary>The speed of a quick shot (shoot pressed with the puck) for a player holding these cards.</summary>
@@ -2612,6 +2634,7 @@ namespace UltraPuck.Tests
             var rockVel = new FixVec2(Fix.FromInt(-5), Fix.Zero);
             s.Players[0].Vel = playerVel;
             s.Rocks[0] = new Rock { Pos = At(4, -6), Vel = rockVel, Owner = 0, Carrier = -1, Life = Fix.FromInt(10) };
+            s.Players[0].SwapCooldown = Fix.Zero; // (past the short wait after the throw)
             _sim.Step(s, new[] { Press(PlayerInput.Utility), default(PlayerInput) });
             Assert.AreEqual(1, s.Players[0].Swaps, "teleport claps");
             Assert.AreEqual(At(4, -6), s.Players[0].SwapTo, "swapped to the rock's spot");
@@ -3513,6 +3536,73 @@ namespace UltraPuck.Tests
             Assert.Greater(po.Normal.X.ToDouble(), 0.2, "the corner's slant (not straight along a side)");
             Assert.Less(po.Normal.Y.ToDouble(), -0.2);
             Assert.IsTrue(map.Inside(po.Pos + po.Normal), "facing the ice");
+        }
+
+        /// <summary>The first random rink (seed 1 up) with a wall line that <paramref name="pick"/> likes; its index in <paramref name="wall"/>.</summary>
+        private static MapDef RandomRinkWith(System.Func<MapDef, int, bool> pick, out int wall)
+        {
+            for (var seed = 1; seed < 3000; seed++)
+            {
+                var m = RinkGen.Make(seed);
+                for (var w = 0; w < m.WallLines.Count; w++) if (pick(m, w)) { wall = w; return m; }
+            }
+            Assert.Fail("no random rink has one");
+            wall = -1;
+            return null;
+        }
+
+        [Test]
+        public void APortalWontGoOnARoundPillar()
+        {
+            // a small eight-sided post standing on the ice: shot at from every side, no portal sticks (it would bend
+            // round the post's corners)
+            int post;
+            var map = RandomRinkWith((m, w) => w > 0 && m.WallClosed[w] && m.WallLines[w].Length == 8 && m.LineLength(w).ToDouble() < 10, out post);
+            _sim = new Simulation(map, null, _lib);
+            var c = FixVec2.Zero;
+            foreach (var p in map.WallLines[post]) c += p;
+            c = c / Fix.FromInt(map.WallLines[post].Length);
+            var reach = Fix.Zero;
+            foreach (var p in map.WallLines[post]) reach = Fix.Max(reach, (p - c).Length);
+            for (var k = 0; k < 8; k++)
+            {
+                var s = PortalGame();
+                var dir = At(System.Math.Cos(k * 0.785398), System.Math.Sin(k * 0.785398)).Normalized;
+                var from = c - dir * (reach + Fix.One);
+                Assert.IsTrue(map.Inside(from), "shooting from the ice");
+                ShootPortal(s, from, dir);
+                Assert.AreEqual(0, s.Portals.Length, "no portal on the post (shot " + k + ")");
+                Assert.AreEqual(0, s.Players[0].PortalNext, "it didn't stick");
+            }
+        }
+
+        [Test]
+        public void APortalSitsInTheMiddleOfADeflector()
+        {
+            // the short angled walls beside the nets are just long enough for a portal: shot anywhere along one, the
+            // portal goes up right in its middle, all of it on the straight part of the wall
+            int wall;
+            var map = RandomRinkWith((m, w) => !m.WallClosed[w] && m.WallLines[w].Length == 2
+                && System.Math.Abs(m.LineLength(w).ToDouble() - RinkGen.DeflectorLength) < 0.05, out wall);
+            _sim = new Simulation(map, null, _lib);
+            var a = map.WallLines[wall][0]; var b = map.WallLines[wall][1];
+            var mid = (a + b) / Fix.Two;
+            var along = (b - a).Normalized;
+            var n = new FixVec2(-along.Y, along.X);
+            if (FixVec2.Dot(n, -mid) < Fix.Zero) n = -n; // the side towards centre ice
+            foreach (var off in new[] { -1.2, 0.0, 1.2 })
+            {
+                var s = PortalGame();
+                ShootPortal(s, mid + along * Fix.FromDecimal((decimal)off) + n * Fix.FromInt(3), -n);
+                Assert.AreEqual(1, s.Portals.Length, "a portal on the deflector (hit " + off + " along)");
+                var po = s.Portals[0];
+                Assert.AreEqual(wall, po.Wall, "on the deflector itself");
+                Assert.AreEqual(0.0, (po.Pos - mid).Length.ToDouble(), 0.02, "right in its middle");
+                Assert.Greater(FixVec2.Dot(po.Normal, n).ToDouble(), 0.99, "facing the side it was shot from");
+                var room = map.LineLength(wall).ToDouble() - _sim.T.PortalLength.ToDouble();
+                Assert.GreaterOrEqual(room, _sim.T.WallThickness.ToDouble(), "all of it on the straight part, clear of the rounded ends");
+                Assert.Less(room, 1.0, "and the wall not much longer than the portal");
+            }
         }
 
         [Test]

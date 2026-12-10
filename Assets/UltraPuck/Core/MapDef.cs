@@ -146,6 +146,8 @@ namespace UltraPuck.Core
         /// <summary>Area that holds the whole map (for the camera).</summary>
         public FixVec2 BoundsMin, BoundsMax;
         private bool _hasBounds;
+        /// <summary>The bots' ways round walls on this map (<see cref="UltraPuck.Core.BotPaths.For"/> makes it the first time it's needed).</summary>
+        internal BotPaths BotPaths;
 
         public static MapDef FromJson(string json)
         {

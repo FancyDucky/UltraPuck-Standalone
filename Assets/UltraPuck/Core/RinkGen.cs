@@ -46,6 +46,11 @@ namespace UltraPuck.Core
         // ------------------------------------------------------------------ rolling one
 
         private const double NetHalf = 1.745, NetMouth = 2.085, NetDepth = 2.368;
+        /// <summary>
+        /// A deflector's length: a portal (Tuning.PortalLength 3.172) plus the wall's thickness (0.68, half at each rounded
+        /// end) and a little over, so a portal shot onto one sits in its middle with all of it on the straight part.
+        /// </summary>
+        public const double DeflectorLength = 3.9;
 
         private sealed class Rng
         {
@@ -233,12 +238,13 @@ namespace UltraPuck.Core
                             p.Lines.Add(new List<double[]> { new[] { -lx, -ly }, new[] { lx, -ly } });
                             break;
                         }
-                    case 3: // deflectors: angled walls beside each net
+                    case 3: // deflectors: angled walls beside each net, just long enough for a portal (DeflectorLength)
                         {
                             var a = rng.Step(4.5, 7, 3);
-                            var len = rng.Step(1.8, 2.8, 3);
+                            rng.Step(1.8, 2.8, 3); // (was the length; still rolled so every other rink stays the same)
+                            var d = DeflectorLength * 0.70711;
                             foreach (var sx in new[] { -1, 1 }) foreach (var sy in new[] { -1, 1 })
-                                p.Lines.Add(new List<double[]> { new[] { sx * (p.W - a), sy * 3.6 }, new[] { sx * (p.W - a - len * 0.7), sy * (3.6 + len * 0.7) } });
+                                p.Lines.Add(new List<double[]> { new[] { sx * (p.W - a), sy * 3.6 }, new[] { sx * (p.W - a - d), sy * (3.6 + d) } });
                             break;
                         }
                     case 4: // stubs: short walls into centre ice from the top and bottom boards

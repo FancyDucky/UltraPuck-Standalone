@@ -322,6 +322,7 @@
       "max": 1,
       "maxTeam": 1,
       "color": "#A86BFF",
+      "artWidth": 2.2,
       "flavor": "Boogie woogie.",
       "text": "Throw a rock and then swap places with it! [good]One person per team.[/] Press {utility} to use.",
       "stats": { "Swap": "+1" }

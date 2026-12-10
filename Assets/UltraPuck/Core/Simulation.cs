@@ -4249,7 +4249,17 @@ namespace UltraPuck.Core
                 if (!Map.WallClosed[bw])
                 {
                     if (total < T.PortalLength + WallHalf * 2 - Fix.Ratio(1, 10)) return;
-                    bu = ClampAlong(bu, half + WallHalf, total - half - WallHalf); // clear of the rounded ends
+                    // a short wall (a deflector beside a net, a stub): right in its middle; a longer one: where it hit,
+                    // clear of the rounded ends
+                    if (total < T.PortalLength * 2) bu = total / 2;
+                    else bu = ClampAlong(bu, half + WallHalf, total - half - WallHalf);
+                }
+                else if (IsIsland(bw))
+                {
+                    // a pillar or island standing on the ice: only on one straight side with room for all of it (never
+                    // bent round its corners, so never on a small round post)
+                    if (bsegLen < T.PortalLength + WallHalf * 2 - Fix.Ratio(1, 10)) return;
+                    bu = ClampAlong(bu, bsegAt + half + WallHalf, bsegAt + bsegLen - half - WallHalf);
                 }
                 // never round a corner onto a net
                 for (var k = 0; k <= 12; k++)
@@ -4294,6 +4304,14 @@ namespace UltraPuck.Core
             s.Portals = list.ToArray();
             // it stuck: the gun moves on to the other colour (a shot that doesn't stick leaves it on this one)
             if (sh.Owner >= 0 && sh.Owner < s.Players.Length) s.Players[sh.Owner].PortalNext = 1 - (sh.Kind & 1);
+        }
+
+        /// <summary>Is wall line <paramref name="w"/> a pillar or island on the ice (a closed wall after the outline)?</summary>
+        private bool IsIsland(int w)
+        {
+            if (!Map.WallClosed[w]) return false;
+            for (var k = 0; k < w; k++) if (Map.WallClosed[k]) return true;
+            return false;
         }
 
         /// <summary>
@@ -4571,7 +4589,7 @@ namespace UltraPuck.Core
 
         /// <summary>
         /// Swap (utility): throw a rock ahead like a quick shot, or swap places with your rock and trade momentum with it.
-        /// Players have no cooldown; bots wait <see cref="Tuning.SwapBotCooldown"/> between uses.
+        /// People wait <see cref="Tuning.SwapCooldown"/> between uses (no turbo / spam); bots wait <see cref="Tuning.SwapBotCooldown"/>.
         /// </summary>
         private void UseSwap(GameState s, int i)
         {
@@ -4580,7 +4598,9 @@ namespace UltraPuck.Core
             if (s.Carrier == i) return; // holding the puck: no throw or teleport
             // the bot playing them (a bot, or a person's own player while they steer a bot teammate) waits between uses
             var botRun = DriverOf(s, i) < 0; // (a bot body a person steers is theirs: no wait)
-            if (botRun && a.SwapCooldown > Fix.Zero) return;
+            // a person taking over a bot-run body keeps at most their own short wait, not the bot's
+            if (!botRun && a.SwapCooldown > T.SwapCooldown) a.SwapCooldown = T.SwapCooldown;
+            if (a.SwapCooldown > Fix.Zero) return;
             for (var k = 0; k < s.Rocks.Length; k++)
             {
                 if (s.Rocks[k].Owner != i) continue;
@@ -4603,7 +4623,7 @@ namespace UltraPuck.Core
                 a.Swaps++; // clap + particle burst (throw does not count)
                 a.SwapFrom = from;
                 a.SwapTo = to;
-                if (botRun) a.SwapCooldown = T.SwapBotCooldown;
+                a.SwapCooldown = botRun ? T.SwapBotCooldown : T.SwapCooldown;
                 return;
             }
             // no rock yet: throw one out of the wedge like a quick shot
@@ -4614,7 +4634,7 @@ namespace UltraPuck.Core
             rocks[rocks.Length - 1] = new Rock { Pos = start, Vel = vel, Owner = i, Carrier = -1, Life = T.RockLife };
             s.Rocks = rocks;
             a.NoPickup = Fix.Max(a.NoPickup, T.ShotPickupDelay); // don't scoop your own throw back up
-            if (botRun) a.SwapCooldown = T.SwapBotCooldown;
+            a.SwapCooldown = botRun ? T.SwapBotCooldown : T.SwapCooldown;
         }
 
         /// <summary>Shoot a carried Swap rock the same way as the puck (quick or charged).</summary>

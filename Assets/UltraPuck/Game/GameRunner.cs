@@ -1618,6 +1618,35 @@ namespace UltraPuck.Game
                 Settings.ShotBiggerCardText = -1;
             }
 
+            if (want("swapart"))
+            {
+                // Swap's wide picture in a card pick, beside square ones
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0 });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                _sim.T.CardsOffered = 3;
+                yield return new WaitForSecondsRealtime(0.8f);
+                PickACard();
+                if (_cards != null && _state.Players.Length > 0)
+                {
+                    var offer = new List<int>();
+                    foreach (var id in new[] { "ultrapuck.speedup", "ultrapuck.swap", "ultrapuck.counter" }) { var c = _cards.ById(id); if (c != null) offer.Add(c.Index); }
+                    _state.Players[0].Offer = offer.ToArray();
+                }
+                yield return new WaitForSecondsRealtime(2.5f);
+                yield return Shot("swapart");
+                // tilted both ways: the foreground layer (the hands) floats against the picture behind
+                CardScreen.ShotTilt = new Vector2(1.2f, 0.8f);
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("swapart-tilt-a");
+                CardScreen.ShotTilt = new Vector2(-1.2f, -0.8f);
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("swapart-tilt-b");
+                CardScreen.ShotTilt = Vector2.zero;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("dip"))
             {
                 // the new cards in a hand (Double Dip a chaos card), then the pause menu opened over the card screen
@@ -2651,6 +2680,25 @@ namespace UltraPuck.Game
                 GoMainMenu();
             }
 
+            if (want("swapburst"))
+            {
+                // the Swap teleport burst in each team's colour: red on the left, blue on the right
+                _shotWholeRink = true;
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(0.6f);
+                _shotNoInput = true;
+                _effects.SwapBurst(new Vector2(-14f, 4f), new Vector2(-6f, -4f), Palette.TeamColour(0));
+                _effects.SwapBurst(new Vector2(6f, 4f), new Vector2(14f, -4f), Palette.TeamColour(1));
+                yield return new WaitForSecondsRealtime(0.12f);
+                yield return Shot("swapburst");
+                _shotNoInput = false;
+                _shotWholeRink = false;
+                GoMainMenu();
+            }
+
             if (want("portal"))
             {
                 // the face-off groups in front of the nets; then two portals (one on a curved corner, one on the back of
@@ -2702,6 +2750,62 @@ namespace UltraPuck.Game
                 _shotNoInput = false;
                 _shotWholeRink = false;
                 GoMainMenu();
+            }
+
+            if (want("portalwall"))
+            {
+                // a random rink with round posts and deflectors beside the nets: a portal shot at a post (none sticks)
+                // and one at a deflector (it sits in the deflector's middle)
+                var seed = 0; int post = -1, defl = -1;
+                for (var sd = 1; sd < 5000 && seed == 0; sd++)
+                {
+                    var m = RinkGen.Make(sd);
+                    post = -1; defl = -1;
+                    for (var w = 1; w < m.WallLines.Count; w++)
+                    {
+                        if (m.WallClosed[w] && m.WallLines[w].Length == 8 && m.LineLength(w).ToFloat() < 10f) post = w;
+                        if (!m.WallClosed[w] && m.WallLines[w].Length == 2 && Mathf.Abs(m.LineLength(w).ToFloat() - (float)RinkGen.DeflectorLength) < 0.05f
+                            && m.WallLines[w][0].X > Fix.Zero && m.WallLines[w][0].Y > Fix.Zero) defl = w;
+                    }
+                    if (post >= 0 && defl >= 0) seed = sd;
+                }
+                Debug.Log("Ultra Puck portalwall shot: seed " + seed);
+                if (seed > 0)
+                {
+                    _shotWholeRink = true;
+                    UseSeedRink(seed);
+                    _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                    _local.AssignTeams();
+                    _mainMenu.Show(MainMenu.Page.None);
+                    StartMatch(true); // free play: stays on this rink (a match would load the saved rink)
+                    yield return new WaitForSecondsRealtime(4f);
+                    _shotNoInput = true;
+                    var map = _sim.Map;
+                    var a = map.WallLines[defl][0]; var b = map.WallLines[defl][1];
+                    var mid = (a + b) / Fix.Two;
+                    var along = (b - a).Normalized;
+                    var n = new FixVec2(-along.Y, along.X);
+                    if (FixVec2.Dot(n, -mid) < Fix.Zero) n = -n;
+                    var c = FixVec2.Zero;
+                    foreach (var p in map.WallLines[post]) c += p;
+                    c = c / Fix.FromInt(map.WallLines[post].Length);
+                    Debug.Log("Ultra Puck portalwall shot: rink seed " + map.Seed + ", post at " + c.X.ToFloat() + ", " + c.Y.ToFloat() + ", deflector middle at " + mid.X.ToFloat() + ", " + mid.Y.ToFloat());
+                    var fromD = mid + along * Fix.One + n * Fix.FromInt(4); // off its middle on purpose: it snaps to the middle
+                    var fromP = c + new FixVec2(Fix.Zero, -Fix.FromInt(4));
+                    _state.Players[0].Pos = fromD;
+                    _state.PortalShots = new[]
+                    {
+                        new Shot { Pos = fromD, Vel = -n * _sim.T.PortalShotSpeed, Owner = 0, Life = Fix.FromInt(3), Kind = 0 },
+                        new Shot { Pos = fromP, Vel = new FixVec2(Fix.Zero, _sim.T.PortalShotSpeed), Owner = 0, Life = Fix.FromInt(3), Kind = 1 },
+                    };
+                    yield return new WaitForSecondsRealtime(0.8f);
+                    foreach (var po in _state.Portals) Debug.Log("Ultra Puck portalwall shot: portal on wall " + po.Wall + " (deflector " + defl + ", post " + post + ") " + (po.Pos - mid).Length.ToFloat() + " from the deflector's middle");
+                    yield return Shot("portal-wall");
+                    _shotNoInput = false;
+                    _shotWholeRink = false;
+                    GoMainMenu();
+                    UseMap(Mathf.Max(0, _mapFiles.IndexOf(PlayerPrefs.GetString("map_file", "hockey-rink.json"))), false);
+                }
             }
 
             if (want("carry"))
@@ -3296,7 +3400,7 @@ namespace UltraPuck.Game
             if (_cards == null || _cards.Cards.Count == 0 || _cardScreen.Showing) { Debug.Log("Ultra Puck: card list not opened (cards " + (_cards != null) + ", card screen busy " + _cardScreen.Showing + ")"); return; }
             _mainMenu.Show(MainMenu.Page.None);
             _cardScreen.OnBrowseClosed = () => _mainMenu.Show(MainMenu.Page.Main);
-            _cardScreen.OpenBrowser(_cards);
+            _cardScreen.OpenBrowser(CardScreen.WithSample(_cards));
         }
 
         private float _picksAt;
@@ -5547,7 +5651,11 @@ namespace UltraPuck.Game
             }
             if (_seenSwaps[i] >= 0 && p.Swaps > _seenSwaps[i] && Settings.HitEffects)
             {
-                _effects.SwapBurst(V.Of(p.SwapFrom), V.Of(p.SwapTo)); // (no screen shake: it's your own move, often)
+                // in the team's colour (a Double Agent's disguise shows the team they look like)
+                var shownTeam = p.Team;
+                if (p.Disguised && _state != null && p.DisguiseAs >= 0 && p.DisguiseAs < _state.Players.Length && !SeesThroughDisguise(_state, i))
+                    shownTeam = _state.Players[p.DisguiseAs].Team;
+                _effects.SwapBurst(V.Of(p.SwapFrom), V.Of(p.SwapTo), Palette.TeamColour(shownTeam)); // (no screen shake: it's your own move, often)
             }
             if (_seenRefreshes[i] >= 0 && p.Refreshes > _seenRefreshes[i])
                 _effects.Ring(pos, 0.6f, new Color(0.35f, 0.95f, 0.55f), 1.3f, 0.5f);

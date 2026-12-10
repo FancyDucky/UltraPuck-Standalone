@@ -145,10 +145,9 @@ namespace UltraPuck.Game
         /// </summary>
         public static bool BiggerCardText
         {
-            get { if (ShotBiggerCardText >= 0) return ShotBiggerCardText == 1; if (_biggerCardText < 0) _biggerCardText = PlayerPrefs.GetInt("bigger_card_text", 1) != 0 ? 1 : 0; return _biggerCardText == 1; }
-            set { _biggerCardText = value ? 1 : 0; PlayerPrefs.SetInt("bigger_card_text", _biggerCardText); }
+            // always on now (the setting is gone); screenshots can still show the old size
+            get { return ShotBiggerCardText != 0; }
         }
-        private static int _biggerCardText = -1;
         /// <summary>Screenshots: 0 / 1 shows the card text normal / bigger without saving anything (-1: the player's own setting).</summary>
         public static int ShotBiggerCardText = -1;
 
