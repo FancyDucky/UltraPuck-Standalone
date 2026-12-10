@@ -356,6 +356,11 @@ namespace UltraPuck.Core
         /// indexes). Nobody holds them, so Purification can't clear them, and they're never offered.
         /// </summary>
         public int[] StartChaos = new int[0];
+        /// <summary>
+        /// Starting cards (match settings, under Toggle cards): every player starts the match holding these (library
+        /// indexes), as far as the card rules allow (<see cref="Simulation.GiveStartingCards"/>).
+        /// </summary>
+        public int[] StartCards = new int[0];
         public int CardsOffered = 3;
         /// <summary>Seconds to choose before a card is picked at random.</summary>
         public Fix PickTime = Fix.FromInt(30);

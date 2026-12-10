@@ -87,6 +87,8 @@ namespace UltraPuck.Game
         public System.Func<int, Texture> PictureOf;
         /// <summary>A card's picture by its art id (the card screen's, already loaded), for the corner card list.</summary>
         public System.Func<string, Texture> CardArt;
+        /// <summary>A card's foreground layer ("&lt;art&gt;.fg.png", drawn over its picture), or null.</summary>
+        public System.Func<string, Texture> CardFg;
         /// <summary>After the match: 0 no replay to save, 1 one to save, 2 saved.</summary>
         public int ReplaySave;
         /// <summary>The match is someone else's online game: at the end only they can play again, and Back leaves it.</summary>
@@ -724,7 +726,13 @@ namespace UltraPuck.Game
             Ui.Box(inner, def.PureBlack ? Color.black : new Color(0.12f, 0.12f, 0.13f), 3f);
             var art = CardArt != null ? CardArt(def.Art) : null;
             if (art != null && Event.current.type == EventType.Repaint)
-                GUI.DrawTexture(new Rect(inner.x + 1f, inner.y + 1f, inner.width - 2f, inner.width - 2f), art, ScaleMode.ScaleAndCrop);
+            {
+                var pic = new Rect(inner.x + 1f, inner.y + 1f, inner.width - 2f, inner.width - 2f);
+                GUI.DrawTexture(pic, art, ScaleMode.ScaleAndCrop);
+                // a card drawn in layers (Swap's hands): the foreground on top, cropped the same way
+                var fg = CardFg != null ? CardFg(def.Art) : null;
+                if (fg != null) GUI.DrawTexture(pic, fg, ScaleMode.ScaleAndCrop);
+            }
             // the card's initials in the strip under the picture (Friendly Fire: FF), in its colour
             var strip = new Rect(inner.x, inner.y + inner.width - 1f, inner.width, inner.yMax - (inner.y + inner.width - 1f));
             Ui.Label(strip, Initials(def.Name), Ui.Font(12, true, TextAnchor.MiddleCenter), Color.Lerp(frame, Color.white, 0.35f), false);

@@ -289,6 +289,60 @@ namespace UltraPuck.Core
             return list.ToArray();
         }
 
+        /// <summary>
+        /// Can a match start with this card held (<see cref="Tuning.StartCards"/>)? Not chaos cards (they have their own
+        /// starting list), nor cards that hand out other cards when taken (Choose, Double Card), nor Wavedash when
+        /// everyone has it anyway.
+        /// </summary>
+        public static bool CanStartWith(CardLibrary lib, int card, bool wavedashForAll)
+        {
+            if (lib == null || card < 0 || card >= lib.Cards.Count) return false;
+            var d = lib.Cards[card];
+            if (d.Chaos || lib.IsChoose(card) || lib.IsDouble(card)) return false;
+            return !(wavedashForAll && d.Id == WavedashId);
+        }
+
+        /// <summary>
+        /// The starting cards (<see cref="Tuning.StartCards"/>): each player gets each one, as far as the usual card
+        /// rules allow, the same on every PC. One-a-team cards (Swap, Portal Gun: "maxTeam") go first, to the first
+        /// players on each team who may have them; cards that need a teammate's card ("requires") go last. Bots skip
+        /// "noBots" cards, small teams skip "minTeam" ones, and without Multiple utilities nobody gets a second utility
+        /// (the next teammate gets it instead). True if anyone was given a card.
+        /// </summary>
+        public bool GiveStartingCards(GameState s)
+        {
+            if (Cards == null || T.StartCards == null || T.StartCards.Length == 0) return false;
+            var list = new System.Collections.Generic.List<int>();
+            foreach (var c in T.StartCards)
+                if (!list.Contains(c) && CanStartWith(Cards, c, T.WavedashForAll)) list.Add(c);
+            Func<int, int> stage = c => Cards.Cards[c].MaxPerTeam > 0 ? 0 : Cards.Cards[c].Requires != null ? 2 : 1;
+            list.Sort((a, b) => stage(a) != stage(b) ? stage(a).CompareTo(stage(b)) : a.CompareTo(b));
+            var gave = false;
+            foreach (var c in list)
+            {
+                var d = Cards.Cards[c];
+                foreach (var p in s.Players)
+                {
+                    if (d.NoBots && p.Bot) continue;
+                    if (d.MinTeam > 0)
+                    {
+                        var size = 0;
+                        foreach (var q in s.Players) if (q.Team == p.Team) size++;
+                        if (size < d.MinTeam) continue;
+                    }
+                    if (d.Requires != null && !Cards.TeamHas(s, p.Team, d.Requires)) continue;
+                    if (Array.IndexOf(p.Cards, c) >= 0 || Cards.TeamFull(s, p, c)) continue;
+                    if (!T.MultiUtility && Cards.IsUtilityIndex(c) && Cards.UtilityHeld(p) != null) continue;
+                    var cards = new int[p.Cards.Length + 1];
+                    Array.Copy(p.Cards, cards, p.Cards.Length);
+                    cards[cards.Length - 1] = c;
+                    p.Cards = cards;
+                    gave = true;
+                }
+            }
+            return gave;
+        }
+
         /// <summary>The Wavedash card (the match rule <see cref="Tuning.WavedashForAll"/> keeps it out of every offer).</summary>
         public const string WavedashId = "ultrapuck.wavedash";
 
@@ -327,15 +381,9 @@ namespace UltraPuck.Core
                 var shared = T.TeamVote || T.SameDraw;
                 if (shared && teamOffer[p.Team & 1] != null) p.Offer = (int[])teamOffer[p.Team & 1].Clone();
                 else p.Offer = Cards.DrawOffer(s, i, Math.Max(1, Math.Min(5, T.CardsOffered)), T.CardsOff);
-                // every switched-on card is one they can't have (only the Portal Gun on, and a teammate has it): cards
-                // from the switched-off ones instead, so nobody's left without a pick
-                if (p.Offer.Length == 0 && T.CardsOff != null && T.CardsOff.Length > 0)
-                {
-                    // (a shared hand: no utility if anyone on the team has one, since a Team Vote hands everyone the winner)
-                    var not = StandInOff(p);
-                    if (shared) foreach (var q in s.Players) if (not == null && q.Team == p.Team) not = StandInOff(q);
-                    p.Offer = Cards.DrawOffer(s, i, Math.Max(1, Math.Min(5, T.CardsOffered)), not);
-                }
+                // every switched-on card is one they can't have (all off, or only Speed Up on and its one copy taken, or
+                // only the Portal Gun on and a teammate has it): no pick for them (switched-off cards never stand in);
+                // if that's everyone, there's no card pick at all
                 // now and then a chaos card on top of the hand (last in the offer; a shared hand's is the whole team's)
                 if (p.Offer.Length > 0 && !(shared && teamOffer[p.Team & 1] != null))
                 {
@@ -364,9 +412,9 @@ namespace UltraPuck.Core
                 p.PickKind = 0;
                 p.Rerolls = 0;
                 p.PickHeld = false;
-                any |= p.Offer.Length > 0;
             }
             if (T.TeamVote || T.SameDraw) for (var team = 0; team < 2; team++) OnePickerGets(s, team, order);
+            foreach (var i in order) any |= s.Players[i].Offer.Length > 0;
             if (!any) return;
             // a card round for each team offered cards (someone joining part-way catches up to this)
             if (!T.FreePlay)
@@ -408,19 +456,8 @@ namespace UltraPuck.Core
                 // a fresh card for that spot (not one already in the hand, nor another one-a-team card): may be none
                 foreach (var c in Cards.DrawOffer(s, pickers[0], Cards.Cards.Count, used.ToArray()))
                     if (Cards.Cards[c].MaxPerTeam <= 0) { fresh[k] = c; used.Add(c); break; }
-                if (fresh[k] < 0)
-                {
-                    // nothing switched on is left: a switched-off card instead, never a utility if anyone on the team has one
-                    // (a Team Vote gives everyone the winner, so it would replace theirs)
-                    var not = new System.Collections.Generic.List<int>(shared);
-                    foreach (var i in pickers)
-                    {
-                        var u = StandInOff(s.Players[i]);
-                        if (u != null) { not.AddRange(u); break; }
-                    }
-                    fresh[k] = AnyOtherCard(s, pickers[0], not.ToArray());
-                    if (fresh[k] >= 0) used.Add(fresh[k]);
-                }
+                // (nothing switched on is left for that spot: the others just have one card fewer there; switched-off
+                // cards never stand in)
                 // the one who gets it: a person if any can, else a bot
                 var people = new System.Collections.Generic.List<int>();
                 var anyone = new System.Collections.Generic.List<int>();
@@ -449,22 +486,6 @@ namespace UltraPuck.Core
                 }
                 s.Players[i].Offer = hand.ToArray();
             }
-        }
-
-        /// <summary>
-        /// A random card player <paramref name="i"/> may have that isn't one-a-team and isn't in <paramref name="not"/>,
-        /// switched off or not (for when nothing switched on is left), or -1.
-        /// </summary>
-        private int AnyOtherCard(GameState s, int i, int[] not)
-        {
-            if (i < 0 || i >= s.Players.Length) return -1;
-            var off = new System.Collections.Generic.List<int>();
-            var utilities = StandInOff(s.Players[i]);
-            if (utilities != null) off.AddRange(utilities);
-            if (not != null) off.AddRange(not);
-            foreach (var c in Cards.DrawOffer(s, i, Cards.Cards.Count, off.ToArray()))
-                if (Cards.Cards[c].MaxPerTeam <= 0) return c;
-            return -1;
         }
 
         /// <summary>
@@ -714,8 +735,8 @@ namespace UltraPuck.Core
                 var fresh = Cards.DrawOffer(s, qi, 1, off.ToArray());
                 var hand = new System.Collections.Generic.List<int>(q.Offer);
                 var at = hand.IndexOf(card);
-                // nothing switched on left: a switched-off card stands in (as when a pick has nothing left at all)
-                var stand = fresh.Length > 0 ? fresh[0] : AnyOtherCard(s, qi, q.Offer);
+                // nothing switched on left: that card just goes (switched-off cards never stand in)
+                var stand = fresh.Length > 0 ? fresh[0] : -1;
                 if (stand >= 0) hand[at] = stand;
                 else if (hand.Count > 1) hand.RemoveAt(at);
                 q.Offer = hand.ToArray();
@@ -749,8 +770,7 @@ namespace UltraPuck.Core
                     var c = p.Offer[(at + k) % p.Offer.Length];
                     if (!Cards.TeamFull(s, p, c)) other = c;
                 }
-                if (other < 0) other = AnyOtherCard(s, Array.IndexOf(s.Players, p), p.Offer);
-                p.Picked = other;
+                p.Picked = other; // (none left they may have: nothing; switched-off cards never stand in)
             }
             var took = p.Picked;
             var kind = p.PickKind;
@@ -939,7 +959,6 @@ namespace UltraPuck.Core
             }
             var count = Math.Max(1, Math.Min(5, T.CardsOffered));
             var offer = Cards.DrawOffer(s, i, count, T.CardsOff);
-            if (offer.Length == 0 && T.CardsOff != null && T.CardsOff.Length > 0) offer = Cards.DrawOffer(s, i, count, StandInOff(p));
             if (offer.Length == 0)
             {
                 p.PickRounds++; // nothing they can have: that round is skipped
@@ -1006,7 +1025,8 @@ namespace UltraPuck.Core
             for (var i = 0; i < teams.Length; i++) s.Players[i] = new PlayerState { Team = teams[i] & 1, Bot = bots != null && i < bots.Length && bots[i] };
             s.Clock = T.TimeLimit;
             s.Always = StartingChaos();
-            if (Cards != null && s.Always.Length > 0) Cards.Recompute(s);
+            var gave = GiveStartingCards(s);
+            if (Cards != null && (s.Always.Length > 0 || gave)) Cards.Recompute(s);
             FaceOff(s);
             return s;
         }

@@ -647,6 +647,21 @@ namespace UltraPuck.Game
             PlayerPrefs.SetString("cards_off", string.Join(",", list.ToArray()));
         }
 
+        /// <summary>Starting cards (match settings, under Toggle cards): cards everyone starts the match holding, by id. None by default.</summary>
+        public static bool StartCardOn(string id)
+        {
+            var on = "," + PlayerPrefs.GetString("start_cards", "") + ",";
+            return on.IndexOf("," + id + ",", System.StringComparison.Ordinal) >= 0;
+        }
+
+        public static void SetStartCardOn(string id, bool on)
+        {
+            var list = new System.Collections.Generic.List<string>(PlayerPrefs.GetString("start_cards", "").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries));
+            list.Remove(id);
+            if (on) list.Add(id);
+            PlayerPrefs.SetString("start_cards", string.Join(",", list.ToArray()));
+        }
+
         /// <summary>Start with chaos cards (match settings, Chaos tab): the chosen chaos cards are in play all match. Off by default.</summary>
         public static bool StartChaos
         {
@@ -728,6 +743,8 @@ namespace UltraPuck.Game
         public int PickMode, CardsOffered, PickTime, MatchMode, GoalsToWin, MatchMinutes, CardsOff, CarryPercent, KnockPercent = 100;
         /// <summary>The starting chaos cards (library indexes, one a copy; empty: off).</summary>
         public int[] StartChaos = new int[0];
+        /// <summary>The starting cards (library indexes; empty: none).</summary>
+        public int[] StartCards = new int[0];
 
         /// <summary>Null when there's nothing (yet) to read.</summary>
         public static RulesView Read(byte[] r)
@@ -746,6 +763,7 @@ namespace UltraPuck.Game
             if (r.Length > 9 + n) { v.MultiChaos = (r[9 + n] & 1) != 0; v.WavedashForAll = (r[9 + n] & 2) != 0; v.RinkEveryGoal = (r[9 + n] & 4) != 0; v.WedgeOnly = (r[9 + n] & 8) != 0; v.NoSpeedCap = (r[9 + n] & 16) != 0; v.KnockedFlying = (r[9 + n] & 32) != 0; }
             v.RinkSeed = SeedOf(r);
             v.StartChaos = ChaosOf(r);
+            v.StartCards = StartCardsOf(r);
             return v;
         }
 
@@ -777,6 +795,33 @@ namespace UltraPuck.Game
             return chaosAt + 2 + r[chaosAt + 1] * 3;
         }
 
+        /// <summary>
+        /// Marks the starting cards (everyone starts holding them), right after the starting chaos block (before any
+        /// carried score and cards): the mark, a count, then each card's index (two bytes).
+        /// </summary>
+        public const byte StartMark = 0xC6;
+
+        /// <summary>Where the starting cards block would be, and where whatever follows it starts.</summary>
+        private static int AfterStart(byte[] r, out int startAt)
+        {
+            int chaosAt;
+            startAt = AfterChaos(r, out chaosAt);
+            if (r.Length < startAt + 2 || r[startAt] != StartMark) { var none = startAt; startAt = -1; return none; }
+            return startAt + 2 + r[startAt + 1] * 2;
+        }
+
+        /// <summary>The starting cards in a rules message (library indexes; empty when there are none).</summary>
+        public static int[] StartCardsOf(byte[] r)
+        {
+            var list = new System.Collections.Generic.List<int>();
+            if (r == null || r.Length < 7) return list.ToArray();
+            int at;
+            var end = AfterStart(r, out at);
+            if (at < 0 || end > r.Length) return list.ToArray();
+            for (var k = 0; k < r[at + 1]; k++) list.Add(r[at + 2 + k * 2] | (r[at + 3 + k * 2] << 8));
+            return list.ToArray();
+        }
+
         /// <summary>The starting chaos cards in a rules message (library indexes, one entry a copy; empty when there are none).</summary>
         public static int[] ChaosOf(byte[] r)
         {
@@ -802,8 +847,8 @@ namespace UltraPuck.Game
         {
             red = blue = 0; cards = null;
             if (r == null || r.Length < 7) return false;
-            int chaosAt;
-            var at = AfterChaos(r, out chaosAt);
+            int startAt;
+            var at = AfterStart(r, out startAt);
             if (r.Length < at + 6 || r[at] != CarryMark) return false;
             red = r[at + 1] | (r[at + 2] << 8);
             blue = r[at + 3] | (r[at + 4] << 8);

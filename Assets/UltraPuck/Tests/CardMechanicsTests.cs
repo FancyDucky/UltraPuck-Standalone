@@ -4028,8 +4028,9 @@ namespace UltraPuck.Tests
     
 
         /// <summary>
-        /// Only the Portal Gun can be drawn (every other card switched off), two players: after a goal the pick still
-        /// happens and play goes on, whatever the picking mode and whether they're on one team or two (it used to hang).
+        /// Only the Portal Gun can be drawn (every other card switched off), two players: the picks finish and play goes
+        /// on, whatever the picking mode and whether they're on one team or two (it used to hang), and nobody is handed
+        /// a switched-off card.
         /// </summary>
         [Test, Timeout(20000)]
         public void PicksWithOnlyTheOneATeamCardLeft([Values(0, 1, 2)] int mode, [Values(true, false)] bool sameTeam)
@@ -4046,10 +4047,12 @@ namespace UltraPuck.Tests
                 for (var t = 0; t < 600 && s.Phase == Phase.Picking; t++)
                     sim.Step(s, t % 2 == 0 ? new[] { new PlayerInput { Pick = 1 }, new PlayerInput { Pick = 1 } } : new PlayerInput[2]);
                 Assert.AreNotEqual(Phase.Picking, s.Phase, "the pick finished (round " + round + ")");
-                foreach (var p in s.Players) Assert.AreEqual(round + 1, p.Cards.Length, "everyone got a card each round (a random one if the Portal Gun wasn't theirs to have)");
+                // switched-off cards never stand in: only the Portal Gun is ever held, one a team, and once it's
+                // everyone's who may have it, there's nothing left to pick
+                foreach (var p in s.Players) foreach (var c in p.Cards) Assert.AreEqual(pg, c, "only the switched-on card (round " + round + ")");
                 var holders = 0;
                 foreach (var p in s.Players) if (System.Array.IndexOf(p.Cards, pg) >= 0) holders++;
-                Assert.LessOrEqual(holders, sameTeam ? 1 : 2);
+                Assert.AreEqual(sameTeam ? 1 : 2, holders, "one a team (round " + round + ")");
             }
         }
     
@@ -4186,6 +4189,104 @@ namespace UltraPuck.Tests
         // ------------------------------------------------------------------ Choose, Double Card, New Hand
 
         private int Id(string id) { return _lib.ById(id).Index; }
+
+        // ------------------------------------------------------------------ nothing left to pick
+
+        private int[] AllOffBut(params string[] on)
+        {
+            var off = new System.Collections.Generic.List<int>();
+            foreach (var c in _lib.Cards) if (System.Array.IndexOf(on, c.Id) < 0) off.Add(c.Index);
+            return off.ToArray();
+        }
+
+        [Test]
+        public void NoCardPickWhenEveryCardIsOff()
+        {
+            var sim = new Simulation(Rink(), new Tuning { CardsOff = AllOffBut() }, _lib);
+            var s = sim.NewGame(new[] { 0, 1 }, 4u);
+            Assert.IsFalse(sim.T.CardsAfterGoals, "no picks after goals at all");
+            sim.StartPicking(s, new[] { 0, 1 });
+            Assert.AreNotEqual(Phase.Picking, s.Phase, "no card select phase");
+            foreach (var p in s.Players) Assert.AreEqual(0, p.Offer.Length, "no switched-off card stands in");
+        }
+
+        [Test]
+        public void NoCardPickOnceTheOnlyCardOnIsAtItsMax()
+        {
+            var gun = Id("ultrapuck.puckgun"); // (one a person: "max": 1)
+            var sim = new Simulation(Rink(), new Tuning { CardsOff = AllOffBut("ultrapuck.puckgun"), ChaosPerMille = 0 }, _lib);
+            var s = sim.NewGame(new[] { 0, 1 }, 4u);
+            sim.StartPicking(s, new[] { 0, 1 });
+            Assert.AreEqual(Phase.Picking, s.Phase, "the first time, it's offered");
+            CollectionAssert.AreEqual(new[] { gun }, s.Players[0].Offer);
+            s.Phase = Phase.Countdown;
+            foreach (var p in s.Players) { p.Cards = new[] { gun }; p.Offer = new int[0]; }
+            sim.StartPicking(s, new[] { 0, 1 });
+            Assert.AreNotEqual(Phase.Picking, s.Phase, "everyone has it and can't have another: the pick is skipped");
+            foreach (var p in s.Players) Assert.AreEqual(0, p.Offer.Length, "no switched-off card stands in");
+        }
+
+        // ------------------------------------------------------------------ starting cards
+
+        private GameState StartWith(bool multiUtility, int[] teams, bool[] bots, params string[] ids)
+        {
+            var start = new int[ids.Length];
+            for (var k = 0; k < ids.Length; k++) start[k] = Id(ids[k]);
+            var sim = new Simulation(Rink(), new Tuning { StartCards = start, MultiUtility = multiUtility }, _lib);
+            return sim.NewGame(teams, 3u, bots);
+        }
+
+        private int Holders(GameState s, int team, string id)
+        {
+            var n = 0;
+            foreach (var p in s.Players) if (p.Team == team && System.Array.IndexOf(p.Cards, Id(id)) >= 0) n++;
+            return n;
+        }
+
+        [Test]
+        public void EveryoneStartsWithThePlainStartingCards()
+        {
+            var s = StartWith(false, new[] { 0, 0, 1, 1 }, null, "ultrapuck.speedup");
+            foreach (var p in s.Players) CollectionAssert.AreEqual(new[] { Id("ultrapuck.speedup") }, p.Cards);
+            Assert.IsTrue(s.Players[0].Stats.MoveSpeed > Fix.One, "the card works from the first face-off");
+        }
+
+        [Test]
+        public void OnlyOnePersonATeamStartsWithSwapOrPortalGun()
+        {
+            var s = StartWith(false, new[] { 0, 0, 0, 1, 1, 1 }, null, "ultrapuck.swap", "ultrapuck.portalgun");
+            for (var team = 0; team < 2; team++)
+            {
+                Assert.AreEqual(1, Holders(s, team, "ultrapuck.swap"), "one Swap a team");
+                Assert.AreEqual(1, Holders(s, team, "ultrapuck.portalgun"), "one Portal Gun a team");
+            }
+            // without Multiple utilities, nobody holds both: they go to different teammates
+            foreach (var p in s.Players)
+                Assert.IsFalse(System.Array.IndexOf(p.Cards, Id("ultrapuck.swap")) >= 0 && System.Array.IndexOf(p.Cards, Id("ultrapuck.portalgun")) >= 0);
+        }
+
+        [Test]
+        public void StartingUtilitiesKeepTheOneUtilityRule()
+        {
+            var s = StartWith(false, new[] { 0, 1 }, null, "ultrapuck.swap", "ultrapuck.puckgun");
+            foreach (var p in s.Players)
+            {
+                var utilities = 0;
+                foreach (var c in p.Cards) if (_lib.IsUtilityIndex(c)) utilities++;
+                Assert.AreEqual(1, utilities, "one utility each (Swap, as one-a-team cards go first)");
+                CollectionAssert.Contains(p.Cards, Id("ultrapuck.swap"));
+            }
+            var multi = StartWith(true, new[] { 0, 1 }, null, "ultrapuck.swap", "ultrapuck.puckgun");
+            foreach (var p in multi.Players) Assert.AreEqual(2, p.Cards.Length, "Multiple utilities on: both");
+        }
+
+        [Test]
+        public void BotsDontStartWithNoBotsCardsAndGiversAreSkipped()
+        {
+            var s = StartWith(true, new[] { 0, 1 }, new[] { false, true }, "ultrapuck.puckgun", "ultrapuck.choose", "ultrapuck.doublecard");
+            CollectionAssert.AreEqual(new[] { Id("ultrapuck.puckgun") }, s.Players[0].Cards, "Choose and Double Card hand out cards when taken: not starting cards");
+            Assert.AreEqual(0, s.Players[1].Cards.Length, "Puck Gun isn't for bots");
+        }
 
         /// <summary>Start a pick for player 0 alone, offered just <paramref name="card"/>, and take it.</summary>
         private void TakeOnly(Simulation sim, GameState s, int card)

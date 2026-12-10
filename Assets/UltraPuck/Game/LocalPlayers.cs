@@ -322,7 +322,10 @@ namespace UltraPuck.Game
             {
                 if (!_l.AddBot()) return false;
                 var bot = _l.Slots[_l.Slots.Count - 1];
-                bot.Colour = _l.SideColours()[team & 1];
+                // the side that was clicked: the players screen puts blue on the right and any other colour on the left
+                // (not SideColours()[team]: that's in join order, so with only a blue player its side 0 is blue)
+                var sides = _l.SideColours();
+                bot.Colour = (team & 1) == 1 ? 1 : sides[0] != 1 ? sides[0] : sides[1] != 1 ? sides[1] : 0;
                 bot.Place = place + 1;
                 _l.AssignTeams();
                 return true;

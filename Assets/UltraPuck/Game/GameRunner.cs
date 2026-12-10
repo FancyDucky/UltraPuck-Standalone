@@ -244,6 +244,7 @@ namespace UltraPuck.Game
             _local.LookFor = slot => slot == FirstPerson() && Cosmetics.MyBoom == Cosmetics.BlackHoleBoom ? PlayerInput.LookPull : (byte)0;
             _hud.PictureOf = i => SteamNet.Avatar(AccountOf(i));
             _hud.CardArt = id => _cardScreen != null ? _cardScreen.Art(id) : null;
+            _hud.CardFg = id => _cardScreen != null ? _cardScreen.Foreground(id) : null;
             _hud.SymbolOf = SymbolOf;
             _shots = new ShotViews(_entities);
             _pylons = new PylonViews(_entities);
@@ -684,6 +685,62 @@ namespace UltraPuck.Game
                 if (_local.Bots != null) _local.Bots.AddTo(0, 3);
                 yield return new WaitForSecondsRealtime(0.3f);
                 yield return Shot("players-bot-in-place");
+                GoMainMenu();
+            }
+
+            if (want("swapcorner"))
+            {
+                // the held-cards corner (Select held) with Swap: its hands drawn over its rays, as on the card
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "FancyDuck" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(0.8f);
+                var swap = _cards != null ? _cards.ById("ultrapuck.swap") : null;
+                var speed = _cards != null ? _cards.ById("ultrapuck.speedup") : null;
+                if (swap != null && speed != null) { _state.Players[0].Cards = new[] { swap.Index, speed.Index }; _cards.Recompute(_state); }
+                var corner = Settings.CornerCards;
+                Settings.CornerCards = true; // (as holding Select shows it)
+                yield return new WaitForSecondsRealtime(0.4f);
+                yield return Shot("swapcorner");
+                Settings.CornerCards = corner;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("startcards"))
+            {
+                // Start with cards: the row under Toggle cards (Speed Up and Swap chosen), then its grid (settings put back after)
+                GoLocalLobby();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 0, Symbol = 0, Name = "FancyDuck" });
+                _local.AddBot();
+                var was = new List<KeyValuePair<string, bool>>();
+                foreach (var c in _cards.Cards) { was.Add(new KeyValuePair<string, bool>(c.Id, Settings.StartCardOn(c.Id))); Settings.SetStartCardOn(c.Id, c.Id == "ultrapuck.speedup" || c.Id == "ultrapuck.swap"); }
+                yield return new WaitForSecondsRealtime(0.5f);
+                OpenMatchSettings();
+                _menus.MatchTab = 1;
+                _menus.ShotFocus("Start with cards");
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("startcards-row");
+                _menus.ShowStartCards();
+                yield return new WaitForSecondsRealtime(1.6f);
+                yield return Shot("startcards-grid");
+                _cardScreen.CloseGrid();
+                yield return new WaitForSecondsRealtime(0.8f);
+                foreach (var kv in was) Settings.SetStartCardOn(kv.Key, kv.Value);
+                _menus.Close();
+                GoMainMenu();
+            }
+
+            if (want("botside"))
+            {
+                // only a blue player, then a click on a red place: a red bot lands there (it used to come in blue)
+                GoLocalLobby();
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Colour = 1, Symbol = 0, Name = "FancyDuck" });
+                _local.AssignTeams();
+                if (_local.Bots != null) _local.Bots.AddTo(0, 2);
+                yield return new WaitForSecondsRealtime(0.8f);
+                yield return Shot("botside");
                 GoMainMenu();
             }
 
@@ -4010,6 +4067,19 @@ namespace UltraPuck.Game
                 }
                 if (n > 0) { b.Add(RulesView.ChaosMark); b.Add((byte)n); b.AddRange(chaos); }
             }
+            // then the starting cards, if any (RulesView.StartCardsOf): the mark, a count, each card's index
+            if (_cards != null)
+            {
+                var start = new List<byte>();
+                var n = 0;
+                foreach (var c in _cards.Cards)
+                {
+                    if (c.Chaos || !Settings.StartCardOn(c.Id) || n >= 255) continue;
+                    start.Add((byte)(c.Index & 255)); start.Add((byte)((c.Index >> 8) & 255));
+                    n++;
+                }
+                if (n > 0) { b.Add(RulesView.StartMark); b.Add((byte)n); b.AddRange(start); }
+            }
             return b.ToArray();
         }
 
@@ -4039,6 +4109,7 @@ namespace UltraPuck.Game
             if (rules.Length > 9 + n) { t.MultiChaos = (rules[9 + n] & 1) != 0; t.WavedashForAll = (rules[9 + n] & 2) != 0; t.RinkEveryGoal = (rules[9 + n] & 4) != 0; t.WedgeOnly = (rules[9 + n] & 8) != 0;
                 t.NoSpeedCap = (rules[9 + n] & 16) != 0; t.KnockedFlying = (rules[9 + n] & 32) != 0; }
             t.StartChaos = RulesView.ChaosOf(rules);
+            t.StartCards = RulesView.StartCardsOf(rules);
             return t;
         }
 

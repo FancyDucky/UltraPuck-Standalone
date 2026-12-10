@@ -2446,7 +2446,7 @@ namespace UltraPuck.Game
         {
             if (_stage != Stage.Idle || lib == null || lib.Cards.Count == 0) return false;
             _gridLib = lib;
-            _gridKind = kind == 0 ? 1 : 2;
+            _gridKind = kind == 0 ? 1 : kind == 1 ? 2 : 3;
             _browse = false;
             _editing = true;
             _watching = false;
@@ -2455,7 +2455,7 @@ namespace UltraPuck.Game
             for (var k = 0; k < lib.Cards.Count; k++)
             {
                 var c = lib.Cards[k];
-                _counts[0][k] = _gridKind == 1 ? (Settings.CardOn(c.Id) ? 1 : 0) : Settings.StartChaosCount(c.Id);
+                _counts[0][k] = _gridKind == 1 ? (Settings.CardOn(c.Id) ? 1 : 0) : _gridKind == 3 ? (Settings.StartCardOn(c.Id) ? 1 : 0) : Settings.StartChaosCount(c.Id);
             }
             _who = 0;
             _slot = -1;
@@ -2468,6 +2468,7 @@ namespace UltraPuck.Game
             {
                 var c = lib.Cards[k];
                 if (_gridKind == 2 && (!c.Chaos || lib.IsPurify(k) || lib.IsNewMap(k))) continue; // (only the ones that last)
+                if (_gridKind == 3 && !UltraPuck.Core.Simulation.CanStartWith(lib, k, false)) continue; // (no chaos, Choose or Double Card)
                 _order.Add(k);
             }
             if (_order.Count == 0) { _gridKind = 0; _editing = false; return false; }
@@ -2502,7 +2503,7 @@ namespace UltraPuck.Game
         /// <summary>The most copies of a starting chaos card (as Simulation.StartingChaos allows).</summary>
         private int GridMax(int card)
         {
-            if (_gridKind == 1) return 1;
+            if (_gridKind != 2) return 1;
             var d = _gridLib.Cards[card];
             return d.FreeMax > 0 ? d.FreeMax : d.MaxPerPlayer > 0 ? d.MaxPerPlayer : 9;
         }
@@ -2544,7 +2545,7 @@ namespace UltraPuck.Game
             {
                 var mp = mouse.position.ReadValue();
                 var gm = GuiMouse(mp);
-                if (_gridKind == 1 && ready && mouse.leftButton.wasPressedThisFrame)
+                if (GridOnOff && ready && mouse.leftButton.wasPressedThisFrame)
                 {
                     if (AllOnRect.Contains(gm)) { GridAll(true); clickedButton = true; }
                     else if (AllOffRect.Contains(gm)) { GridAll(false); clickedButton = true; }
@@ -2565,18 +2566,29 @@ namespace UltraPuck.Game
                 else Rehover(mp);
             }
             // A / Enter: Toggle cards switches the card on or off; Starting chaos cards adds one
-            if (ready && m.Confirm && !clickedButton) GridSet(_focus, _gridKind == 1 ? (_counts[0][EdCard(_focus)] > 0 ? -1 : 1) : 1);
+            if (ready && m.Confirm && !clickedButton) GridSet(_focus, GridOnOff ? (_counts[0][EdCard(_focus)] > 0 ? -1 : 1) : 1);
             // B / Circle (Backspace): Starting chaos cards takes one away (held, it cancels: that puts this back too);
             // Toggle cards: X / Square all on, Y / Triangle all off
             var west = pad != null && pad.buttonWest.wasPressedThisFrame;
             var north = pad != null && pad.buttonNorth.wasPressedThisFrame;
             var backTap = m.Back && !(kb != null && kb.escapeKey.wasPressedThisFrame); // (Esc only cancels, held)
             if (ready && _gridKind == 2 && (backTap || (kb != null && kb.backspaceKey.wasPressedThisFrame))) GridSet(_focus, -1);
-            if (ready && _gridKind == 1 && west) GridAll(true);
-            if (ready && _gridKind == 1 && north) GridAll(false);
+            if (ready && GridOnOff && west) GridAll(true);
+            if (ready && GridOnOff && north) GridAll(false);
         }
 
         private int[] _gridUndo;
+
+        /// <summary>Toggle cards and Start with cards: each card on or off (Starting chaos cards counts copies).</summary>
+        private bool GridOnOff { get { return _gridKind == 1 || _gridKind == 3; } }
+
+        /// <summary>Save one card's choice in this grid's setting.</summary>
+        private void GridSave(string id, int n)
+        {
+            if (_gridKind == 1) Settings.SetCardOn(id, n > 0);
+            else if (_gridKind == 3) Settings.SetStartCardOn(id, n > 0);
+            else Settings.SetStartChaosCount(id, n);
+        }
         private bool _gridCancelClicked;
 
         /// <summary>Cancel: every card back to how it was when the grid opened.</summary>
@@ -2588,7 +2600,7 @@ namespace UltraPuck.Game
                 if (card >= _gridUndo.Length || _counts[0][card] == _gridUndo[card]) continue;
                 _counts[0][card] = _gridUndo[card];
                 var id = _gridLib.Cards[card].Id;
-                if (_gridKind == 1) Settings.SetCardOn(id, _gridUndo[card] > 0); else Settings.SetStartChaosCount(id, _gridUndo[card]);
+                GridSave(id, _gridUndo[card]);
             }
         }
 
@@ -2607,7 +2619,7 @@ namespace UltraPuck.Game
             }
             _counts[0][card] = now;
             var id = _gridLib.Cards[card].Id;
-            if (_gridKind == 1) Settings.SetCardOn(id, now > 0); else Settings.SetStartChaosCount(id, now);
+            GridSave(id, now);
             if (d > 0)
             {
                 Sound.Select();
@@ -2637,7 +2649,7 @@ namespace UltraPuck.Game
                 var card = _order[p];
                 if ((_counts[0][card] > 0) == on) continue;
                 _counts[0][card] = on ? 1 : 0;
-                Settings.SetCardOn(_gridLib.Cards[card].Id, on);
+                GridSave(_gridLib.Cards[card].Id, on ? 1 : 0);
                 _cards[p].ScaleVel += on ? 2.5f : -2f;
                 changed = true;
             }
@@ -2667,12 +2679,13 @@ namespace UltraPuck.Game
             if (a <= 0.01f) return;
             float w = Ui.W, h = Ui.H;
             var y = 18f + (1f - a) * -20f;
-            var toggle = _gridKind == 1;
+            var toggle = GridOnOff;
             var on = 0;
             var copies = 0;
             foreach (var card in _order) { if (_counts[0][card] > 0) on++; copies += _counts[0][card]; }
-            Ui.Label(new Rect(0f, y, w, 46f), toggle ? "Toggle cards" : "Starting chaos cards", Ui.Font(36, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
-            var sub = toggle ? "Which cards can be offered   ·   " + on + " of " + _order.Count + " on"
+            Ui.Label(new Rect(0f, y, w, 46f), _gridKind == 3 ? "Start with cards" : toggle ? "Toggle cards" : "Starting chaos cards", Ui.Font(36, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, a));
+            var sub = _gridKind == 3 ? "Everyone starts the match holding these   ·   " + (on == 0 ? "none" : on + " on") + "   ·   one a team: Swap, Portal Gun   ·   one utility each unless Multiple utilities"
+                      : toggle ? "Which cards can be offered   ·   " + on + " of " + _order.Count + " on"
                              : "In play for the whole match, for everyone   ·   " + (copies == 0 ? "none chosen" : copies == 1 ? "1 card" : copies + " cards");
             Ui.Label(new Rect(0f, y + 44f, w, 26f), sub, Ui.Font(17, false, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, 0.7f * a));
             if (!leaving)

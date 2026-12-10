@@ -630,6 +630,7 @@ namespace UltraPuck.Game
                 const string hint = "Only the host can change the match settings.";
                 if (r == null) { _rows.Add(new Row { Label = "Waiting for the host's settings...", Hint = hint }); return; }
                 if (Cards != null) _rows.Add(new Row { Label = "Toggle cards", Value = () => Mathf.Max(0, Cards.Cards.Count - r.CardsOff) + " of " + Cards.Cards.Count + " on", Hint = hint });
+                if (Cards != null) _rows.Add(new Row { Label = "Start with cards", Value = () => { var p = new List<string>(); foreach (var c in r.StartCards) if (c >= 0 && c < Cards.Cards.Count) p.Add(Cards.Cards[c].Name); return ShortList(p); }, Hint = hint });
                 _rows.Add(new Row { Label = "Cards offered", Value = () => r.CardsOffered.ToString(), Hint = hint });
                 _rows.Add(new Row { Label = "Pick time", Value = () => r.PickTime == 0 ? "No limit" : r.PickTime + " s", Hint = hint });
                 _rows.Add(new Row { Label = "Pick mode", Value = () => Settings.PickModes[Mathf.Clamp(r.PickMode, 0, Settings.PickModes.Length - 1)], Hint = hint });
@@ -639,6 +640,7 @@ namespace UltraPuck.Game
             }
             _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => OpenGrid(0),
                 Hint = "Choose which cards can be offered. Online, the host's choices apply." });
+            _rows.Add(StartCardsRow(MatchFromLobby ? "" : " Changes when the match restarts."));
             var offered = new string[Settings.OfferCounts.Length];
             for (var k = 0; k < offered.Length; k++) offered[k] = Settings.OfferCounts[k].ToString();
             _rows.Add(Choice("Cards offered", offered, () => Mathf.Max(0, Array.IndexOf(Settings.OfferCounts, Settings.CardsOffered)), v => Settings.CardsOffered = Settings.OfferCounts[v],
@@ -921,6 +923,7 @@ namespace UltraPuck.Game
                 "On: you can only pick up the puck with your wedge (the arrow in front). Touching it with the rest of your body just bumps it. Changes when the match restarts. Online, the host's applies."));
             _rows.Add(new Row { Label = "Toggle cards", Value = CardsOnText, Press = () => OpenGrid(0),
                 Hint = "Choose which cards can be offered. Online, the host's choices apply." });
+            _rows.Add(StartCardsRow(" Changes when the match restarts."));
             CarryKnockRows();
         }
 
@@ -949,6 +952,28 @@ namespace UltraPuck.Game
 
         /// <summary>Open the starting chaos cards grid (for the screenshots).</summary>
         public void ShowChaosCards() { OpenGrid(1); }
+
+        /// <summary>Open the Start with cards grid (for the screenshots).</summary>
+        public void ShowStartCards() { OpenGrid(2); }
+
+        /// <summary>The Start with cards row, under Toggle cards.</summary>
+        private Row StartCardsRow(string restart)
+        {
+            return new Row
+            {
+                Label = "Start with cards", Value = StartCardsText, Press = () => OpenGrid(2),
+                Hint = "Choose cards everyone starts the match holding. The card rules still apply: only one person a team gets Swap or Portal Gun, and without Multiple utilities nobody gets a second utility (a teammate gets it instead)." + restart + " Online, the host's choices apply.",
+            };
+        }
+
+        /// <summary>"Speed Up, Swap" (or "None"), for the Start with cards row.</summary>
+        private string StartCardsText()
+        {
+            if (Cards == null) return "";
+            var parts = new List<string>();
+            foreach (var c in Cards.Cards) if (!c.Chaos && Settings.StartCardOn(c.Id)) parts.Add(c.Name);
+            return ShortList(parts);
+        }
 
         public void OpenMatch() { OpenMatch(false); }
 

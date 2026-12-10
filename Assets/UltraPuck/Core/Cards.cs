@@ -336,7 +336,7 @@ namespace UltraPuck.Core
         // ------------------------------------------------------------------ offers
 
         /// <summary>Does anyone on <paramref name="team"/> hold the card <paramref name="id"/>?</summary>
-        private bool TeamHas(GameState s, int team, string id)
+        public bool TeamHas(GameState s, int team, string id)
         {
             var want = ById(id);
             if (want == null) return false;
