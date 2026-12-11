@@ -1199,6 +1199,52 @@ namespace UltraPuck.Game
 
         public Effects(Transform parent) { _parent = parent; }
 
+        // particle effects from Assets/Resources/Fx (made in Unity, e.g. from the Cartoon FX pack): loaded once each,
+        // and each copy removes itself when it's done (the pack's own script)
+        private readonly Dictionary<string, GameObject> _fx = new Dictionary<string, GameObject>();
+
+        /// <summary>
+        /// Shifts a particle system's colour over its life (yellow, then orange, then red) by <paramref name="heat"/>: the
+        /// green in each colour is raised to yellow when it's 0 and drained to red when it's 1 (alpha is left alone).
+        /// </summary>
+        private static void Heat(ParticleSystem ps, float heat)
+        {
+            var col = ps.colorOverLifetime;
+            if (!col.enabled || col.color.mode != ParticleSystemGradientMode.Gradient || col.color.gradient == null) return;
+            var g = col.color.gradient;
+            var keys = g.colorKeys;
+            for (var k = 0; k < keys.Length; k++)
+            {
+                var c = keys[k].color;
+                c.g = Mathf.Lerp(Mathf.Max(c.g, 0.85f), c.g * 0.12f, heat);
+                c.r = Mathf.Max(c.r, Mathf.Lerp(1f, 0.85f, heat));
+                keys[k].color = c;
+            }
+            var made = new Gradient { mode = g.mode };
+            made.SetKeys(keys, g.alphaKeys);
+            col.color = new ParticleSystem.MinMaxGradient(made);
+        }
+
+        /// <summary>
+        /// Plays the particle effect Fx/<paramref name="name"/> once at <paramref name="at"/>, <paramref name="size"/> times
+        /// its made size, over the players; with <paramref name="follow"/> (a player), it moves along with them.
+        /// <paramref name="heat"/> (0..1, or below 0 to leave it as made) recolours a yellow-to-red effect: 0 keeps it
+        /// all yellow, 1 all red, in between it goes orange (Hit A on body checks: light checks yellow, heavy ones red).
+        /// </summary>
+        public void Particles(string name, Vector2 at, float size, Transform follow = null, float heat = -1f)
+        {
+            GameObject fx;
+            if (!_fx.TryGetValue(name, out fx)) { fx = Resources.Load<GameObject>("Fx/" + name); _fx[name] = fx; }
+            if (fx == null) return;
+            var go = Object.Instantiate(fx, follow != null ? follow : _parent, false);
+            go.transform.localPosition = follow != null ? Vector3.zero : new Vector3(at.x, at.y, 0f);
+            go.transform.localScale = Vector3.one * size;
+            foreach (var r in go.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.sortingOrder = 30;
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) l.enabled = false; // (the game is unlit)
+            if (heat >= 0f) foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true)) Heat(ps, Mathf.Clamp01(heat));
+            Object.Destroy(go, 3f); // (a backstop, in case its own clean-up doesn't run)
+        }
+
         public void Impact(Vector2 at, float power) { Ring(at, power, Color.white, 0.35f + 0.6f * power, 0.18f + 0.14f * power); }
 
         // sparks: thin bright streaks that fly out of a hit and fade, slowing as they go

@@ -361,6 +361,16 @@ namespace UltraPuck.Game
             }
         }
 
+        /// <summary>
+        /// Which effects to play: Classic (the game's own drawn ones) or Experimental (particle effects from free asset
+        /// packs, in Assets/Resources/Fx, being tried out). Classic by default.
+        /// </summary>
+        public static bool ExperimentalFx
+        {
+            get { return PlayerPrefs.GetInt("fx_style", 0) == 1; }
+            set { PlayerPrefs.SetInt("fx_style", value ? 1 : 0); }
+        }
+
         /// <summary>Squash, flash and impact rings on hits (off: only the bump itself).</summary>
         public static bool HitEffects
         {

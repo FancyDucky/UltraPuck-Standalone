@@ -369,6 +369,8 @@ namespace UltraPuck.Game
                     _rows.Add(Slider("UI size", () => (Settings.UiScale - 0.6f) / 1.4f, v => Settings.UiScale = 0.6f + v * 1.4f, v => Mathf.RoundToInt((0.6f + v * 1.4f) * 100f) + "%"));
                     _rows.Add(Switch("Other players' arenas", () => Settings.OtherArenas, v => Settings.OtherArenas = v,
                         "Online: see the host's custom arena (downloaded from them the first time). Off: you see the plain rink."));
+                    _rows.Add(Choice("FX", new[] { "Classic", "Experimental" }, () => Settings.ExperimentalFx ? 1 : 0, v => Settings.ExperimentalFx = v == 1,
+                        "Classic: the game's own effects. Experimental: new effects being tried out (so far: body checks)."));
                     // what makes the players and the puck easier to see
                     _rows.Add(Heading("Visibility"));
                     _rows.Add(Switch("Wedge outline", () => Settings.WedgeOutline, v => Settings.WedgeOutline = v,

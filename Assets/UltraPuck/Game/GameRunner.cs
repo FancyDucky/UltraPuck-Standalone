@@ -708,6 +708,46 @@ namespace UltraPuck.Game
                 yield return new WaitForSecondsRealtime(0.5f);
             }
 
+            if (want("hitfx"))
+            {
+                // the body-check effect (Cartoon FX "Hit A"), light and hard, played where two players meet, early and later on
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Name = "FancyDuck" });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Demo = true, Name = "Bot" });
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(true);
+                yield return new WaitForSecondsRealtime(0.8f);
+                var me = V.Of(_state.Players[0].Pos);
+                var r = _sim.RadiusOf(_state.Players[0]).ToFloat();
+                // (slowed to a tenth so the quick flash shows up frame by frame)
+                Time.timeScale = 0.1f;
+                foreach (var power in new[] { 0.35f, 0.6f, 1f })
+                {
+                    var tag = power < 0.5f ? "light" : power < 0.9f ? "medium" : "hard";
+                    _effects.Particles("HitA", me + new Vector2(r, 0f), Mathf.Lerp(1f, 1.6f, (power - 0.35f) / 0.65f), null, HitHeat(power));
+                    for (var f = 0; f < 6; f++)
+                    {
+                        yield return Shot("hitfx-" + tag + "-" + f);
+                        yield return new WaitForSecondsRealtime(0.25f);
+                    }
+                    yield return new WaitForSecondsRealtime(4f);
+                }
+                foreach (var reach in new[] { 1.5f, _sim.T.ShockMax.ToFloat() })
+                {
+                    var tag = reach < 2f ? "small" : "full";
+                    _effects.Particles("ShockwaveBlue", me, ShockFxSize(reach), _players[0].Root.transform);
+                    _effects.Shockwave(_players[0].Root.transform, reach, new Color(0.45f, 0.78f, 1f), 3.5f);
+                    for (var f = 0; f < 6; f++)
+                    {
+                        yield return Shot("shockfx-" + tag + "-" + f);
+                        yield return new WaitForSecondsRealtime(0.4f);
+                    }
+                    yield return new WaitForSecondsRealtime(4f);
+                }
+                Time.timeScale = 1f;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
             if (want("startcards"))
             {
                 // Start with cards: the row under Toggle cards (Speed Up and Swap chosen), then its grid (settings put back after)
@@ -1858,7 +1898,7 @@ namespace UltraPuck.Game
                     var me = _state.Players[0];
                     me.CounterTime = _sim.T.CounterTime * 4; // (held a little longer, just for the pictures)
                     me.Counters++;
-                    yield return new WaitForSecondsRealtime(0.06f);
+                    yield return new WaitForSecondsRealtime(0.03f);
                     yield return Shot("counter-flash-1");
                     yield return new WaitForSecondsRealtime(0.1f);
                     yield return Shot("counter-flash-2");
@@ -2245,6 +2285,9 @@ namespace UltraPuck.Game
                 _menus.Tab = 0;
                 yield return new WaitForSecondsRealtime(0.6f);
                 yield return Shot("settings-graphics");
+                _menus.ShotFocus("FX");
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("settings-fx");
                 // further down: the Visibility section
                 _menus.ShotFocus("Puck ping");
                 yield return new WaitForSecondsRealtime(0.5f);
@@ -5558,6 +5601,12 @@ namespace UltraPuck.Game
         private readonly List<float> _heardDashes = new List<float>(), _heardGuns = new List<float>();
 
         /// <summary>Where a spot on the rink sits between the speakers: a little left or right of centre, never hard over.</summary>
+        /// <summary>The Experimental body-check burst's colour for a hit of <paramref name="power"/>: 0 yellow (the lightest that shows) to 1 red (lightning-heavy).</summary>
+        private static float HitHeat(float power) { return Mathf.InverseLerp(0.35f, 0.85f, power); }
+
+        /// <summary>How big the Experimental Shockwave burst plays for a wave of <paramref name="reach"/> (its glow is about 3 units out at 1x).</summary>
+        private static float ShockFxSize(float reach) { return Mathf.Max(0.4f, reach / 3f); }
+
         private float Pan(Vector2 at)
         {
             if (_cam == null) return 0f;
@@ -5716,8 +5765,15 @@ namespace UltraPuck.Game
             }
             if (_seenShocks[i] >= 0 && p.Shocks > _seenShocks[i] && Settings.HitEffects)
             {
-                // thin expanding ring stuck to the caster, sized to the real hit radius
-                _effects.Shockwave(_players[i].Root.transform, p.ShockRadius.ToFloat(), new Color(1f, 0.25f, 0.22f), 0.35f);
+                // thin expanding ring stuck to the caster, sized to the real hit radius; Experimental FX: in blue, with the
+                // Cartoon FX "Impact Glowing (Blue)" burst (its flare cut to a third) sized to the radius too
+                var reach = p.ShockRadius.ToFloat();
+                if (Settings.ExperimentalFx)
+                {
+                    _effects.Particles("ShockwaveBlue", pos, ShockFxSize(reach), _players[i].Root.transform);
+                    _effects.Shockwave(_players[i].Root.transform, reach, new Color(0.45f, 0.78f, 1f), 0.35f);
+                }
+                else _effects.Shockwave(_players[i].Root.transform, reach, new Color(1f, 0.25f, 0.22f), 0.35f);
                 _shake = Mathf.Max(_shake, 0.22f);
             }
             if (_seenSwaps[i] >= 0 && p.Swaps > _seenSwaps[i] && Settings.HitEffects)
@@ -6124,7 +6180,8 @@ namespace UltraPuck.Game
                 foreach (var o in _impactsThisFrame) if ((o - at).sqrMagnitude < 0.6f) near = true;
                 // small bumps only squash; sparks for every real hit; lightning only for the big ones (a much heavier checker)
                 if (near || h.z < 0.35f || !Settings.HitEffects) continue;
-                _effects.Sparks(at, h.z, new Color(1f, 0.85f, 0.4f));
+                if (Settings.ExperimentalFx) _effects.Particles("HitA", at, Mathf.Lerp(1f, 1.6f, (h.z - 0.35f) / 0.65f), null, HitHeat(h.z)); // Cartoon FX "Hit A (Red)": bigger, and yellow through to red, the harder the check
+                else _effects.Sparks(at, h.z, new Color(1f, 0.85f, 0.4f));
                 if (h.z >= 0.75f) _effects.Lightning(at, h.z, new Color(0.85f, 0.08f, 0.1f), new Color(0.16f, 0.02f, 0.03f));
                 _impactsThisFrame.Add(at);
             }
@@ -6211,6 +6268,10 @@ namespace UltraPuck.Game
         private static void Start()
         {
             if (Object.FindAnyObjectByType<GameRunner>() != null) return;
+#if UNITY_EDITOR
+            // in the editor, only the game's own scene starts the game, so other scenes (an asset pack's demo) play on their own
+            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "Rink") return;
+#endif
             GamePaths.Unpack(); // Android: the game's files out of the APK first
             var go = new GameObject("UltraPuck");
             TouchControls.Attach(go); // phones and handhelds: on-screen stick and buttons (Settings > Controls)
