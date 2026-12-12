@@ -179,6 +179,8 @@ namespace UltraPuck.Core
         public int Crit;
         /// <summary>Ukulele: checking someone on the other team sends chain lightning on to up to 3 more nearby (Simulation.Strum).</summary>
         public int Ukulele;
+        /// <summary>Thruster: bumping someone (either team) straps a thruster on them that pushes them along for a while (Simulation.Thrust).</summary>
+        public int Thruster;
 
         public Stats Clone() { return (Stats)MemberwiseClone(); }
 
@@ -192,7 +194,7 @@ namespace UltraPuck.Core
             GameState.Mix(ref h, HeadStart); GameState.Mix(ref h, DoubleAgent); GameState.Mix(ref h, Pylons); GameState.Mix(ref h, PuckGun);
             GameState.Mix(ref h, Invisibility); GameState.Mix(ref h, FriendlyFire); GameState.Mix(ref h, Shockwave);
             GameState.Mix(ref h, Swap); GameState.Mix(ref h, PassRefresh); GameState.Mix(ref h, PassRefreshTeam); GameState.Mix(ref h, IceTrail);
-            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter); GameState.Mix(ref h, Smash); GameState.Mix(ref h, Crit); GameState.Mix(ref h, Ukulele);
+            GameState.Mix(ref h, PassSpeed); GameState.Mix(ref h, StoneWall); GameState.Mix(ref h, PortalGun); GameState.Mix(ref h, SlotMachine); GameState.Mix(ref h, Rage); GameState.Mix(ref h, Momentum); GameState.Mix(ref h, Loyal); GameState.Mix(ref h, WideNets); GameState.Mix(ref h, ExtraPucks); GameState.Mix(ref h, LaserSight); GameState.Mix(ref h, Wavedash); GameState.Mix(ref h, DoubleDip); GameState.Mix(ref h, Counter); GameState.Mix(ref h, Smash); GameState.Mix(ref h, Crit); GameState.Mix(ref h, Ukulele); GameState.Mix(ref h, Thruster);
         }
     }
 
@@ -323,6 +325,13 @@ namespace UltraPuck.Core
         /// run by the bot meanwhile. Part of the game, so it's the same on every PC online.
         /// </summary>
         public int Pilot = -1;
+        /// <summary>
+        /// Thruster: seconds left of the thruster someone strapped on this player, the way it pushes, how hard (1 for
+        /// one card, more for more), and a count of thrusters strapped on (for the drawing side).
+        /// </summary>
+        public Fix ThrustTime, ThrustPower;
+        public FixVec2 ThrustDir;
+        public int Thrusts;
         /// <summary>The swap button was held last tick (so a press swaps once).</summary>
         public bool SwapHeld;
         /// <summary>Their goal explosion pulls everyone in (the Black Hole look, from their controls' <see cref="PlayerInput.Look"/>).</summary>
@@ -791,6 +800,7 @@ namespace UltraPuck.Core
                 Mix(ref h, p.SlotSpin); Mix(ref h, p.SlotWin); Mix(ref h, p.SlotReels); Mix(ref h, p.SlotSpins); Mix(ref h, p.SlotPrize);
                 Mix(ref h, p.SlotPrizeTime); Mix(ref h, p.SlotWait);
                 Mix(ref h, p.RageFill); Mix(ref h, p.RageNeed); Mix(ref h, p.RageTime); Mix(ref h, p.RageCooldown); Mix(ref h, p.Flung); Mix(ref h, p.FlungTeam);
+                Mix(ref h, p.ThrustTime); Mix(ref h, p.ThrustPower); Mix(ref h, p.ThrustDir); Mix(ref h, p.Thrusts);
                 Mix(ref h, p.OutTime); Mix(ref h, p.RespawnTime); Mix(ref h, p.OutAt); Mix(ref h, p.OutDir); Mix(ref h, p.OutFrom); Mix(ref h, p.Launches); Mix(ref h, p.Respawns); Mix(ref h, p.Damage); Mix(ref h, p.SmashFlight); Mix(ref h, p.TechWindow); Mix(ref h, p.TechLock); Mix(ref h, p.SmashHits); Mix(ref h, p.Techs); Mix(ref h, p.SmashFrom); Mix(ref h, p.SmashFirst ? 1 : 0); Mix(ref h, p.Swallowed ? 1 : 0);
             }
             return h;

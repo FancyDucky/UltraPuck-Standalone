@@ -2348,6 +2348,63 @@ namespace UltraPuck.Tests
 
         /// <summary>Loyal: a teammate you check, Shockwave or Puck Gun keeps the puck (without Loyal they lose it).</summary>
         [Test]
+        public void ThrusterTurnsWithThemAndNeedsACheck()
+        {
+            // stuck to the body: once on, turning round turns the push with them; and a plain bump puts none on
+            var s = Game(0, 1);
+            Give(s, 0, "ultrapuck.thruster");
+            Play(s);
+            PlayerState a = s.Players[0], b = s.Players[1];
+            a.Pos = At(-1.4, 4); a.Vel = new FixVec2(Fix.FromInt(6), Fix.Zero); a.Facing = FixVec2.Right;
+            b.Pos = At(0, 4); b.Vel = FixVec2.Zero; b.Facing = FixVec2.Right;
+            Run(s, 20, default(PlayerInput), default(PlayerInput));
+            Assert.AreEqual(0, b.Thrusts, "a bump with no dash is no check: no thruster");
+            b.ThrustTime = _sim.T.ThrustTime; b.ThrustPower = Fix.One;
+            b.ThrustDir = FixVec2.Right; // (body-relative: straight ahead, along their wedge)
+            b.Facing = new FixVec2(Fix.Zero, Fix.One);
+            var w = Simulation.ThrustWorld(b, true);
+            Assert.Greater(w.Y.ToFloat(), 0.99f, "facing up, a thruster pushing them forward pushes them up");
+            b.Facing = new FixVec2(-Fix.One, Fix.Zero);
+            w = Simulation.ThrustWorld(b, true);
+            Assert.Less(w.X.ToFloat(), -0.99f, "turned to the left, it pushes left");
+        }
+
+        [Test]
+        public void ThrusterPushesWhoeverItsHolderChecks()
+        {
+            // a holder's check on someone (the other team or a teammate) straps a thruster on them that pushes them on,
+            // away from the check, for Tuning.ThrustTime; without the card, the same check is just a check. A plain bump
+            // (no dash) never does.
+            foreach (var mate in new[] { false, true })
+            {
+                var went = new double[2];
+                for (var k = 0; k < 2; k++)
+                {
+                    var holder = k == 1;
+                    var s = mate ? Game(0, 0) : Game(0, 1);
+                    if (holder) Give(s, 0, "ultrapuck.thruster");
+                    Play(s);
+                    PlayerState a = s.Players[0], b = s.Players[1];
+                    a.Pos = At(-2.2, 4); a.Vel = FixVec2.Zero; a.Facing = FixVec2.Right; a.DashCharge = Fix.One;
+                    b.Pos = At(0, 4); b.Vel = FixVec2.Zero; b.Facing = new FixVec2(Fix.Zero, Fix.One);
+                    _sim.Step(s, new[] { Press(PlayerInput.ShootCheck), default(PlayerInput) });
+                    Run(s, 30, default(PlayerInput), default(PlayerInput));
+                    if (holder)
+                    {
+                        Assert.Greater(b.Thrusts, 0, (mate ? "teammate" : "opponent") + ": a thruster went on");
+                        Assert.Greater(Simulation.ThrustWorld(b, true).X.ToFloat(), 0.9f, "pushing away from the check");
+                        Assert.AreEqual(0, a.Thrusts, "not on the holder");
+                    }
+                    else Assert.AreEqual(0, b.Thrusts, "no card, no thruster");
+                    Assert.Greater(b.Pos.X.ToFloat(), 0.3f, "the check landed");
+                    Run(s, 110, default(PlayerInput), default(PlayerInput));
+                    went[k] = b.Pos.X.ToFloat();
+                }
+                Assert.Greater(went[1], went[0] + 0.5, (mate ? "teammate" : "opponent") + " pushed much further with a thruster on");
+            }
+        }
+
+        [Test]
         public void LoyalTeammatesKeepThePuck()
         {
             foreach (var how in new[] { "check", "gun", "shockwave" })

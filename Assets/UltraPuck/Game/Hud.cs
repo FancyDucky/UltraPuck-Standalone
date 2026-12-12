@@ -53,6 +53,11 @@ namespace UltraPuck.Game
         public string MapName;
         /// <summary>A goal replay is on screen (and whether A skips it, and whether it's in slow motion right now).</summary>
         public bool Replay, ReplaySkippable, ReplaySlow;
+        /// <summary>
+        /// The end of a match that ran out of time: its last goal shown again after the confetti (<see cref="Replay"/>
+        /// while it plays, skipped with a press on this PC), and the match's stats held back until it's over.
+        /// </summary>
+        public bool FinalReplay, HoldStats;
         /// <summary>Where the replay on screen has the puck and the players (world units): the scorer's banner fades while any is under it.</summary>
         public readonly System.Collections.Generic.List<Vector2> ReplayWorld = new System.Collections.Generic.List<Vector2>();
         private float _bannerFade = 1f;
@@ -258,7 +263,23 @@ namespace UltraPuck.Game
                     }
                     break;
                 case Phase.Scored:
-                    if (Replay)
+                    if (Replay) ReplayOverlay(w, h);
+                    else
+                    {
+                        GoalBanner(w, h);
+                    }
+                    break;
+                case Phase.GameOver:
+                    if (Replay) ReplayOverlay(w, h);
+                    else if (!HoldStats) MatchStats(w, h, big);
+                    break;
+            }
+            if (Wipe != null && Wipe.Active) Wipe.Draw();
+        }
+
+        /// <summary>A goal shown again: the REPLAY badge, who scored, and how to skip it.</summary>
+        private void ReplayOverlay(float w, float h)
+        {
                     {
                         // a "REPLAY" badge that pulses, and a bar top and bottom like a broadcast
                         Ui.Box(new Rect(0, 0, w, 10), new Color(0f, 0f, 0f, 0.6f), 0f);
@@ -281,7 +302,8 @@ namespace UltraPuck.Game
                                 Ui.Label(new Rect(38, 128, tw + 10f, 30), line, style, Color.white);
                             }
                         }
-                        if (ReplaySkippable)
+                        if (ReplaySkippable && FinalReplay) Glyphs.Hint(new Rect(24, h - 50, 500, 28), "{shoot} Skip", 16, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleLeft);
+                        else if (ReplaySkippable)
                         {
                             // everyone has to want to skip it (bots always do)
                             int votes = 0, people = 0;
@@ -289,16 +311,6 @@ namespace UltraPuck.Game
                             Glyphs.Hint(new Rect(24, h - 50, 500, 28), "{shoot} Skip" + (people > 1 ? "   " + votes + " / " + people : votes > 0 ? "   skipping" : ""), 16, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleLeft);
                         }
                     }
-                    else
-                    {
-                        GoalBanner(w, h);
-                    }
-                    break;
-                case Phase.GameOver:
-                    MatchStats(w, h, big);
-                    break;
-            }
-            if (Wipe != null && Wipe.Active) Wipe.Draw();
         }
 
         private void Lobby(float w, float h)

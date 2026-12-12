@@ -45,6 +45,7 @@ namespace UltraPuck.Game
         private Camera _cam;
         private Hud _hud;
         private Celebration _celebration;
+        private readonly ThrusterFx _thrusters = new ThrusterFx();
         private bool _celebrated;
         private MusicPlayer _music;
         private PlayScreens _play;
@@ -88,6 +89,7 @@ namespace UltraPuck.Game
 
         private void Awake()
         {
+            LabAwake();
             Settings.ApplyGraphics();
             if (ShotDir == null) Cosmetics.ClearColoursOnce(); // (screenshot runs never change the settings)
             Sound.Create(gameObject, ShotDir != null ? ShotVolume : -1f); // taking screenshots: silent unless asked
@@ -104,6 +106,7 @@ namespace UltraPuck.Game
             gameObject.AddComponent<Updater>();
             gameObject.AddComponent<Toasts>();
             _celebration = gameObject.AddComponent<Celebration>();
+            _celebration.PackBurst = (at, size, colour) => { if (_effects != null) _effects.Particles("Firework", at, size, null, -1f, true, colour); };
             PerfLog.Attach(gameObject); // (ULTRAPUCK_PERF: frame times in the log)
             _music = gameObject.AddComponent<MusicPlayer>();
             _mainMenu.Runner = this;
@@ -765,6 +768,11 @@ namespace UltraPuck.Game
                 _menus.ShowStartCards();
                 yield return new WaitForSecondsRealtime(1.6f);
                 yield return Shot("startcards-grid");
+                // on a controller: All on / All off show the buttons that press them
+                InputMode.ShotOverride = InputMode.Family.Xbox;
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("startcards-grid-pad");
+                InputMode.ShotOverride = null;
                 _cardScreen.CloseGrid();
                 yield return new WaitForSecondsRealtime(0.8f);
                 foreach (var kv in was) Settings.SetStartCardOn(kv.Key, kv.Value);
@@ -1018,6 +1026,67 @@ namespace UltraPuck.Game
                 yield return Shot("goal-1");
                 yield return new WaitForSecondsRealtime(0.25f);
                 yield return Shot("goal-2");
+                GoMainMenu();
+            }
+
+            if (want("finalgoal"))
+            {
+                // the goal that wins the match, with goal replays on: confetti and fireworks first, then its replay,
+                // then the end of the match (pictures along the way; the log says what's on screen)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _sim.T.Replays = true;
+                _sim.T.CelebrateTime = Tuning.ReplayCelebrateTime;
+                _sim.T.CardsAfterGoals = false;
+                _sim.T.TimeLimit = Fix.Zero; // (first a match to a score, whatever the saved setting)
+                if (_sim.T.GoalsToWin <= 0) _sim.T.GoalsToWin = 5;
+                yield return new WaitForSecondsRealtime(4f);
+                _state.Score[0] = _sim.T.GoalsToWin - 1;
+                var fg = _map.Goals.Find(x => x.Team == 1);
+                _state.Carrier = -1;
+                _state.PuckPos = new FixVec2((fg.Min.X + fg.Max.X) * Fix.Half, (fg.Min.Y + fg.Max.Y) * Fix.Half);
+                _state.PuckVel = FixVec2.Zero;
+                var began = Time.realtimeSinceStartup;
+                foreach (var at in new[] { 2f, 6f, 9.5f, 12f, 16f, 20.5f })
+                {
+                    while (Time.realtimeSinceStartup - began < at) yield return null;
+                    Debug.Log("Ultra Puck final goal at " + at + " s: phase " + _state.Phase + ", replay " + (_replay != null) + ", wipe " + _wipe.Active + ", confetti " + _celebration.Active);
+                    yield return Shot("finalgoal-" + at.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(1f);
+
+                // then a timed match that runs out of time 1 : 0: confetti, its last goal again, then the stats
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _sim.T.Replays = true;
+                _sim.T.CelebrateTime = Tuning.ReplayCelebrateTime;
+                _sim.T.CardsAfterGoals = false;
+                _sim.T.TimeLimit = Fix.FromInt(300);
+                _state.Clock = _sim.T.TimeLimit;
+                yield return new WaitForSecondsRealtime(4f);
+                var tg = _map.Goals.Find(x => x.Team == 1);
+                _state.Carrier = -1;
+                _state.PuckPos = new FixVec2((tg.Min.X + tg.Max.X) * Fix.Half, (tg.Min.Y + tg.Max.Y) * Fix.Half);
+                _state.PuckVel = FixVec2.Zero;
+                yield return new WaitForSecondsRealtime(3.5f); // (long enough after the goal for it to be kept)
+                if (_state.Phase == Phase.Scored) _state.PhaseTime = Fix.Ratio(1, 10); // (no need to sit through its replay)
+                var waited = Time.realtimeSinceStartup;
+                while (_state.Phase != Phase.Play && Time.realtimeSinceStartup - waited < 10f) yield return null;
+                _state.Clock = Fix.Ratio(1, 5);
+                began = Time.realtimeSinceStartup;
+                foreach (var at in new[] { 2f, 7.5f, 10f, 18f })
+                {
+                    while (Time.realtimeSinceStartup - began < at) yield return null;
+                    Debug.Log("Ultra Puck time up at " + at + " s: phase " + _state.Phase + ", score " + _state.Score[0] + ":" + _state.Score[1] + ", replay " + (_replay != null) + ", wipe " + _wipe.Active + ", confetti " + _celebration.Active + ", stats held " + _hud.HoldStats);
+                    yield return Shot("timeup-" + at.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+                }
                 GoMainMenu();
             }
 
@@ -2145,10 +2214,10 @@ namespace UltraPuck.Game
                 _menus.ShotFocus("Bots");
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("freeplay-pause-bots");
-                _menus.OpenBots();
-                _menus.ShotFocus("Behaviour");
                 _botMode = BotMode.Bump;
                 _state.BotMode = _botMode;
+                _menus.OpenBots();
+                _menus.ShotFocus("Behaviour");
                 yield return new WaitForSecondsRealtime(0.5f);
                 yield return Shot("freeplay-bots");
                 _menus.Close();
@@ -3321,8 +3390,8 @@ namespace UltraPuck.Game
             _cardScreen.Frame(playing ? _state : null);
             // the theme plays through the menus and lobbies; a match plays its own songs, one after another (see Sound)
             // (a rink's own song: first in a match there, and the theme while it's the main menu's rink)
-            // (free play isn't a match for the music: whatever the menu was playing carries on)
-            Sound.Music(InMatch && !_free, _map != null && (InMatch || _mode == Mode.Menu) ? _map.Music : "");
+            // (free play too, from a random song: not the rink's own, which a real match there starts with)
+            Sound.Music(InMatch, _map != null && ((InMatch && !_free) || _mode == Mode.Menu) ? _map.Music : "");
             Sound.HoldMusic = _mainMenu.Current == MainMenu.Page.Loading; // no music until loading is done
             Sound.QuietMusic = _menus.IsOpen; // pause menu (and settings from it): music at half volume
             Sound.HearingMusic = _menus.HearingMusic; // unless you're on the Music slider
@@ -5363,6 +5432,102 @@ namespace UltraPuck.Game
         private GameState _replayHoldA, _replayHoldB;
         private float _replayHoldT;
 
+        // the match's last goal, kept for the end of a match that runs out of time
+        private List<GameState> _lastGoalFrames;
+        private int _lastGoalTick = -1, _lastGoalScorer;
+        private bool _finalPending, _finalShowing;
+
+        /// <summary>
+        /// The end of a match (with replays on). One won by a goal already showed it (the goal's own replay, after its
+        /// confetti). One that ran out of time hasn't: the confetti and fireworks first (as long as a winning goal's),
+        /// then the wipe, the match's last goal again, the wipe back out, and only then the match's stats. A press of
+        /// confirm (A / Cross) on this PC skips it. Only drawing, so each PC shows it in its own time.
+        /// </summary>
+        private bool FinalReplayFrame(bool local)
+        {
+            var tps = _sim.T.TicksPerSecond;
+            var dt = Clock.Dt;
+            if (_lastPhase != Phase.GameOver)
+            {
+                // ended by a goal (its replay is done) or with nothing kept: straight to the stats
+                var byClock = _lastPhase != Phase.Scored;
+                _lastPhase = Phase.GameOver;
+                _replay = null;
+                _replayExit = false;
+                _replayHoldA = _replayHoldB = null;
+                _finalShowing = false;
+                _finalPending = byClock && _sim.T.Replays && _lastGoalFrames != null && _lastGoalFrames.Count > 1;
+                if (_finalPending)
+                {
+                    _replayStartAt = Clock.Now + _sim.T.FinalGoalExtra.ToFloat();
+                    _wipeStyle = ReplayTransition.PickStyle(_lastGoalTick + _state.LastScorer * 17);
+                }
+                else _wipe.Stop();
+            }
+            _hud.Wipe = _wipe;
+            _hud.FinalReplay = _finalPending || _finalShowing;
+            _hud.HoldStats = _finalPending || _finalShowing;
+            if (!_finalPending && !_finalShowing) { _hud.Replay = false; return false; }
+
+            // a press of A / Cross (Space) on this PC skips it (straight to the wipe back out)
+            var skip = _finalShowing && _local.Menu().Confirm;
+
+            if (_finalPending)
+            {
+                if (Clock.Now < _replayStartAt) { _hud.Replay = false; return false; } // (the confetti, live)
+                _finalPending = false;
+                _finalShowing = true;
+                _wipe.Begin(_wipeStyle, ReplayTransition.GreyStripeColours());
+            }
+            if (_wipe.Active) _wipe.Tick(dt);
+
+            // cover the end of the match, start the replay underneath, reveal it
+            if (!_replayExit && _replay == null)
+            {
+                if (_wipe.Covered) _replay = new GoalReplay(_lastGoalFrames, _lastGoalScorer, _sim, 10f);
+                Show(_state, _state, 0f);
+                return true;
+            }
+            if (_replayExit)
+            {
+                if (_wipe.Covered) _replayHoldA = _replayHoldB = null;
+                if (_wipe.Active)
+                {
+                    if (_replayHoldA != null) Show(_replayHoldA, _replayHoldB ?? _replayHoldA, _replayHoldT, true);
+                    else Show(_state, _state, 0f);
+                    _hud.Replay = _replayHoldA != null;
+                    return true;
+                }
+                _replayExit = false;
+                _finalShowing = false;
+                _hud.Replay = false;
+                _hud.FinalReplay = _hud.HoldStats = false;
+                return false;
+            }
+
+            GameState a, b;
+            float t;
+            _replay.Advance(dt, tps, out a, out b, out t);
+            if (_replay.Done || a == null || skip)
+            {
+                _replay = null;
+                _replayExit = true;
+                _wipe.Begin(_wipeStyle, ReplayTransition.GreyStripeColours());
+                if (_replayHoldA != null) Show(_replayHoldA, _replayHoldB ?? _replayHoldA, _replayHoldT, true);
+                else Show(_state, _state, 0f);
+                return true;
+            }
+            _replayHoldA = a;
+            _replayHoldB = b;
+            _replayHoldT = t;
+            ReplayCover(a, b, t);
+            _hud.Replay = true;
+            _hud.ReplaySkippable = true;
+            _hud.ReplaySlow = _replay.Slow < 0.9f;
+            Show(a, b, t, true);
+            return true;
+        }
+
         /// <summary>
         /// After a goal (with replays on): the explosion plays live, then a team-colour wipe, the replay, and the same
         /// wipe back out. Returns true while the replay or its wipes are what's on screen.
@@ -5373,6 +5538,12 @@ namespace UltraPuck.Game
             _hud.Wipe = _wipe;
             var tps = _sim.T.TicksPerSecond;
             var dt = Clock.Dt;
+
+            // no goals yet this match: nothing to show at the end of it
+            if (_state.Score[0] + _state.Score[1] == 0) { _lastGoalFrames = null; _lastGoalTick = -1; } // (ticks start again each match)
+            if (_state.Phase == Phase.GameOver) return FinalReplayFrame(local);
+            _hud.FinalReplay = false;
+            _hud.HoldStats = false;
 
             if (_state.Phase != Phase.Scored)
             {
@@ -5401,6 +5572,14 @@ namespace UltraPuck.Game
                 // zoom on the scorer, then wipe in (the goal that wins the match: a longer look first, with confetti)
                 _replayStartAt = Clock.Now + _sim.T.ReplaySkipFrom.ToFloat() + (_sim.FinalGoal(_state) ? _sim.T.FinalGoalExtra.ToFloat() : 0f);
                 _goalZoomUntil = _replayStartAt;
+            }
+
+            // keep the goal (up to 2.7 s after it went in), for showing again if it turns out to be the match's last
+            if (_lastGoalTick != _goalTick && _state.Tick >= _goalTick + tps * 27 / 10)
+            {
+                _lastGoalTick = _goalTick;
+                _lastGoalScorer = _state.LastScorer;
+                _lastGoalFrames = Recorder.Before(_goalTick + tps * 27 / 10, tps);
             }
 
             if (_replayPending && Clock.Now >= _replayStartAt)
@@ -5753,6 +5932,10 @@ namespace UltraPuck.Game
             _players[i].Status(hidden, faint, p.SlowTime > Fix.Zero, p.FastTime > Fix.Zero || (p.SlotPrizeTime > Fix.Zero && p.SlotPrize == CardLibrary.SlotSpeed), _cooldowns,
                 p.Stun > Fix.Zero, p.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()), p.HitLag > Fix.Zero,
                 _state != null && _state.Carrier == i, V.Of(p.DashDir));
+
+            // Thruster: a flame behind anyone a thruster is strapped on
+            _thrusters.Show(i, _players[i], p.ThrustTime > Fix.Zero && !hidden,
+                V.Of(Simulation.ThrustWorld(p, _sim.T.ThrustTurns)), _sim.RadiusOf(p).ToFloat(), p.Thrusts, pos);
 
             // Shockwave being held: a faint ring showing how big it'll be
             _players[i].ShockCharge(p.ShockHold > Fix.Zero && !hidden ? _sim.ShockRadius(p.ShockHold).ToFloat() : 0f);
@@ -6152,7 +6335,7 @@ namespace UltraPuck.Game
                     if (i >= _dashAcc.Length) System.Array.Resize(ref _dashAcc, i + 8);
                     var dashing = Mathf.Clamp01(pb.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()));
                     _styleFx.DashTrail(Cosmetics.Dash(look), pos, V.Of(pb.DashDir), radius, dashing, Palette.Team(pb.Team), ref _dashAcc[i]);
-                    BowSparks(i, pos, V.Of(pb.DashDir), radius, dashing);
+                    // (no sparks off the bow shock any more: the owner didn't like them; BowSparks is kept, unused)
                 }
                 // Slot Machine: the reels under them while they spin (and a moment after, to see what came up)
                 _slots.Show(i, pb, pos, radius, _sim.T.SlotSpinTime.ToFloat(), hiddenNow);
@@ -6270,7 +6453,7 @@ namespace UltraPuck.Game
             if (Object.FindAnyObjectByType<GameRunner>() != null) return;
 #if UNITY_EDITOR
             // in the editor, only the game's own scene starts the game, so other scenes (an asset pack's demo) play on their own
-            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "Rink") return;
+            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "Rink" && Object.FindAnyObjectByType<ThrusterLab>() == null) return;
 #endif
             GamePaths.Unpack(); // Android: the game's files out of the APK first
             var go = new GameObject("UltraPuck");

@@ -571,6 +571,18 @@
       "face": [],
       "text": "Checks now [bad]add damage %.[/] If you take too much damage you get knocked out. Brake as you hit the boards to recover.",
       "stats": { "Smash": "+1" }
+    },
+    {
+      "id": "ultrapuck.thruster",
+      "name": "Thruster",
+      "tier": "B",
+      "max": 1,
+      "textAlign": "center",
+      "color": "#FF7A2E",
+      "flavor": "Strap in!",
+      "face": [],
+      "text": "Checking [orange]anyone[/] straps a [good]thruster[/] on them that sends them flying for a moment.",
+      "stats": { "Thruster": "+1" }
     }
   ]
 }

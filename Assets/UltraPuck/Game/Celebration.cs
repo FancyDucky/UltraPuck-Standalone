@@ -37,6 +37,12 @@ namespace UltraPuck.Game
         private readonly List<Spark> _sparks = new List<Spark>();
         private readonly List<Vector3> _flashes = new List<Vector3>(); // x, y, age
         private Color[] _colours = { Color.white };
+
+        /// <summary>
+        /// Experimental FX: plays the Cartoon FX pack's firework (in the game world, at a point, a size, a colour)
+        /// where a rocket bursts, in place of the drawn sparks. Set by the GameRunner.
+        /// </summary>
+        public System.Action<Vector2, float, Color> PackBurst;
         private float _startedAt = -100f, _nextRocket;
 
         /// <summary>How long confetti keeps falling, and fireworks keep going up.</summary>
@@ -149,6 +155,18 @@ namespace UltraPuck.Game
 
         private void Burst(Vector2 at, Color colour)
         {
+            var cam = Camera.main;
+            if (Settings.ExperimentalFx && PackBurst != null && cam != null && cam.orthographic)
+            {
+                // the burst's screen point (UI units, y down) in the world, sized to about the drawn burst's spread
+                var k = Screen.height / 720f * Settings.UiScale;
+                var world = cam.ScreenToWorldPoint(new Vector3(at.x * k, Screen.height - at.y * k, 0f));
+                var worldPerUi = 2f * cam.orthographicSize * k / Mathf.Max(1f, Screen.height);
+                PackBurst(new Vector2(world.x, world.y), Mathf.Clamp(160f * worldPerUi / 3f, 0.6f, 6f), colour);
+                _flashes.Add(new Vector3(at.x, at.y, 0f));
+                Sound.Play(Sfx.BigHit, 0.16f, Random.Range(0.55f, 0.75f), Mathf.Clamp((at.x / Ui.W - 0.5f) * 1.4f, -0.7f, 0.7f));
+                return;
+            }
             var n = Random.Range(42, 64);
             var speed = Random.Range(240f, 360f);
             var second = Random.value < 0.5f ? Color.white : Pick();

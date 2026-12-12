@@ -863,6 +863,22 @@ namespace UltraPuck.Game
             if (on) _shockRing.transform.localScale = new Vector3(radius, radius, 1f);
         }
 
+        private float _shadowFade = -1f;
+
+        /// <summary>
+        /// A fire lighting them (Thruster's flame, which throws its own shadow): their usual drop shadow fades out as
+        /// much as <paramref name="lit"/> (0: the usual shadow, 1: none).
+        /// </summary>
+        public void ShadowFade(float lit)
+        {
+            lit = Mathf.Clamp01(lit);
+            if (Mathf.Abs(lit - _shadowFade) < 0.01f) return;
+            _shadowFade = lit;
+            var c = Palette.Shadow;
+            c.a *= 1f - lit;
+            Draw.Recolor(_shadow.GetComponent<MeshFilter>().sharedMesh, c);
+        }
+
         public void Status(bool hidden, bool faint, bool slowed, bool boosted, float[] cooldowns, bool stunned = false, float dash = 0f, bool lagged = false, bool aiming = false, Vector2 dashDir = default(Vector2))
         {
             if (Root.activeSelf == hidden) Root.SetActive(!hidden);
@@ -1231,7 +1247,7 @@ namespace UltraPuck.Game
         /// <paramref name="heat"/> (0..1, or below 0 to leave it as made) recolours a yellow-to-red effect: 0 keeps it
         /// all yellow, 1 all red, in between it goes orange (Hit A on body checks: light checks yellow, heavy ones red).
         /// </summary>
-        public void Particles(string name, Vector2 at, float size, Transform follow = null, float heat = -1f)
+        public void Particles(string name, Vector2 at, float size, Transform follow = null, float heat = -1f, bool turn = false, Color? tint = null, int order = 30)
         {
             GameObject fx;
             if (!_fx.TryGetValue(name, out fx)) { fx = Resources.Load<GameObject>("Fx/" + name); _fx[name] = fx; }
@@ -1239,10 +1255,62 @@ namespace UltraPuck.Game
             var go = Object.Instantiate(fx, follow != null ? follow : _parent, false);
             go.transform.localPosition = follow != null ? Vector3.zero : new Vector3(at.x, at.y, 0f);
             go.transform.localScale = Vector3.one * size;
-            foreach (var r in go.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.sortingOrder = 30;
+            // turn: an effect made for a 3D floor (up along +Y) stood up towards the camera, as the FX preview shows them
+            if (turn) go.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f) * go.transform.localRotation;
+            foreach (var r in go.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.sortingOrder = order; // (higher draws on top)
             foreach (var l in go.GetComponentsInChildren<Light>(true)) l.enabled = false; // (the game is unlit)
             if (heat >= 0f) foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true)) Heat(ps, Mathf.Clamp01(heat));
-            Object.Destroy(go, 3f); // (a backstop, in case its own clean-up doesn't run)
+            if (tint.HasValue) foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true)) Tint(ps, tint.Value);
+            Object.Destroy(go, 6f); // (a backstop, in case its own clean-up doesn't run)
+        }
+
+        /// <summary>
+        /// Recolours an effect to <paramref name="to"/> (a team's colour), keeping its white-hot parts white and its
+        /// brightness: a colour's grey part stays, its coloured part becomes <paramref name="to"/>.
+        /// </summary>
+        /// <summary>Recolours a particle effect to <paramref name="to"/>, its white-hot parts kept (see <see cref="Tint"/>).</summary>
+        public static void TintTo(ParticleSystem ps, Color to, float keepWhite = 1f)
+        {
+            _keepWhite = keepWhite;
+            Tint(ps, to);
+            _keepWhite = 1f;
+        }
+
+        /// <summary>How much of a colour's white-hot part <see cref="Tint"/> keeps (1 all of it; less tints the white too).</summary>
+        private static float _keepWhite = 1f;
+
+        private static void Tint(ParticleSystem ps, Color to)
+        {
+            var main = ps.main;
+            var start = main.startColor;
+            if (start.mode == ParticleSystemGradientMode.Color) main.startColor = Tinted(start.color, to);
+            else if (start.mode == ParticleSystemGradientMode.TwoColors) main.startColor = new ParticleSystem.MinMaxGradient(Tinted(start.colorMin, to), Tinted(start.colorMax, to));
+            else if (start.mode == ParticleSystemGradientMode.Gradient && start.gradient != null) main.startColor = new ParticleSystem.MinMaxGradient(Tinted(start.gradient, to));
+            else if (start.mode == ParticleSystemGradientMode.TwoGradients && start.gradientMin != null && start.gradientMax != null)
+                main.startColor = new ParticleSystem.MinMaxGradient(Tinted(start.gradientMin, to), Tinted(start.gradientMax, to));
+            var col = ps.colorOverLifetime;
+            if (col.enabled && col.color.mode == ParticleSystemGradientMode.Gradient && col.color.gradient != null)
+                col.color = new ParticleSystem.MinMaxGradient(Tinted(col.color.gradient, to));
+        }
+
+        private static Gradient Tinted(Gradient g, Color to)
+        {
+            var keys = g.colorKeys;
+            for (var k = 0; k < keys.Length; k++) keys[k].color = Tinted(keys[k].color, to);
+            var made = new Gradient { mode = g.mode };
+            made.SetKeys(keys, g.alphaKeys);
+            return made;
+        }
+
+        private static Color Tinted(Color c, Color to)
+        {
+            var bright = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
+            if (bright <= 0f) return c;
+            var grey = Mathf.Min(c.r, Mathf.Min(c.g, c.b)) / bright;
+            var hue = to / Mathf.Max(0.001f, Mathf.Max(to.r, Mathf.Max(to.g, to.b)));
+            var made = Color.Lerp(hue, Color.white, grey * _keepWhite) * bright;
+            made.a = c.a;
+            return made;
         }
 
         public void Impact(Vector2 at, float power) { Ring(at, power, Color.white, 0.35f + 0.6f * power, 0.18f + 0.14f * power); }

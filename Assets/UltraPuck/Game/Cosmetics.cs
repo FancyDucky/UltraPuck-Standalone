@@ -13,7 +13,7 @@ namespace UltraPuck.Game
     {
         public static readonly string[] DashNames = { "Classic", "Comet", "Sparkle", "Bubbles", "Flames", "Lightning", "Rainbow", "Shadow", "Pixels",
             "Snow", "Neon", "Petals", "Galaxy", "Toxic", "Gold Dust", "Hearts", "Ice Shards" };
-        public static readonly string[] BoomNames = { "Classic", "Fireworks", "Supernova", "Confetti", "Black Hole", "Thunder", "Bubbles", "Pixel Blast", "Starburst" };
+        public static readonly string[] BoomNames = { "Classic", "Fireworks", "Supernova", "Confetti", "Black Hole", "Thunder", "Bubbles", "Pixel Blast", "Starburst", "Magic Poof" };
         /// <summary>Banner colours: the team's, or one of these (the pictures with their own colours are shifted to it).</summary>
         public static readonly string[] BannerColourNames = { "Team", "Red", "Orange", "Gold", "Green", "Teal", "Sky", "Blue", "Purple", "Pink", "White", "Black" };
         private static readonly Color[] BannerColours =
@@ -242,7 +242,7 @@ namespace UltraPuck.Game
     /// </summary>
     internal sealed class StyleFx
     {
-        private enum Shape { Disc, Square, Ring, Star, Line, Heart }
+        private enum Shape { Disc, Square, Ring, Star, Line, Heart, Petal, Petal2 }
 
         private sealed class Bit
         {
@@ -296,6 +296,8 @@ namespace UltraPuck.Game
             {
                 b = new Bit { Shape = shape, Mesh = MeshOf(shape) };
                 b.Go = Draw.Make("Style" + shape, _parent, b.Mesh, (shape == Shape.Line ? 24 : 25) + OrderBoost).gameObject;
+                var art = ArtOf(shape);
+                if (art != null) b.Go.GetComponent<MeshRenderer>().sharedMaterial = art;
             }
             b.Go.SetActive(true);
             b.Age = 0f; b.Gravity = Vector2.zero; b.Drag = 0f; b.Spin = 0f; b.Angle = 0f; b.Grid = 0f; b.Twinkle = false; b.Stretch = 1f; b.Pull = 0f; b.Swirl = 0f;
@@ -303,10 +305,38 @@ namespace UltraPuck.Game
             return b;
         }
 
+        /// <summary>The drawn shapes' pictures (white, tinted by the colour), in Resources/UltraPuck/Trails.</summary>
+        private static readonly Dictionary<Shape, Material> _art = new Dictionary<Shape, Material>();
+
+        private static Material ArtOf(Shape s)
+        {
+            if (s != Shape.Petal && s != Shape.Petal2) return null;
+            Material m;
+            if (_art.TryGetValue(s, out m)) return m;
+            var tex = Resources.Load<Texture2D>("UltraPuck/Trails/" + s);
+            m = tex != null ? new Material(Draw.Flat) { mainTexture = tex } : null;
+            _art[s] = m;
+            return m;
+        }
+
+        /// <summary>A picture's square, 1 across, its colours tinting the picture.</summary>
+        private static Mesh Picture()
+        {
+            var m = new Mesh();
+            m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
+            m.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
+            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            m.RecalculateBounds();
+            return m;
+        }
+
         private static Mesh MeshOf(Shape s)
         {
             switch (s)
             {
+                case Shape.Petal:
+                case Shape.Petal2: return Picture();
                 case Shape.Square: return Draw.Rect(new Vector2(-0.5f, -0.5f), new Vector2(0.5f, 0.5f), Color.white);
                 case Shape.Ring: return Draw.Ring(0.78f, 1f, 1f, Color.white, null, 20);
                 case Shape.Line: return Draw.Rect(new Vector2(-0.5f, -0.06f), new Vector2(0.5f, 0.06f), Color.white);
@@ -537,11 +567,16 @@ namespace UltraPuck.Game
                             UnityEngine.Random.value < 0.35f ? Color.white : Color.Lerp(team, Color.white, 0.25f), team);
                         if (ne != null) { ne.Drag = 5f; ne.Stretch = 1.3f; }
                         break;
-                    case 11: // Petals: pink blossom petals tumbling away
+                    case 11: // Petals: pink blossom petals tumbling away (drawn ones, two shapes, tinted white to pink)
                         if (UnityEngine.Random.value < 0.5f) break;
-                        var pe = Add(Shape.Square, at, -dir * R(1f, 2.5f) + Rnd(1.2f), R(0.6f, 1f), radius * R(0.26f, 0.38f), radius * R(0.18f, 0.26f),
-                            UnityEngine.Random.value < 0.3f ? Color.white : new Color(1f, 0.68f, 0.8f), new Color(1f, 0.45f, 0.65f, 0.6f));
-                        if (pe != null) { pe.Drag = 2.5f; pe.Spin = R(-400f, 400f); pe.Angle = R(0f, 360f); pe.Stretch = R(0.5f, 0.8f); pe.Gravity = new Vector2(R(-0.5f, 0.5f), -0.6f); }
+                        var shape = UnityEngine.Random.value < 0.5f ? Shape.Petal : Shape.Petal2;
+                        var drawn = ArtOf(shape) != null;
+                        var pe = Add(drawn ? shape : Shape.Square, at, -dir * R(1f, 2.5f) + Rnd(1.2f), R(0.6f, 1f),
+                            drawn ? radius * R(0.7f, 0.95f) : radius * R(0.26f, 0.38f), drawn ? radius * R(0.5f, 0.68f) : radius * R(0.18f, 0.26f),
+                            // (every petal pink: from pale blossom to deep, none plain white)
+                            drawn ? Color.Lerp(new Color(1f, 0.74f, 0.84f), new Color(1f, 0.5f, 0.68f), UnityEngine.Random.value)
+                                  : UnityEngine.Random.value < 0.3f ? Color.white : new Color(1f, 0.68f, 0.8f), new Color(1f, 0.45f, 0.65f, 0.6f));
+                        if (pe != null) { pe.Drag = 2.5f; pe.Spin = R(-400f, 400f); pe.Angle = R(0f, 360f); pe.Stretch = drawn ? R(0.75f, 1f) : R(0.5f, 0.8f); pe.Gravity = new Vector2(R(-0.5f, 0.5f), -0.6f); }
                         break;
                     case 12: // Galaxy: purple and blue haze with little twinkling stars in it
                         if (UnityEngine.Random.value < 0.6f)
@@ -605,15 +640,48 @@ namespace UltraPuck.Game
                 case 6: BubbleBurst(at, team); break;
                 case 7: PixelBlast(at, team); break;
                 case 8: Starburst(at, team); break;
+                case 9: MagicPoof(at, team); break;
                 default: _fx.Explosion(at, team); break;
             }
         }
 
         private static readonly Color Gold = new Color(1f, 0.82f, 0.3f), Pink = new Color(1f, 0.45f, 0.75f), Mint = new Color(0.45f, 1f, 0.7f), Sky = new Color(0.45f, 0.75f, 1f);
 
+        /// <summary>
+        /// Cartoon FX "Magic Poof" stood up towards the camera, with a smaller poof inside it and followed by twinkling sparkles flung out and drifting down (white, gold, the team's colour).
+        /// </summary>
+        private void MagicPoof(Vector2 at, Color team)
+        {
+            _fx.Particles("MagicPoof", at, 0.8f, null, -1f, true, null, 29); // (a small one in the middle, under the big one)
+            _fx.Particles("MagicPoof", at, 1.8f, null, -1f, true, null, 31);
+            Color[] colours = { Color.white, Gold, team, Color.Lerp(team, Color.white, 0.5f) };
+            for (var n = 0; n < 3; n++)
+                After(0.04f + n * 0.06f, () =>
+                {
+                    // (played at twice the speed: the same paths in half the time)
+                    for (var k = 0; k < 16; k++)
+                    {
+                        var s = Add(Shape.Disc, at + Rnd(0.6f), Dir(R(0f, 7f)) * R(6f, 16f), R(0.45f, 0.8f), R(0.08f, 0.16f), 0.02f,
+                            colours[UnityEngine.Random.Range(0, colours.Length)], Color.white);
+                        if (s != null) { s.Twinkle = true; s.Drag = 6f; s.Gravity = new Vector2(0f, -3.6f); }
+                    }
+                });
+        }
+
         private void Fireworks(Vector2 at, Color team)
         {
             Color[] colours = { team, Gold, Pink, Mint, Sky, Color.white };
+            if (Settings.ExperimentalFx)
+            {
+                // Experimental FX: the Cartoon FX pack's firework bursts, one after another round the goal, recoloured
+                for (var n = 0; n < 6; n++)
+                {
+                    var where = at + Rnd(3.5f);
+                    var col = colours[n % colours.Length];
+                    After(n * 0.2f, () => _fx.Particles("Firework", where, 1.4f, null, -1f, true, col));
+                }
+                return;
+            }
             for (var n = 0; n < 6; n++)
             {
                 var where = at + Rnd(3.5f);

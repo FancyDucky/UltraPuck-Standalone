@@ -2707,11 +2707,13 @@ namespace UltraPuck.Game
             {
                 // All on / All off
                 var gm = Ui.Mouse;
-                foreach (var b in new[] { (AllOnRect, "All on", on == _order.Count), (AllOffRect, "All off", on == 0) })
+                // (on a controller each button shows the one that presses it: X / Square all on, Y / Triangle all off)
+                var pad = !Kbm(null);
+                foreach (var b in new[] { (AllOnRect, pad ? "{clip}  All on" : "All on", on == _order.Count), (AllOffRect, pad ? "{delete}  All off" : "All off", on == 0) })
                 {
                     var hot = b.Item1.Contains(gm);
                     Ui.Box(b.Item1, new Color(1f, 1f, 1f, (hot ? 0.24f : 0.12f) * a), 18f);
-                    Ui.Label(b.Item1, b.Item2, Ui.Font(18, true, TextAnchor.MiddleCenter), new Color(1f, 1f, 1f, (b.Item3 ? 0.45f : 0.95f) * a));
+                    Glyphs.Hint(b.Item1, b.Item2, 18, new Color(1f, 1f, 1f, (b.Item3 ? 0.45f : 0.95f) * a), TextAnchor.MiddleCenter, null, true);
                 }
             }
             else CountBadges(k => _counts[0][EdCard(k)], k => GridMax(EdCard(k)), a);
@@ -2735,7 +2737,7 @@ namespace UltraPuck.Game
                     SideHints(null, 1f, line, ("Left click   On", HintColor), ("Right click   Off", HintColor), ("Scroll  {nav}   More cards", HintColor),
                         ("{tabs}   Card size", HintColor), ("Enter   Done", HintColor));
                 else
-                    SideHints(null, 1f, line, ("{nav}   Card", HintColor), ("{confirm}   On / off", HintColor), ("{clip}   All on", HintColor), ("{delete}   All off", HintColor),
+                    SideHints(null, 1f, line, ("{nav}   Card", HintColor), ("{confirm}   On / off", HintColor),
                         ("{tabs}   Card size", HintColor), ("{start}   Done", HintColor));
             }
             else

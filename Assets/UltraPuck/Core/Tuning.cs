@@ -67,6 +67,20 @@ namespace UltraPuck.Core
         /// as a hit (sparks, sound, squash); slower bumps show nothing. About skating flat out into someone standing.
         /// </summary>
         public Fix BumpStripSpeed = Fix.FromInt(7);
+
+        /// <summary>Thruster card (a check straps one on): how hard the thruster pushes (speed added a second), and how long it burns.</summary>
+        public Fix ThrustForce = Fix.FromInt(88), ThrustTime = Fix.Ratio(6, 5);
+        /// <summary>Thruster: each card past the first pushes this much harder.</summary>
+        public Fix ThrustStack = Fix.Half;
+        /// <summary>
+        /// Thruster: which way it pushes when it goes on. 0 away from whoever checked them, 1 the way they faced, 2 the
+        /// way the checker was skating, 3 a random way.
+        /// </summary>
+        public int ThrustAim;
+        /// <summary>Thruster: stuck to their body, turning as they turn (the same spot relative to their wedge); off, it keeps pushing one way.</summary>
+        public bool ThrustTurns = true;
+        /// <summary>Thruster: who gets one. 0 anyone bumped, 1 only the other team, 2 only teammates.</summary>
+        public int ThrustWho;
         public Fix BumpHitMax = Fix.FromInt(14);
         public Fix WallBounce = Fix.Ratio(1, 2);
 
@@ -119,7 +133,7 @@ namespace UltraPuck.Core
         /// long; each piece stands <see cref="StoneLife"/> and then crumbles.
         /// </summary>
         public Fix StoneLife = Fix.FromInt(11), StoneLength = Fix.FromInt(45), StoneLayTime = Fix.Ratio(9, 2), StoneSpacing = Fix.Ratio(4, 5), StoneGap = Fix.Ratio(9, 10);
-        public Fix ShotPickupDelay = Fix.Ratio(19, 100);
+        public Fix ShotPickupDelay = Fix.Ratio(18, 100);
         /// <summary>Checking the carrier knocks the puck loose: how fast it pops out, and how long the checker must wait to grab it.</summary>
         public Fix KnockLooseSpeed = Fix.FromInt(4), CheckerPickupDelay = Fix.Ratio(1, 4);
         /// <summary>How hard a Puck Gun shot knocks the puck.</summary>

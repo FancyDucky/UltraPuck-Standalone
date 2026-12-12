@@ -184,12 +184,12 @@ namespace UltraPuck.Game
             switch (Current)
             {
                 case Page.Main:
-                    _rows.Add(new Row { Label = "Local match", Detail = "Everyone on this PC", Press = () => Runner.GoLocalLobby() });
-                    _rows.Add(new Row { Label = "Online match", Detail = "Play with people on other PCs", Press = () => Show(Page.Online) });
-                    _rows.Add(new Row { Label = "Free play", Detail = "Practice, bots optional", Press = () => Runner.StartFreePlayFrom(_lastDevice) });
-                    _rows.Add(new Row { Label = "Profile", Detail = "Your character's look, and your saved replays", Press = () => Show(Page.Profile) });
-                    if (GameRunner.RinkMakerOn) _rows.Add(new Row { Label = "Custom rinks", Detail = "Make your own rinks", Press = () => Runner.OpenCustomRinks() });
-                    _rows.Add(new Row { Label = "Cards", Detail = "Every card, and which get picked most online", Press = () => Runner.OpenCards() });
+                    _rows.Add(new Row { Label = "Local match", Press = () => Runner.GoLocalLobby() });
+                    _rows.Add(new Row { Label = "Online match", Press = () => Show(Page.Online) });
+                    _rows.Add(new Row { Label = "Free play", Press = () => Runner.StartFreePlayFrom(_lastDevice) });
+                    _rows.Add(new Row { Label = "Profile", Press = () => Show(Page.Profile) });
+                    if (GameRunner.RinkMakerOn) _rows.Add(new Row { Label = "Custom rinks", Press = () => Runner.OpenCustomRinks() });
+                    _rows.Add(new Row { Label = "Cards", Press = () => Runner.OpenCards() });
                     _rows.Add(new Row { Label = "Settings", Press = () => Runner.OpenSettings() });
                     _rows.Add(new Row { Label = "Quit", Press = Application.Quit });
                     break;

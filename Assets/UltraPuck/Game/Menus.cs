@@ -277,8 +277,15 @@ namespace UltraPuck.Game
             {
                 BotTeamRows();
                 if (BotBehaviour != null && SetBotBehaviour != null)
-                    _rows.Add(Choice("Behaviour", BotBehaviourNames, BotBehaviour, SetBotBehaviour,
-                        "Normal: they play the game. Bump player: they skate at you and check you (practise taking hits and countering). Sit still: they stay where they are, as targets. Shoot at player: they get the puck and shoot it at you, over and over (practise catching and blocking shots)."));
+                {
+                    // the line under it says what the chosen behaviour does (and changes with it)
+                    var row = Choice("Behaviour", BotBehaviourNames, BotBehaviour, SetBotBehaviour, BotBehaviourHint(BotBehaviour()));
+                    var step = row.Step;
+                    var press = row.Press;
+                    row.Step = d => { step(d); row.Hint = BotBehaviourHint(BotBehaviour()); };
+                    row.Press = () => { press(); row.Hint = BotBehaviourHint(BotBehaviour()); };
+                    _rows.Add(row);
+                }
                 _rows.Add(Button("Back", ToPause));
                 return;
             }
@@ -786,6 +793,14 @@ namespace UltraPuck.Game
 
         /// <summary>The bot behaviours, in <see cref="UltraPuck.Core.BotMode"/> order.</summary>
         private static readonly string[] BotBehaviourNames = { "Normal", "Bump player", "Sit still", "Shoot at player" };
+        private static readonly string[] BotBehaviourHints =
+        {
+            "They play the game.",
+            "They skate at you and check you (practise taking hits and countering).",
+            "They stay where they are, as targets.",
+            "They get the puck and shoot it at you, over and over (practise catching and blocking shots).",
+        };
+        private static string BotBehaviourHint(int k) { return BotBehaviourHints[Mathf.Clamp(k, 0, BotBehaviourHints.Length - 1)]; }
 
         /// <summary>Free play's Bots menu (from the pause menu): bots for each team and what they do.</summary>
         public void OpenBots()

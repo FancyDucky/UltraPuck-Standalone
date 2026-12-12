@@ -1096,7 +1096,7 @@ namespace UltraPuck.Core
                 p.Stun = Fix.Zero;
                 p.GunCooldown = Fix.Zero; p.InvisCooldown = Fix.Zero; p.InvisibleTime = Fix.Zero; p.ShockCooldown = Fix.Zero; p.ShockHold = Fix.Zero;
                 p.SlowTime = Fix.Zero; p.HeldBy = -1; p.HeldTime = Fix.Zero; p.TossTime = Fix.Zero;
-                p.FastTime = Fix.Zero; p.Shoved = Fix.Zero; p.ShovedBy = -1;
+                p.FastTime = Fix.Zero; p.Shoved = Fix.Zero; p.ShovedBy = -1; p.ThrustTime = Fix.Zero;
                 p.OutTime = Fix.Zero; p.RespawnTime = Fix.Zero; p.Swallowed = false; // knocked out: back for the face-off
                 p.SmashFlight = Fix.Zero; p.TechWindow = Fix.Zero; p.TechLock = Fix.Zero; p.Damage = Fix.Zero; // Smash: everyone back at 0 % for the face-off
                 p.Flung = Fix.Zero; p.FlungTeam = -1;
@@ -2173,6 +2173,13 @@ namespace UltraPuck.Core
                 : braking ? T.BrakeDrag : p.TossTime > Fix.Zero ? T.MateTossDrag : p.Shoved > Fix.Zero ? T.TossDrag
                 : (p.DashCoast > Fix.Zero ? T.DashCoastDrag : T.Drag);
             p.Vel -= p.Vel * Fix.Min(Fix.One, drag * dt);
+            // Thruster: a thruster strapped on them pushes them along until it burns out
+            if (p.ThrustTime > Fix.Zero)
+            {
+                var thrustDir = ThrustWorld(p, T.ThrustTurns);
+                p.Vel += thrustDir * (T.ThrustForce * p.ThrustPower * dt);
+                p.ThrustTime = Fix.Max(Fix.Zero, p.ThrustTime - dt);
+            }
 
             var maxDashes = MaxDashes(p);
             if (p.DashCharge < maxDashes) p.DashCharge = Fix.Min(maxDashes, p.DashCharge + dt / DashRecharge(p));
@@ -3460,6 +3467,45 @@ namespace UltraPuck.Core
         }
 
         /// <summary>
+        /// Thruster: <paramref name="from"/> (holding the card) checked <paramref name="to"/> along <paramref name="n"/> (from
+        /// them to the one checked): a thruster goes on <paramref name="to"/>, unless one is already burning on them. With
+        /// Tuning.ThrustTurns it's stuck to their body: <see cref="PlayerState.ThrustDir"/> is kept relative to the way
+        /// they face (X along it, Y to its left), so it turns as they turn.
+        /// </summary>
+        private void Thrust(GameState s, int from, int to, FixVec2 n)
+        {
+            PlayerState a = s.Players[from], b = s.Players[to];
+            if (a.Stats.Thruster <= 0 || b.ThrustTime > Fix.Zero || b.OutTime > Fix.Zero || a.OutTime > Fix.Zero) return;
+            if (T.ThrustWho == 1 && a.Team == b.Team) return;
+            if (T.ThrustWho == 2 && a.Team != b.Team) return;
+            var dir = n;
+            if (T.ThrustAim == 1) dir = b.Facing;
+            else if (T.ThrustAim == 2 && a.Vel.SqrLength > Fix.Ratio(1, 100)) dir = a.Vel.Normalized;
+            else if (T.ThrustAim == 3)
+            {
+                // a random way (from the game's own random numbers, so every PC agrees)
+                var r = s.NextRandom();
+                var x = Fix.FromInt((int)(r & 0xFFF)) / Fix.FromInt(2048) - Fix.One;
+                var y = Fix.FromInt((int)((r >> 12) & 0xFFF)) / Fix.FromInt(2048) - Fix.One;
+                var v = new FixVec2(x, y);
+                if (v.SqrLength > Fix.Ratio(1, 100)) dir = v.Normalized;
+            }
+            // (stuck to the body: the way it pushes, as seen from the way they face)
+            b.ThrustDir = T.ThrustTurns ? new FixVec2(FixVec2.Dot(dir, b.Facing), b.Facing.X * dir.Y - b.Facing.Y * dir.X) : dir;
+            b.ThrustTime = T.ThrustTime;
+            b.ThrustPower = Fix.One + T.ThrustStack * Fix.FromInt(a.Stats.Thruster - 1);
+            b.Thrusts++;
+        }
+
+        /// <summary>Thruster: the way <paramref name="p"/>'s thruster pushes right now, in the rink (it turns with them).</summary>
+        public static FixVec2 ThrustWorld(PlayerState p, bool turns)
+        {
+            if (!turns) return p.ThrustDir;
+            var f = p.Facing;
+            return f * p.ThrustDir.X + new FixVec2(-f.Y, f.X) * p.ThrustDir.Y;
+        }
+
+        /// <summary>
         /// Does <paramref name="p"/> stand like a wall when <paramref name="q"/> runs into them? Yes for a team against
         /// someone they knocked flying, and (RAGE) for a raging player's teammates against them.
         /// </summary>
@@ -3587,6 +3633,8 @@ namespace UltraPuck.Core
                 Hit(a, n, Fix.Ratio(2, 5));
                 return;
             }
+            // Thruster: the checker's card straps a thruster on them
+            Thrust(s, from, to, n);
             // a real check frees a carried teammate, and makes a carrier drop the one they hold
             s.Players[Credit(s, from)].Bumps++;
             b.HeldBy = -1; b.HeldTime = Fix.Zero;
@@ -4044,7 +4092,7 @@ namespace UltraPuck.Core
             p.Pos = at + p.OutDir * Fix.FromInt(1000);
             p.Vel = FixVec2.Zero;
             p.DashTime = Fix.Zero; p.DashCoast = Fix.Zero; p.Charge = Fix.Zero; p.ShockHold = Fix.Zero;
-            p.Shoved = Fix.Zero; p.ShovedBy = -1; p.TossTime = Fix.Zero;
+            p.Shoved = Fix.Zero; p.ShovedBy = -1; p.TossTime = Fix.Zero; p.ThrustTime = Fix.Zero;
         }
 
         /// <summary>
