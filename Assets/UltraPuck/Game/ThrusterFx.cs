@@ -43,7 +43,7 @@ namespace UltraPuck.Game
     {
         private sealed class Flame
         {
-            public GameObject Go; public int Version = -1; public bool On; public int Seen = -1;
+            public GameObject Go; public ParticleSystem[] Parts; public int Version = -1; public bool On; public int Seen = -1;
             // the light it throws: a soft glow on the ice, faded in and out (Light), and the way it last pushed
             public GameObject Glow; public Material GlowMat; public float Light; public Vector2 Dir = Vector2.up;
             // the shadow their body throws from the flame, and the lit rim on the side facing it
@@ -70,7 +70,10 @@ namespace UltraPuck.Game
             if (f.Go != null && f.Version != ThrusterLook.Version) { Object.Destroy(f.Go); f.Go = null; }
             if (!burning)
             {
-                if (f.Go != null && f.On) foreach (var ps in f.Go.GetComponentsInChildren<ParticleSystem>()) ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+                // checked every frame, not only as it goes out: a flame switched off while hidden (knocked out, a
+                // replay) must not light again when its player shows again
+                if (f.Go != null && f.Parts != null)
+                    foreach (var ps in f.Parts) if (ps != null && ps.isEmitting) ps.Stop(false, ParticleSystemStopBehavior.StopEmitting);
                 f.On = false;
                 return;
             }
@@ -81,10 +84,12 @@ namespace UltraPuck.Game
                 f.Version = ThrusterLook.Version;
                 f.On = true;
                 if (f.Go == null) return;
+                f.Parts = f.Go.GetComponentsInChildren<ParticleSystem>(true);
+                foreach (var ps in f.Parts) ps.Play(false);
             }
             else if (!f.On)
             {
-                foreach (var ps in f.Go.GetComponentsInChildren<ParticleSystem>()) ps.Play(true);
+                foreach (var ps in f.Parts) if (ps != null) ps.Play(false);
                 f.On = true;
             }
             // behind them, the jet pointing back (the pack's flame comes out along its +Z)
@@ -268,6 +273,7 @@ namespace UltraPuck.Game
             {
                 var main = ps.main;
                 main.loop = true;
+                main.playOnAwake = false; // (only lit by Show: otherwise a stopped flame lights again whenever its player is shown again)
                 // (the pack's fire rises up the screen by its own gravity: right for a flame pointing north, but one
                 // pointing south curled back into the player, so it goes the way the jet points instead)
                 main.gravityModifier = 0f;

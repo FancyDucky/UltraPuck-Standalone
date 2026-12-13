@@ -157,9 +157,10 @@ Shader "UltraPuck/Card"
 
             float3 Hex(float r, float g, float b) { return float3(r, g, b) / 255.0; }
             // CSS ease-in-out between the two ends of an "alternate" animation that takes `half` seconds each way
-            float PingPong(float half)
+            // (not "half": that is a type name on Vulkan, and the whole shader failed there: the Steam Deck drew the cards wrong)
+            float PingPong(float halfTime)
             {
-                float k = (_Time.y * _FxSpeed + _FxPhase) / half;
+                float k = (_Time.y * _FxSpeed + _FxPhase) / halfTime;
                 float x = 1.0 - abs(frac(k * 0.5) * 2.0 - 1.0);
                 return x * x * (3.0 - 2.0 * x);
             }
