@@ -13,7 +13,9 @@ namespace UltraPuck.Core
     /// centre ice), always mirrored left to right and top to bottom so neither team has it easier. Every rink is checked
     /// before it's used: everyone's face-off spot, the puck's and both net mouths must be reachable by a player from
     /// each other, with no gap narrower than a player; one that isn't is rolled again (the next numbers from the same
-    /// seed). A map file can name a seed instead of walls (<c>{ "seed": 48213, "name": "..." }</c>): that rink, made here.
+    /// seed). One seed in six makes a Pinwheel instead (walls spinning round centre ice, turned half round rather than
+    /// mirrored) and one in six Two bowls (round ends joined by a narrow neck); see <see cref="KindOf"/>.
+    /// A map file can name a seed instead of walls (<c>{ "seed": 48213, "name": "..." }</c>): that rink, made here.
     /// </summary>
     public static class RinkGen
     {
@@ -32,15 +34,29 @@ namespace UltraPuck.Core
         public static string Json(int seed)
         {
             var rng = new Rng(seed);
+            var kind = KindOf(seed);
             for (var attempt = 0; attempt < 60; attempt++)
             {
-                var plan = Roll(rng);
+                var plan = kind == Pinwheel ? RollPinwheel(rng) : kind == Bowls ? RollBowls(rng) : Roll(rng);
                 if (Playable(plan)) return plan.ToJson("Random Rink " + seed, seed);
             }
             // (never seen: a plain rink rather than nothing)
             var plain = new Plan { W = 24, H = 13.5, Shape = 0, Corner = 6 };
             plain.Build();
             return plain.ToJson("Random Rink " + seed, seed);
+        }
+
+        /// <summary>The kinds of rink: the usual mirrored one, a Pinwheel (turned half round, not mirrored) and Two bowls.</summary>
+        public const int Classic = 0, Pinwheel = 1, Bowls = 2;
+
+        /// <summary>
+        /// Which kind of rink <paramref name="seed"/> makes: one seed in six a Pinwheel, one in six Two bowls, the rest the
+        /// usual kind. This is its own roll (not the rink's numbers), so every usual-kind seed makes the same rink it always did.
+        /// </summary>
+        public static int KindOf(int seed)
+        {
+            var k = new Rng(seed ^ 0x2C1B3C6D).Int(6);
+            return k == 0 ? Pinwheel : k == 1 ? Bowls : Classic;
         }
 
         // ------------------------------------------------------------------ rolling one
@@ -79,9 +95,63 @@ namespace UltraPuck.Core
             public double PuckY;
             public readonly List<double[]> Spawns = new List<double[]>(); // x, y, team
 
+            public int Kind;             // Classic, Pinwheel or Bowls
+            public double BowlX, BowlR, Neck; // Two bowls: each bowl's middle (±BowlX, 0) and radius; the neck's half height
+            public readonly List<List<double[]>> Spin = new List<List<double[]>>(); // Pinwheel: blades turning round centre ice (open)
+            public double SpinSpeed;     // degrees a second, anticlockwise (minus: clockwise)
+            /// <summary>How far the spinning blades reach from centre ice (0: none).</summary>
+            public double SpinReach
+            {
+                get
+                {
+                    var r = 0.0;
+                    foreach (var l in Spin) foreach (var q in l) r = Math.Max(r, Math.Sqrt(q[0] * q[0] + q[1] * q[1]));
+                    return r;
+                }
+            }
+
             public void Build()
             {
                 Outline.Clear();
+                if (Kind == Bowls) BuildBowls(); else BuildBoards();
+                Finish();
+            }
+
+            /// <summary>
+            /// Two round bowls joined by a straight neck at centre ice, anticlockwise from the right end of the top of the
+            /// neck: round the left bowl, along the bottom of the neck, round the right bowl. The nets stand out in the bowls.
+            /// </summary>
+            private void BuildBowls()
+            {
+                var join = BowlX - Math.Sqrt(BowlR * BowlR - Neck * Neck); // where the neck meets each bowl
+                var lim = Neck / BowlR;
+                Outline.Add(new[] { join, Neck });
+                Outline.Add(new[] { -join, Neck });
+                for (var k = 0; k < 64; k++) // the left bowl, all but the part facing the neck
+                {
+                    double c, s; Round(k, out c, out s);
+                    if (c > 0 && Math.Abs(s) <= lim + 0.02) continue;
+                    Outline.Add(new[] { -BowlX + BowlR * c, BowlR * s });
+                }
+                Outline.Add(new[] { -join, -Neck });
+                Outline.Add(new[] { join, -Neck });
+                for (var k = 32; k < 96; k++) // the right bowl, from the bottom of the neck round
+                {
+                    double c, s; Round(k % 64, out c, out s);
+                    if (c < 0 && Math.Abs(s) <= lim + 0.02) continue;
+                    Outline.Add(new[] { BowlX + BowlR * c, BowlR * s });
+                }
+            }
+
+            /// <summary>Cos and sin of k × 5.625 degrees (k 0 .. 63), from the fine quarter table.</summary>
+            private static void Round(int k, out double c, out double s)
+            {
+                c = FineCos[k % 16]; s = FineSin[k % 16];
+                for (var q = 0; q < k / 16; q++) { var t = c; c = -s; s = t; }
+            }
+
+            private void BuildBoards()
+            {
                 var q = Quarter();
                 // the full loop, anticlockwise from the top of the right net's notch
                 Add(q, 1, 1, false);
@@ -90,6 +160,10 @@ namespace UltraPuck.Core
                 Add(q, -1, -1, false);
                 Add(q, 1, -1, true);
                 if (!FreeNets) { Outline.Add(new[] { W + NetDepth, -NetMouth }); Outline.Add(new[] { W + NetDepth, NetMouth }); }
+            }
+
+            private void Finish()
+            {
                 // tidy: no point twice in a row (nor the last the same as the first)
                 for (var k = Outline.Count - 1; k > 0; k--)
                     if (Same(Outline[k], Outline[k - 1])) Outline.RemoveAt(k);
@@ -170,7 +244,15 @@ namespace UltraPuck.Core
                     sb.Append("    { \"team\": ").Append((int)s[2]).Append(", \"pos\": [").Append(N(s[0])).Append(", ").Append(N(s[1])).Append("], \"facing\": [").Append(s[2] < 0.5 ? "1" : "-1").Append(", 0] }");
                     sb.Append(k + 1 < Spawns.Count ? ",\n" : "\n");
                 }
-                sb.Append("  ],\n  \"puck\": [0, ").Append(N(PuckY)).Append("]\n}\n");
+                sb.Append("  ],\n  \"puck\": [0, ").Append(N(PuckY)).Append("]");
+                if (Spin.Count > 0)
+                {
+                    sb.Append(",\n  \"spinners\": [\n    { \"centre\": [0, 0], \"speed\": ").Append(N(SpinSpeed)).Append(", \"walls\": [\n");
+                    for (var k = 0; k < Spin.Count; k++)
+                        sb.Append("      { \"points\": ").Append(Pts(Spin[k])).Append(" }").Append(k + 1 < Spin.Count ? ",\n" : "\n");
+                    sb.Append("    ] }\n  ]");
+                }
+                sb.Append("\n}\n");
                 return sb.ToString();
             }
         }
@@ -180,6 +262,9 @@ namespace UltraPuck.Core
         /// <summary>A quarter circle in 8 steps (cos and sin of 0, 11.25, … 90 degrees), so no trig is needed.</summary>
         private static readonly double[] Cos = { 1, 0.98079, 0.92388, 0.83147, 0.70711, 0.55557, 0.38268, 0.19509, 0 };
         private static readonly double[] Sin = { 0, 0.19509, 0.38268, 0.55557, 0.70711, 0.83147, 0.92388, 0.98079, 1 };
+        /// <summary>A quarter circle in 16 steps (5.625 degrees each), for Two bowls' big round ends.</summary>
+        private static readonly double[] FineCos = { 1, 0.99518, 0.98079, 0.95694, 0.92388, 0.88192, 0.83147, 0.77301, 0.70711, 0.63439, 0.55557, 0.47140, 0.38268, 0.29028, 0.19509, 0.09802, 0 };
+        private static readonly double[] FineSin = { 0, 0.09802, 0.19509, 0.29028, 0.38268, 0.47140, 0.55557, 0.63439, 0.70711, 0.77301, 0.83147, 0.88192, 0.92388, 0.95694, 0.98079, 0.99518, 1 };
 
         private static Plan Roll(Rng rng)
         {
@@ -260,6 +345,90 @@ namespace UltraPuck.Core
             return p;
         }
 
+        /// <summary>
+        /// A Pinwheel: the usual boards with walls that spin round centre ice. Nothing is mirrored; everything is turned
+        /// half round instead (x, y to -x, -y), so each team still has the same rink, just upside down.
+        /// </summary>
+        private static Plan RollPinwheel(Rng rng)
+        {
+            var p = new Plan { Kind = Pinwheel };
+            p.FreeNets = rng.Int(3) != 0;
+            p.Behind = rng.Step(4.5, 8, 4);
+            p.W = p.FreeNets ? rng.Step(17, 23, 4) : rng.Step(20, 28, 5);
+            p.H = rng.Step(11.5, 15.5, 3);
+            p.Shape = new[] { 0, 1, 3 }[rng.Int(3)];
+            var most = p.FreeNets ? p.H - 1.0 : p.H - NetMouth - 1.0;
+            p.Corner = Math.Min(p.Shape == 3 ? most : rng.Step(4, 8, 5), most);
+            p.Build();
+
+            // the pinwheel itself: blades round the face-off that turn round centre ice (a hole in the middle for the puck)
+            if (rng.Int(3) != 0)
+            {
+                // four blades, each a quarter turn on from the last
+                var b = rng.Step(2.4, 3.2, 3);
+                var l = rng.Step(2.5, 3.5, 3);
+                for (var q = 0; q < 4; q++)
+                    p.Spin.Add(new List<double[]> { Turn(b, b, q), Turn(b - 0.31623 * l, b + 0.94868 * l, q) });
+            }
+            else
+            {
+                // two long arms, straight out either side
+                var b = rng.Step(2.5, 3, 2);
+                var l = rng.Step(3, 4, 3);
+                foreach (var q in new[] { 0, 2 })
+                    p.Spin.Add(new List<double[]> { Turn(b, -0.4, q), Turn(b + l, 0.4, q) });
+            }
+            p.SpinSpeed = rng.Step(25, 50, 6) * (rng.Int(2) == 0 ? 1 : -1);
+            // walls in from the top boards on the left and the bottom boards on the right
+            var straight = p.Outer - p.Corner - 1.0;
+            if (rng.Int(2) == 0 && straight >= 3)
+            {
+                var s = rng.Step(3, Math.Max(3, Math.Min(straight, p.W - 10)), 3);
+                var l = rng.Step(2, 4, 3);
+                p.Lines.Add(new List<double[]> { new[] { -s, p.H }, new[] { -s, p.H - l } });
+                p.Lines.Add(new List<double[]> { new[] { s, -p.H }, new[] { s, -p.H + l } });
+            }
+            // a pair of posts, turned half round from each other
+            if (rng.Int(2) == 0)
+            {
+                var r = rng.Step(0.8, 1.2, 3);
+                var px = rng.Step(6, Math.Max(6, p.W - 8), 3);
+                var py = rng.Step(3, Math.Max(3, p.H - 4), 3);
+                AddPost(p, px, py, r); AddPost(p, -px, -py, r);
+            }
+            return p;
+        }
+
+        /// <summary>(x, y) turned <paramref name="quarters"/> quarter turns anticlockwise round centre ice.</summary>
+        private static double[] Turn(double x, double y, int quarters)
+        {
+            for (var q = 0; q < quarters; q++) { var t = x; x = -y; y = t; }
+            return new[] { x, y };
+        }
+
+        /// <summary>Two bowls: two round ends joined by a narrow neck at centre ice, the nets standing out in the bowls.</summary>
+        private static Plan RollBowls(Rng rng)
+        {
+            var p = new Plan { Kind = Bowls, FreeNets = true };
+            p.BowlR = rng.Step(15, 20, 6);
+            p.Neck = rng.Step(3.5, 6, 3);
+            var neck = rng.Step(4, 10, 4); // the neck's length (room for a portal on it, with a little over)
+            p.BowlX = Math.Sqrt(p.BowlR * p.BowlR - p.Neck * p.Neck) + neck * 0.5;
+            p.Behind = rng.Step(3.5, 6, 3);
+            p.W = p.BowlX + p.BowlR - NetDepth - p.Behind;
+            p.H = p.BowlR;
+            p.Build();
+            if (rng.Int(2) == 0)
+            {
+                // a post above and below each bowl's middle
+                var r = rng.Step(1, 1.6, 3);
+                var px = p.BowlX - rng.Step(0, p.BowlR * 0.3, 3);
+                var py = p.BowlR * rng.Step(0.45, 0.6, 3);
+                foreach (var sx in new[] { -1, 1 }) foreach (var sy in new[] { -1, 1 }) AddPost(p, px * sx, py * sy, r);
+            }
+            return p;
+        }
+
         private static void AddPost(Plan p, double x, double y, double r) { p.Islands.Add(Octagon(x, y, r, r)); p.IslandRound.Add(new[] { x, y, r }); }
 
         /// <summary>An eight-sided shape <paramref name="hw"/> by <paramref name="hh"/> (half sizes) round (x, y).</summary>
@@ -320,6 +489,14 @@ namespace UltraPuck.Core
                 }
             }
             if (Clearance(segs, 0, p.PuckY) < 1.1) return false;
+            // spinning blades: room for a player all round the circle they sweep (nothing gets squashed against a wall),
+            // and the face-off spots clear of it (the puck's spot sits in the hole in the middle)
+            if (p.Spin.Count > 0)
+            {
+                var sweep = p.SpinReach + 0.34;
+                if (Clearance(segs, 0, 0) < sweep + 1.6) return false;
+                foreach (var s in p.Spawns) if (Math.Sqrt(s[0] * s[0] + s[1] * s[1]) < sweep + 1.1) return false;
+            }
             Func<double, double, int[]> cell = (x, y) => new[] { (int)Math.Round((x - x0) / step), (int)Math.Round((y - y0) / step) };
             var start = cell(p.Spawns[0][0], p.Spawns[0][1]);
             if (!free[start[0], start[1]]) return false;

@@ -50,6 +50,18 @@ namespace UltraPuck.Game
         /// <summary>Called every frame (nothing to follow now: the caustics have no setting).</summary>
         public void Settle() { }
 
+        /// <summary>The map's spinning walls: each spinner's pivot (at its centre, blades drawn round it) and its spinner.</summary>
+        private readonly List<Transform> _spinPivots = new List<Transform>();
+        private readonly List<SpinnerDef> _spinners = new List<SpinnerDef>();
+
+        /// <summary>Turn the spinning walls to where they stand at <paramref name="tick"/> (part way between ticks for smooth drawing).</summary>
+        public void Spin(double tick, int ticksPerSecond)
+        {
+            for (var k = 0; k < _spinPivots.Count; k++)
+                if (_spinPivots[k] != null)
+                    _spinPivots[k].localRotation = Quaternion.Euler(0f, 0f, Simulation.SpinRadians(_spinners[k], tick, ticksPerSecond) * Mathf.Rad2Deg);
+        }
+
         /// <summary>A closed outline pushed out by <paramref name="by"/> all round (mitred corners, capped on sharp ones).</summary>
         private static List<Vector2> Grow(List<Vector2> pts, float by)
         {
@@ -147,6 +159,29 @@ namespace UltraPuck.Game
                     sh.transform.localPosition = new Vector3(dress.ShadowOffset.x, dress.ShadowOffset.y, 0f);
                     sh.GetComponent<MeshRenderer>().sharedMaterial = dress.WallShadow;
                 }
+            }
+
+            // spinning walls: drawn round a pivot at their centre, turned every frame (Spin)
+            for (var k = 0; k < map.Spinners.Count; k++)
+            {
+                var sp = map.Spinners[k];
+                var pivot = new GameObject("Spinner" + k).transform;
+                pivot.SetParent(Root.transform, false);
+                pivot.localPosition = V.Of(sp.Centre);
+                var c = V.Of(sp.Centre);
+                for (var w = 0; w < sp.Lines.Count; w++)
+                {
+                    var pts = new List<Vector2>();
+                    foreach (var p in sp.Lines[w]) pts.Add(V.Of(p) - c);
+                    Draw.Make("Blade" + w, pivot, Draw.Line(pts, false, wallThickness, dress != null ? dress.Walls : Palette.Wall), 4);
+                    if (dress != null && dress.WallShadow != null)
+                    {
+                        var sh = Draw.Make("BladeShadow" + w, pivot, Draw.Line(pts, false, wallThickness * 1.5f, dress.ShadowColour), 1);
+                        sh.GetComponent<MeshRenderer>().sharedMaterial = dress.WallShadow;
+                    }
+                }
+                _spinPivots.Add(pivot);
+                _spinners.Add(sp);
             }
         }
 

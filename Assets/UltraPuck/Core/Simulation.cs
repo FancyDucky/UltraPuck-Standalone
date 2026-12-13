@@ -85,7 +85,7 @@ namespace UltraPuck.Core
 
         /// <summary>The map as it plays in <paramref name="s"/> (what to draw for it).</summary>
         public MapDef MapFor(GameState s) { return WideMapOf(s != null ? s.MapNow : 0, WideCopies(s)); }
-        private void Use(GameState s) { _wide = WideCopies(s); _base = s != null ? s.MapNow : 0; }
+        private void Use(GameState s) { _wide = WideCopies(s); _base = s != null ? s.MapNow : 0; _tick = s != null ? s.Tick : 0; }
 
         // ------------------------------------------------------------------ New Map
 
@@ -1241,8 +1241,7 @@ namespace UltraPuck.Core
         {
             var r = T.PlayerRadius + WallHalf;
             var r2 = r * r;
-            foreach (var seg in Map.Segments) if (!seg.FarFrom(at, r) && (at - Closest(seg, at)).SqrLength < r2) return false;
-            return true;
+            return !TouchesWall(at, r);
         }
 
         /// <summary>
@@ -1689,6 +1688,7 @@ namespace UltraPuck.Core
             Use(s);
             var dt = T.Dt;
             s.Tick++;
+            _tick = s.Tick; // (spinning walls stand where they are at the new tick)
             for (var i = 0; i < s.Players.Length; i++) s.Players[i].GoalPull = (InputOf(inputs, i).Look & PlayerInput.LookPull) != 0;
 
             // the host's match-settings commands, sent as a Pick outside the card screen (even paused): add a bot,
@@ -2658,8 +2658,7 @@ namespace UltraPuck.Core
             if (FirstWallHit(from, at) < Fix.One) return false;
             var r = T.PuckRadius + WallHalf;
             var r2 = r * r;
-            foreach (var seg in Map.Segments) if (!seg.FarFrom(at, r) && (at - Closest(seg, at)).SqrLength < r2) return false;
-            return true;
+            return !TouchesWall(at, r);
         }
 
         private void MovePuck(GameState s, Fix sub)
@@ -4234,7 +4233,7 @@ namespace UltraPuck.Core
         }
 
         /// <summary>
-        /// Portal shots fly straight through players, the puck and everything else, until they reach a wall: a portal
+        /// Portal shots fly straight through players, the puck, spinning walls and everything else, until they reach a wall: a portal
         /// goes up there. One that flies into a net (or off the ice) fizzles.
         /// </summary>
         private void MovePortalShots(GameState s, Fix sub)
@@ -4251,7 +4250,7 @@ namespace UltraPuck.Core
                 {
                     // the wall first (the back of a net from outside is a wall like any other); a shot that's got into a
                     // net's box (through its mouth) fizzles
-                    var hit = FirstWallHit(from, to);
+                    var hit = FirstWallHit(from, to, false); // (straight through spinning walls)
                     var at = hit < Fix.One ? from + (to - from) * hit : to;
                     foreach (var g in Map.Goals) if (g.Contains(from) || g.Contains(at)) gone = true;
                     if (!gone && hit < Fix.One) { PlacePortal(s, sh, at, from); gone = true; }
@@ -4329,6 +4328,27 @@ namespace UltraPuck.Core
                     if (bsegLen < T.PortalLength + WallHalf * 2 - Fix.Ratio(1, 10)) return;
                     bu = ClampAlong(bu, bsegAt + half + WallHalf, bsegAt + bsegLen - half - WallHalf);
                 }
+                else if (bsegLen >= T.PortalLength)
+                {
+                    // the boards, a straight stretch with room for all of it: a short one (Two bowls' neck, a stretch
+                    // between two bends) right in its middle; a long one where it hit, slid along so none of it bends
+                    // round the corner at either end
+                    if (bsegLen < T.PortalLength * 4) bu = bsegAt + bsegLen / 2;
+                    else bu = ClampAlong(bu, bsegAt + half + WallHalf, bsegAt + bsegLen - half - WallHalf);
+                }
+                else if (!FlatEnough(bw, bu))
+                {
+                    // a curve (pieces shorter than a portal): only where it bends little across the portal's length.
+                    // Too sharp here: slid along to the nearest place that isn't, or no portal
+                    var found = false;
+                    for (var k = 1; k <= 60 && !found; k++)
+                    {
+                        var d = Fix.Ratio(k, 10);
+                        if (FlatEnough(bw, bu + d)) { bu += d; found = true; }
+                        else if (FlatEnough(bw, bu - d)) { bu -= d; found = true; }
+                    }
+                    if (!found) return;
+                }
                 // never round a corner onto a net
                 for (var k = 0; k <= 12; k++)
                 {
@@ -4372,6 +4392,25 @@ namespace UltraPuck.Core
             s.Portals = list.ToArray();
             // it stuck: the gun moves on to the other colour (a shot that doesn't stick leaves it on this one)
             if (sh.Owner >= 0 && sh.Owner < s.Players.Length) s.Players[sh.Owner].PortalNext = 1 - (sh.Kind & 1);
+        }
+
+        /// <summary>
+        /// The most a portal may bend round a curved wall, end to end: about 30 degrees (the cosine). More and things
+        /// going in and out of it at the ends could catch on the wall either side.
+        /// </summary>
+        private static readonly Fix PortalMaxBendCos = Fix.Ratio(866, 1000);
+
+        /// <summary>Does wall line <paramref name="w"/> bend no more than <see cref="PortalMaxBendCos"/> across a portal centred <paramref name="u"/> along it?</summary>
+        private bool FlatEnough(int w, Fix u)
+        {
+            const int n = 8;
+            var dirs = new FixVec2[n + 1];
+            var half = T.PortalLength * Fix.Half;
+            for (var k = 0; k <= n; k++) Map.PointAlong(w, u - half + T.PortalLength * k / n, out dirs[k]);
+            for (var a = 0; a <= n; a++)
+                for (var b = a + 1; b <= n; b++)
+                    if (FixVec2.Dot(dirs[a], dirs[b]) < PortalMaxBendCos) return false;
+            return true;
         }
 
         /// <summary>Is wall line <paramref name="w"/> a pillar or island on the ice (a closed wall after the outline)?</summary>
@@ -4506,7 +4545,7 @@ namespace UltraPuck.Core
                 sh.Pos += sh.Vel * sub;
                 var gone = FirstWallHit(from, sh.Pos) < Fix.One || !Map.Inside(sh.Pos);
                 var sr = T.ShotRadius + WallHalf;
-                foreach (var w in Map.Segments) if (!gone && !w.FarFrom(sh.Pos, sr) && (sh.Pos - Closest(w, sh.Pos)).SqrLength < sr * sr) gone = true;
+                if (!gone && TouchesWall(sh.Pos, sr)) gone = true;
                 foreach (var py in s.Pylons)
                 {
                     var r = py.Radius + T.ShotRadius;
@@ -4746,8 +4785,7 @@ namespace UltraPuck.Core
             if (FirstWallHit(from, at) < Fix.One) return false;
             var r = rr + WallHalf;
             var r2 = r * r;
-            foreach (var seg in Map.Segments) if (!seg.FarFrom(at, r) && (at - Closest(seg, at)).SqrLength < r2) return false;
-            return true;
+            return !TouchesWall(at, r);
         }
 
         private void MoveRocks(GameState s, Fix sub)
@@ -5102,6 +5140,145 @@ namespace UltraPuck.Core
             p.HitDir = towards;
         }
 
+        // ------------------------------------------------------------------ spinning walls
+
+        /// <summary>The tick of the state last handed to this simulation: where spinning walls stand.</summary>
+        private int _tick;
+        private MapDef _spinMap;
+        private int _spinTick = int.MinValue;
+        private WallSegment[] _spinSegs = new WallSegment[0];
+        /// <summary>For each of <see cref="_spinSegs"/>: its spinner's centre, and how fast it turns (radians a second).</summary>
+        private FixVec2[] _spinCentre = new FixVec2[0];
+        private Fix[] _spinRate = new Fix[0];
+
+        /// <summary>
+        /// How far round spinner <paramref name="sp"/> has turned at tick <paramref name="tick"/>, in 65536ths of a turn
+        /// (0..65535). Integer maths from the tick alone: the same on every PC.
+        /// </summary>
+        public static int SpinAngle(SpinnerDef sp, int tick, int ticksPerSecond)
+        {
+            var a = (long)tick * sp.Speed.Raw / (360L * Math.Max(1, ticksPerSecond)); // (Speed.Raw / 65536 degrees a second)
+            return (int)(a & 0xFFFF);
+        }
+
+        /// <summary>The same, as an angle in radians for drawing (in between ticks: <paramref name="tick"/> can be part way).</summary>
+        public static float SpinRadians(SpinnerDef sp, double tick, int ticksPerSecond)
+        {
+            var turns = tick * sp.Speed.ToDouble() / (360.0 * Math.Max(1, ticksPerSecond));
+            return (float)((turns - Math.Floor(turns)) * 2.0 * Math.PI);
+        }
+
+        /// <summary>sin of a quarter turn in 4096 steps (4097 entries), worked out once with integer maths.</summary>
+        private static readonly Fix[] QuarterSin = MakeQuarterSin();
+        private static Fix[] MakeQuarterSin()
+        {
+            // Taylor series in 2^30ths: exact integer maths, so every PC builds the same table
+            const long one = 1L << 30, halfPi = 1686629713L; // pi/2 * 2^30
+            var t = new Fix[4097];
+            for (var i = 0; i <= 4096; i++)
+            {
+                var x = halfPi * i / 4096;
+                var x2 = x * x >> 30;
+                long term = x, sum = x;
+                for (var k = 1; k <= 8; k++)
+                {
+                    term = -(term * x2 >> 30) / ((2 * k) * (2 * k + 1));
+                    sum += term;
+                }
+                if (sum > one) sum = one;
+                t[i] = Fix.FromRaw((sum + (1L << 13)) >> 14);
+            }
+            return t;
+        }
+
+        /// <summary>sin of <paramref name="turn"/> 65536ths of a turn (sin(a + half turn) is exactly -sin(a)).</summary>
+        public static Fix SinTurn(int turn)
+        {
+            turn &= 0xFFFF;
+            var q = turn >> 14;
+            var i = (turn & 0x3FFF) >> 2;
+            var frac = turn & 3;
+            Fix v;
+            switch (q)
+            {
+                case 0: v = Lerp4(QuarterSin[i], QuarterSin[i + 1], frac); break;
+                case 1: v = Lerp4(QuarterSin[4096 - i], QuarterSin[4095 - i < 0 ? 0 : 4095 - i], frac); break;
+                case 2: v = -Lerp4(QuarterSin[i], QuarterSin[i + 1], frac); break;
+                default: v = -Lerp4(QuarterSin[4096 - i], QuarterSin[4095 - i < 0 ? 0 : 4095 - i], frac); break;
+            }
+            return v;
+        }
+        public static Fix CosTurn(int turn) { return SinTurn(turn + 0x4000); }
+        private static Fix Lerp4(Fix a, Fix b, int frac) { return Fix.FromRaw(a.Raw + (b.Raw - a.Raw) * frac / 4); }
+
+        /// <summary>A point of a spinner turned <paramref name="turn"/> round its centre.</summary>
+        public static FixVec2 SpinPoint(SpinnerDef sp, FixVec2 p, int turn)
+        {
+            var c = CosTurn(turn); var sn = SinTurn(turn);
+            var d = p - sp.Centre;
+            return sp.Centre + new FixVec2(d.X * c - d.Y * sn, d.X * sn + d.Y * c);
+        }
+
+        /// <summary>The spinning walls where they stand now (worked out once a tick).</summary>
+        private WallSegment[] SpinSegs()
+        {
+            var map = Map;
+            if (map.Spinners.Count == 0) return _noSegs;
+            if (map == _spinMap && _tick == _spinTick) return _spinSegs;
+            _spinMap = map; _spinTick = _tick;
+            var n = 0;
+            foreach (var sp in map.Spinners) foreach (var l in sp.Lines) n += l.Length - 1;
+            if (_spinSegs.Length != n) { _spinSegs = new WallSegment[n]; _spinCentre = new FixVec2[n]; _spinRate = new Fix[n]; }
+            var k = 0;
+            var degToRad = Fix.FromRaw(1144); // pi / 180
+            foreach (var sp in map.Spinners)
+            {
+                var turn = SpinAngle(sp, _tick, T.TicksPerSecond);
+                foreach (var l in sp.Lines)
+                    for (var j = 0; j + 1 < l.Length; j++)
+                    {
+                        _spinSegs[k] = new WallSegment(SpinPoint(sp, l[j], turn), SpinPoint(sp, l[j + 1], turn));
+                        _spinCentre[k] = sp.Centre;
+                        _spinRate[k] = sp.Speed * degToRad;
+                        k++;
+                    }
+            }
+            return _spinSegs;
+        }
+        private static readonly WallSegment[] _noSegs = new WallSegment[0];
+
+        /// <summary>
+        /// Push a circle out of the spinning walls. A blade moving into it carries it along: the bounce is off the
+        /// blade's own speed at that point, so a still puck gets swatted.
+        /// </summary>
+        private void CollideSpinners(ref FixVec2 pos, ref FixVec2 vel, Fix rr, Fix bounce)
+        {
+            var segs = SpinSegs();
+            for (var k = 0; k < segs.Length; k++)
+            {
+                if (segs[k].FarFrom(pos, rr)) continue;
+                var c = Closest(segs[k], pos);
+                var d = pos - c;
+                if (d.SqrLength >= rr * rr) continue;
+                var dist = d.Length;
+                var n = dist.Raw > 0 ? d / dist : segs[k].Side;
+                pos = c + n * rr;
+                var arm = c - _spinCentre[k];
+                var wallVel = new FixVec2(-arm.Y, arm.X) * _spinRate[k];
+                var vn = FixVec2.Dot(vel - wallVel, n);
+                if (vn < Fix.Zero) vel -= n * (vn * (Fix.One + bounce));
+            }
+        }
+
+        /// <summary>Does a circle at <paramref name="at"/> (radius <paramref name="r"/>, wall half-thickness included) touch any wall, spinning ones too?</summary>
+        private bool TouchesWall(FixVec2 at, Fix r)
+        {
+            var r2 = r * r;
+            foreach (var seg in Map.Segments) if (!seg.FarFrom(at, r) && (at - Closest(seg, at)).SqrLength < r2) return true;
+            foreach (var seg in SpinSegs()) if (!seg.FarFrom(at, r) && (at - Closest(seg, at)).SqrLength < r2) return true;
+            return false;
+        }
+
         // ------------------------------------------------------------------ walls
 
         /// <summary>
@@ -5117,6 +5294,8 @@ namespace UltraPuck.Core
             var rr = r + WallHalf;
             var segs = Map.Segments;
             for (var pass = 0; pass < 2; pass++)
+            {
+                CollideSpinners(ref pos, ref vel, rr, bounce);
                 for (var k = 0; k < segs.Count; k++)
                 {
                     if (segs[k].FarFrom(pos, rr)) continue;
@@ -5134,6 +5313,7 @@ namespace UltraPuck.Core
                     var vn = FixVec2.Dot(vel, n);
                     if (vn < Fix.Zero) vel -= n * (vn * (Fix.One + bounce));
                 }
+            }
         }
 
         /// <summary>Push a circle out of any wall it overlaps and bounce its velocity off.</summary>
@@ -5142,6 +5322,8 @@ namespace UltraPuck.Core
             r += WallHalf;
             var segs = Map.Segments;
             for (var pass = 0; pass < 2; pass++)
+            {
+                CollideSpinners(ref pos, ref vel, r, bounce);
                 for (var k = 0; k < segs.Count; k++)
                 {
                     if (segs[k].FarFrom(pos, r)) continue; // nowhere near: the exact check below would skip it too
@@ -5156,6 +5338,7 @@ namespace UltraPuck.Core
                     var vn = FixVec2.Dot(vel, n);
                     if (vn < Fix.Zero) vel -= n * (vn * (Fix.One + bounce));
                 }
+            }
         }
 
         /// <summary>
@@ -5177,7 +5360,8 @@ namespace UltraPuck.Core
         }
 
         /// <summary>How far along from <paramref name="p"/> to <paramref name="q"/> the first wall is (0..1), or 1 if none.</summary>
-        public Fix FirstWallHit(FixVec2 p, FixVec2 q)
+        /// <param name="spinners">Count spinning walls too (portal shots fly through them: a portal only goes on a wall that stays put).</param>
+        public Fix FirstWallHit(FixVec2 p, FixVec2 q, bool spinners = true)
         {
             var best = Fix.One;
             var r = q - p;
@@ -5186,6 +5370,17 @@ namespace UltraPuck.Core
             foreach (var seg in Map.Segments)
             {
                 if (seg.Max.X < lo.X || seg.Min.X > hi.X || seg.Max.Y < lo.Y || seg.Min.Y > hi.Y) continue; // boxes apart: can't cross
+                var sv = seg.B - seg.A;
+                var denom = FixVec2.Cross(r, sv);
+                if (denom.Raw == 0) continue;
+                var ap = seg.A - p;
+                var t = FixVec2.Cross(ap, sv) / denom;
+                var u = FixVec2.Cross(ap, r) / denom;
+                if (t >= Fix.Zero && t < best && u >= Fix.Zero && u <= Fix.One) best = t;
+            }
+            if (spinners) foreach (var seg in SpinSegs())
+            {
+                if (seg.Max.X < lo.X || seg.Min.X > hi.X || seg.Max.Y < lo.Y || seg.Min.Y > hi.Y) continue;
                 var sv = seg.B - seg.A;
                 var denom = FixVec2.Cross(r, sv);
                 if (denom.Raw == 0) continue;

@@ -85,6 +85,29 @@ namespace UltraPuck.Core
         }
     }
 
+    /// <summary>
+    /// Walls that turn round a point at a steady speed (a Pinwheel rink's blades). Where they are depends only on
+    /// the tick (<see cref="Simulation.SpinAngle"/>), so every PC, a rollback and a replay all see them in the same place.
+    /// <see cref="Lines"/> are the walls as they stand at tick 0, in rink coordinates.
+    /// </summary>
+    public sealed class SpinnerDef
+    {
+        public FixVec2 Centre;
+        /// <summary>Degrees a second, anticlockwise (minus: clockwise).</summary>
+        public Fix Speed;
+        public readonly List<FixVec2[]> Lines = new List<FixVec2[]>();
+        /// <summary>How far the walls reach from the centre (the circle they sweep).</summary>
+        public Fix Reach
+        {
+            get
+            {
+                var r = Fix.Zero;
+                foreach (var l in Lines) foreach (var p in l) r = Fix.Max(r, (p - Centre).Length);
+                return r;
+            }
+        }
+    }
+
     public sealed class SpawnDef
     {
         public int Team;
@@ -143,6 +166,8 @@ namespace UltraPuck.Core
         /// from everywhere (an S, a U): bots follow it when a wall is in the way. Empty on open rinks.
         /// </summary>
         public readonly List<FixVec2> Route = new List<FixVec2>();
+        /// <summary>Spinning walls (not in <see cref="WallLines"/> or <see cref="Segments"/>: those never move).</summary>
+        public readonly List<SpinnerDef> Spinners = new List<SpinnerDef>();
         /// <summary>Area that holds the whole map (for the camera).</summary>
         public FixVec2 BoundsMin, BoundsMax;
         private bool _hasBounds;
@@ -222,6 +247,31 @@ namespace UltraPuck.Core
             {
                 var route = Json.Arr(Json.Get(root, "route"), "route");
                 for (var k = 0; k < route.Count; k++) m.Route.Add(Json.Vec(route[k], "route[" + k + "]"));
+            }
+            // spinning walls: { "centre": [x, y], "speed": degrees a second, "walls": [ { "points": [...] } ] }
+            if (Json.Get(root, "spinners") != null)
+            {
+                var spinners = Json.Arr(Json.Get(root, "spinners"), "spinners");
+                for (var k = 0; k < spinners.Count; k++)
+                {
+                    var what = "spinners[" + k + "]";
+                    var so = Json.Obj(spinners[k], what);
+                    var sp = new SpinnerDef
+                    {
+                        Centre = Json.Get(so, "centre") != null ? Json.Vec(Json.Get(so, "centre"), what + ".centre") : FixVec2.Zero,
+                        Speed = Json.Get(so, "speed") != null ? Json.Num(Json.Get(so, "speed"), what + ".speed") : Fix.FromInt(30),
+                    };
+                    var sw = Json.Arr(Json.Get(so, "walls"), what + ".walls");
+                    for (var w = 0; w < sw.Count; w++)
+                    {
+                        var pts = Json.Arr(Json.Get(Json.Obj(sw[w], what + ".walls[" + w + "]"), "points"), what + ".walls[" + w + "].points");
+                        if (pts.Count < 2) throw new FormatException(what + ".walls[" + w + "]: needs at least 2 points");
+                        var line = new FixVec2[pts.Count];
+                        for (var p = 0; p < pts.Count; p++) line[p] = Json.Vec(pts[p], what + ".walls[" + w + "].points[" + p + "]");
+                        sp.Lines.Add(line);
+                    }
+                    if (sp.Lines.Count > 0) m.Spinners.Add(sp);
+                }
             }
             m.Validate();
             return m;
@@ -391,6 +441,7 @@ namespace UltraPuck.Core
             }
             foreach (var s in Spawns) m.Spawns.Add(new SpawnDef { Team = s.Team, Pos = s.Pos, Facing = s.Facing });
             m.Route.AddRange(Route);
+            m.Spinners.AddRange(Spinners);
             return m;
         }
 

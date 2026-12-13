@@ -574,11 +574,12 @@
     },
     {
       "id": "ultrapuck.thruster",
-      "name": "Thruster",
+      "name": "Thrusters",
       "tier": "B",
       "max": 1,
       "textAlign": "center",
       "color": "#FF7A2E",
+      "artWidth": 2.2,
       "flavor": "Strap in!",
       "face": [],
       "text": "Checking [orange]anyone[/] straps a [good]thruster[/] on them that sends them flying for a moment.",

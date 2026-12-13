@@ -52,6 +52,95 @@ namespace UltraPuck.Tests
         }
 
         [Test]
+        public void PinwheelsAndTwoBowls()
+        {
+            // a sixth of seeds make a Pinwheel (turned half round, not mirrored) and a sixth Two bowls (mirrored, round)
+            int pin = 0, bowls = 0, classic = 0;
+            for (var seed = 1; seed <= 600; seed++)
+            {
+                var kind = RinkGen.KindOf(seed);
+                if (kind == RinkGen.Classic) { classic++; continue; }
+                var m = RinkGen.Make(seed);
+                var pts = new System.Collections.Generic.List<FixVec2>();
+                foreach (var w in m.WallLines) pts.AddRange(w);
+                foreach (var sp in m.Spinners) foreach (var w in sp.Lines) pts.AddRange(w); // (a Pinwheel's blades, where they start)
+                System.Func<double, double, bool> has = (x, y) =>
+                {
+                    foreach (var q in pts) if (System.Math.Abs(q.X.ToDouble() - x) < 0.01 && System.Math.Abs(q.Y.ToDouble() - y) < 0.01) return true;
+                    return false;
+                };
+                var turned = true; var mirrored = true;
+                foreach (var q in pts)
+                {
+                    if (!has(-q.X.ToDouble(), -q.Y.ToDouble())) turned = false;
+                    if (!has(q.X.ToDouble(), -q.Y.ToDouble())) mirrored = false;
+                }
+                Assert.IsTrue(turned, "every wall has its twin half way round (seed " + seed + ")");
+                if (kind == RinkGen.Pinwheel) { pin++; Assert.IsFalse(mirrored, "a pinwheel isn't mirrored (seed " + seed + ")"); }
+                else { bowls++; Assert.IsTrue(mirrored, "two bowls are mirrored (seed " + seed + ")"); Assert.Greater(m.WallLines[0].Length, 40, "round bowls (seed " + seed + ")"); }
+            }
+            Assert.Greater(pin, 70); Assert.Greater(bowls, 70); Assert.Greater(classic, 300);
+        }
+
+        [Test]
+        public void PinwheelBladesSpin()
+        {
+            // the integer sine table the blades turn by: close to the real thing, and exactly opposite half a turn on
+            for (var a = 0; a < 65536; a += 97)
+            {
+                Assert.AreEqual(-Simulation.SinTurn(a).Raw, Simulation.SinTurn(a + 0x8000).Raw, "half a turn on: " + a);
+                Assert.AreEqual(System.Math.Sin(a * 2 * System.Math.PI / 65536), Simulation.SinTurn(a).ToDouble(), 0.0003, "sin " + a);
+            }
+            Assert.AreEqual(Fix.One, Simulation.SinTurn(0x4000));
+            Assert.AreEqual(Fix.One, Simulation.CosTurn(0));
+
+            // every Pinwheel has one spinner round centre ice, its blades in half-turned pairs; no other kind has one
+            var pinSeed = -1;
+            for (var seed = 1; seed <= 300; seed++)
+            {
+                var m = RinkGen.Make(seed);
+                if (RinkGen.KindOf(seed) != RinkGen.Pinwheel) { Assert.AreEqual(0, m.Spinners.Count, "seed " + seed); continue; }
+                if (pinSeed < 0) pinSeed = seed;
+                Assert.AreEqual(1, m.Spinners.Count, "seed " + seed);
+                var sp = m.Spinners[0];
+                Assert.AreEqual(FixVec2.Zero, sp.Centre);
+                var speed = System.Math.Abs(sp.Speed.ToDouble());
+                Assert.IsTrue(speed >= 25 && speed <= 50, "a steady, fairly slow turn (seed " + seed + ")");
+                var pts = new System.Collections.Generic.List<FixVec2>();
+                foreach (var l in sp.Lines) pts.AddRange(l);
+                foreach (var q in pts)
+                    Assert.IsTrue(pts.Exists(o => System.Math.Abs(o.X.ToDouble() + q.X.ToDouble()) < 0.01 && System.Math.Abs(o.Y.ToDouble() + q.Y.ToDouble()) < 0.01),
+                        "each blade has a twin half way round (seed " + seed + ")");
+                foreach (var f in m.Spawns) Assert.Greater((f.Pos - sp.Centre).Length.ToDouble(), sp.Reach.ToDouble() + 1, "face-off spots clear of the blades (seed " + seed + ")");
+            }
+            Assert.Greater(pinSeed, 0);
+
+            // a still puck in the blades' way gets swatted, the same way on two PCs
+            var map = RinkGen.Make(pinSeed);
+            var blade = map.Spinners[0].Lines[0];
+            var mid = ((blade[0] - map.Spinners[0].Centre).Length + (blade[blade.Length - 1] - map.Spinners[0].Centre).Length) / 2;
+            var ends = new FixVec2[2];
+            for (var k = 0; k < 2; k++)
+            {
+                var sim = new Simulation(map, new Tuning { CardsAfterGoals = false });
+                var s = sim.NewGame(new[] { 0, 1 }, 5u);
+                s.Phase = Phase.Play; s.PhaseTime = Fix.Zero;
+                s.Carrier = -1;
+                var start = new FixVec2(Fix.Zero, mid);
+                s.PuckPos = start; s.PuckVel = FixVec2.Zero;
+                var moved = 0.0;
+                for (var t = 0; t < 960 && s.Phase == Phase.Play; t++)
+                {
+                    sim.Step(s, new PlayerInput[2]);
+                    moved = System.Math.Max(moved, (s.PuckPos - start).Length.ToDouble());
+                }
+                Assert.Greater(moved, 1.0, "the blades knock the puck along");
+                ends[k] = s.PuckPos;
+            }
+            Assert.AreEqual(ends[0], ends[1], "both PCs agree where it went");
+        }
+
+        [Test]
         public void ANewRandomRinkEveryGoal()
         {
             // two PCs playing the same match: after a goal both move to the same new random rink, and the face-off

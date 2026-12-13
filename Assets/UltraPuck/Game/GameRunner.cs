@@ -2977,6 +2977,38 @@ namespace UltraPuck.Game
                 }
             }
 
+            if (want("newrinks"))
+            {
+                // the first few Pinwheel and Two bowls random rinks, each in free play from above
+                foreach (var kind in new[] { RinkGen.Pinwheel, RinkGen.Bowls })
+                {
+                    var shown = 0;
+                    for (var sd = 1; sd < 2000 && shown < 4; sd++)
+                    {
+                        if (RinkGen.KindOf(sd) != kind) continue;
+                        shown++;
+                        _shotWholeRink = true;
+                        UseSeedRink(sd);
+                        _local.Slots.Clear();
+                        _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                        _local.AssignTeams();
+                        _mainMenu.Show(MainMenu.Page.None);
+                        StartMatch(true);
+                        yield return new WaitForSecondsRealtime(2.5f);
+                        yield return Shot("rink-" + (kind == RinkGen.Pinwheel ? "pinwheel" : "bowls") + "-" + sd);
+                        if (kind == RinkGen.Pinwheel)
+                        {
+                            // a moment later: the blades have turned
+                            yield return new WaitForSecondsRealtime(1f);
+                            yield return Shot("rink-pinwheel-" + sd + "-later");
+                        }
+                        _shotWholeRink = false;
+                        GoMainMenu();
+                    }
+                }
+                UseMap(Mathf.Max(0, _mapFiles.IndexOf(PlayerPrefs.GetString("map_file", "hockey-rink.json"))), false);
+            }
+
             if (want("carry"))
             {
                 // Friendly Fire: orange carrying a teammate who has the puck, then the throw; blue's pylon goalie with
@@ -4820,9 +4852,12 @@ namespace UltraPuck.Game
                 for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) px[y * W + x] = gc;
             }
             // the walls: each piece paints only the pixels round it
-            foreach (var sg in map.Segments)
+            var pieces = new List<Vector2[]>();
+            foreach (var sg in map.Segments) pieces.Add(new[] { V.Of(sg.A), V.Of(sg.B) });
+            foreach (var sp in map.Spinners) foreach (var l in sp.Lines) for (var k = 0; k + 1 < l.Length; k++) pieces.Add(new[] { V.Of(l[k]), V.Of(l[k + 1]) }); // (spinning walls where they start)
+            foreach (var sg in pieces)
             {
-                Vector2 a = V.Of(sg.A), b = V.Of(sg.B), ab = b - a;
+                Vector2 a = sg[0], b = sg[1], ab = b - a;
                 var len2 = Mathf.Max(1e-6f, ab.sqrMagnitude);
                 int x0 = Mathf.Max(0, toX(Mathf.Min(a.x, b.x) - half) - 1), x1 = Mathf.Min(W - 1, toX(Mathf.Max(a.x, b.x) + half) + 1);
                 int y0 = Mathf.Max(0, toY(Mathf.Min(a.y, b.y) - half) - 1), y1 = Mathf.Min(H - 1, toY(Mathf.Max(a.y, b.y) + half) + 1);
@@ -6253,6 +6288,7 @@ namespace UltraPuck.Game
 
         private void Show(GameState a, GameState b, float t, bool replay = false)
         {
+            if (_rink != null && _sim != null) _rink.Spin(a.Tick + (b.Tick - a.Tick) * (double)t, _sim.T.TicksPerSecond);
             _hud.Tags.Clear();
             _hud.Rages.Clear();
             _lasers.Begin();

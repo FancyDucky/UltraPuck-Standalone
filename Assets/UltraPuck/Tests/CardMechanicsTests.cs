@@ -3570,6 +3570,50 @@ namespace UltraPuck.Tests
         }
 
         [Test]
+        public void PortalShotsFlyThroughSpinningWalls()
+        {
+            // a spinning wall across the shot's way (standing still here, so it's surely in the way): the portal goes
+            // on the top boards beyond it, not on the blade or anywhere else
+            var map = Rink();
+            var sp = new SpinnerDef { Centre = FixVec2.Zero, Speed = Fix.Zero };
+            sp.Lines.Add(new[] { At(-3, 3), At(3, 3) });
+            map.Spinners.Add(sp);
+            _sim = new Simulation(map, null, _lib);
+            var s = PortalGame();
+            ShootPortal(s, At(0, 0), new FixVec2(Fix.Zero, Fix.One));
+            Assert.AreEqual(1, s.Portals.Length, "a portal went up");
+            Assert.Greater(PortalOf(s, 0).Pos.Y.ToDouble(), 5.0, "on the top wall, past the blade");
+            Assert.AreEqual(0.0, PortalOf(s, 0).Pos.X.ToDouble(), 0.3, "straight ahead");
+        }
+
+        [Test]
+        public void PortalsSitInTheMiddleOfAShortStraightAndNeverBendFar()
+        {
+            // Two Bowls: a shot near one end of the neck puts the portal in the neck's middle, all of it on the straight
+            var map = MapDef.FromJson(File.ReadAllText(Path.Combine(Application.streamingAssetsPath, "Maps", "two-bowls.json")));
+            _sim = new Simulation(map, null, _lib);
+            var s = PortalGame();
+            s.PuckPos = At(-20, -10); s.Players[1].Pos = At(-25, 0);
+            ShootPortal(s, At(-3, 0), new FixVec2(Fix.Zero, Fix.One));
+            Assert.AreEqual(1, s.Portals.Length, "a portal went up");
+            Assert.AreEqual(0.0, PortalOf(s, 0).Pos.X.ToDouble(), 0.05, "in the middle of the neck");
+            Assert.AreEqual(6.0, PortalOf(s, 0).Pos.Y.ToDouble(), 0.05, "on it");
+            Assert.Less(PortalOf(s, 0).Normal.Y.ToDouble(), -0.99, "flat, facing straight down");
+            // round a bowl: wherever it goes, it bends no more than about 30 degrees end to end
+            foreach (var aim in new[] { At(-1, 1), At(-1, -1), At(0, -1), At(1, 2) })
+            {
+                ShootPortal(s, At(-25, 0), aim);
+                foreach (var po in s.Portals)
+                {
+                    FixVec2 d0, d1;
+                    map.PointAlong(po.Wall, po.At - _sim.T.PortalLength / 2, out d0);
+                    map.PointAlong(po.Wall, po.At + _sim.T.PortalLength / 2, out d1);
+                    Assert.Greater(FixVec2.Dot(d0, d1).ToDouble(), 0.85, "not bent far round the curve");
+                }
+            }
+        }
+
+        [Test]
         public void APortalShotIntoANetFizzles()
         {
             var s = PortalGame();
