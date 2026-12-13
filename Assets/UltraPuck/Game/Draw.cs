@@ -238,6 +238,26 @@ namespace UltraPuck.Game
             return Polygon(new[] { min, new Vector2(max.x, min.y), max, new Vector2(min.x, max.y) }, c);
         }
 
+        /// <summary>
+        /// A band between a closed outline <paramref name="outer"/> and the same shape moved in, <paramref name="inner"/>
+        /// (point for point): sharp corners stay sharp, so it covers a shape's edge right out to its points.
+        /// </summary>
+        public static Mesh Band(IList<Vector2> outer, IList<Vector2> inner, Color c)
+        {
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            var n = outer.Count;
+            for (var k = 0; k < n; k++) v.Add(outer[k]);
+            for (var k = 0; k < n; k++) v.Add(inner[k]);
+            for (var k = 0; k < n; k++)
+            {
+                var j = (k + 1) % n;
+                t.Add(k); t.Add(j); t.Add(n + j);
+                t.Add(k); t.Add(n + j); t.Add(n + k);
+            }
+            return Build(v, t, c);
+        }
+
         private static Mesh Build(List<Vector3> v, List<int> t, Color c, Mesh reuse = null)
         {
             var m = reuse != null ? reuse : new Mesh();

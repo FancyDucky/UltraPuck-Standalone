@@ -300,6 +300,13 @@ namespace UltraPuck.Game
         private int _look;
         // Settings.WedgeOutline: an outline round the wedge (-1: not looked at yet)
         private GameObject _wedgeOutline;
+        // the wedge outline's dark band: one width under a white edge, a narrower one under Inverted Dark's black edge
+        private MeshFilter _wedgeDark;
+        private Mesh _wedgeDarkMesh, _wedgeDarkUnderBlack;
+        /// <summary>How far the body's dark outline shows past its rim (the Outline ring runs out to 1.13 radii), in radii.</summary>
+        private const float OutlineBand = 0.13f;
+        /// <summary>The wedge outline's thin edge line, in radii.</summary>
+        private const float WedgeEdge = 0.07f;
         private int _outlineShown = -1;
         private Mesh _symbolMesh;
         // their own colours (Paint): the body on their team and its lighter arrow, and the symbol
@@ -326,7 +333,8 @@ namespace UltraPuck.Game
             Root = new GameObject("Player");
             Root.transform.SetParent(parent, false);
             // a drop shadow that doesn't turn with the player, so the light always comes from the same side
-            _shadow = Draw.Make("Shadow", Root.transform, Draw.Disc(radius * 1.04f, Palette.Shadow), 7).gameObject;
+            // (order 5, under the charge ring at 6, which goes under the wedge's dark outline at 7 and the wedge at 8)
+            _shadow = Draw.Make("Shadow", Root.transform, Draw.Disc(radius * 1.04f, Palette.Shadow), 5).gameObject;
             _shadow.transform.localPosition = new Vector3(radius * 0.18f, -radius * 0.32f, 0f);
             _boostRing = Draw.Make("Boosted", Root.transform, Draw.Ring(radius * 1.55f, radius * 1.72f, 1f, new Color(1f, 0.62f, 0.3f, 0.85f)), 9).gameObject;
             _shockRing = Draw.Make("ShockCharge", Root.transform, Draw.Disc(1f, new Color(0.3f, 0.6f, 1f, 0.22f), 72), 6).gameObject;
@@ -435,7 +443,7 @@ namespace UltraPuck.Game
             _body = new GameObject("Body").transform;
             _body.SetParent(_unsquash, false);
             // a dark outline round the body, like the wedge's (the wedge draws over it, so the two make one shape)
-            Draw.Make("Outline", _body, Draw.Ring(radius * 0.97f, radius * 1.13f, 1f, new Color(0f, 0f, 0f, 0.9f), null, 56), 6);
+            Draw.Make("Outline", _body, Draw.Ring(radius * 0.97f, radius * 1.13f, 1f, Color.black, null, 56), 6);
             _rimMesh = Draw.Disc(radius, Palette.PlayerRim, 56);
             Draw.Make("Rim", _body, _rimMesh, 10);
             _fillMesh = Draw.Disc(radius * 0.86f, c, 56);
@@ -466,11 +474,13 @@ namespace UltraPuck.Game
             _lagLine.gameObject.SetActive(false);
             _ownBody = Palette.Team(team);
             _ownFront = Palette.TeamTint(team);
-            // the charge bar turns with the player: it starts behind them and wraps round both sides to the front
+            // the charge bar turns with the player: it starts behind them and wraps round both sides to the front.
+            // It draws under the wedge and its outline (order 6; the wedge's dark outline is 7, the wedge 8, its edge 9)
+            // so teammates can still see where a charging player is aiming, say for a one-timer pass.
             _chargeRoot = new GameObject("ChargeBar").transform;
             _chargeRoot.SetParent(Root.transform, false);
-            _chargeRing = Draw.Make("Charge", _chargeRoot, _chargeMesh, 14);
-            _overRing = Draw.Make("OverCharge", _chargeRoot, _overMesh, 14);
+            _chargeRing = Draw.Make("Charge", _chargeRoot, _chargeMesh, 6);
+            _overRing = Draw.Make("OverCharge", _chargeRoot, _overMesh, 6);
             // invisible (seen by your own team, you included): an outline of the wedge, turning with you
             var wedge = new List<Vector2> { new Vector2(radius * 1.8f, 0f), new Vector2(radius * 0.6f, radius * 0.7f), new Vector2(radius * 0.6f, -radius * 0.7f) };
             var ghostTint = Palette.TeamTint(team); ghostTint.a = 0.7f;
@@ -569,11 +579,31 @@ namespace UltraPuck.Game
             var wedge = new List<Vector2> { new Vector2(r * 1.8f, 0f), new Vector2(r * 0.6f, r * 0.7f), new Vector2(r * 0.6f, -r * 0.7f) };
             _wedgeOutline = new GameObject("WedgeOutline");
             _wedgeOutline.transform.SetParent(_body, false);
-            // (0.26 wide: reaches 0.13 of a radius past the wedge, as far as a pick-up does, Tuning.WedgeReach)
-            Draw.Make("Dark", _wedgeOutline.transform, Draw.Line(wedge, true, r * 0.26f, new Color(0f, 0f, 0f, 0.9f)), 6);
-            _wedgeEdgeMesh = Draw.Line(wedge, true, r * 0.07f, Color.white);
+            // The dark band shows as far past the wedge as the body's outline does past the body, OutlineBand (0.13 of a
+            // radius, also as far as a pick-up reaches, Tuning.WedgeReach), in every body look. The thin edge sits just
+            // inside the wedge so it doesn't cover any of that band; it's a band along the inside of the wedge with
+            // sharp corners, so it covers the wedge right out to its tip (no coloured pixels poking past it). Under
+            // Inverted Dark's black edge the band is narrower, so the black all together (edge and band) is still
+            // OutlineBand. Solid black, like the body's outline (nothing shows through it).
+            var dark = Color.black;
+            _wedgeDarkMesh = Draw.Line(wedge, true, r * OutlineBand * 2f, dark);
+            _wedgeDarkUnderBlack = Draw.Line(wedge, true, r * (OutlineBand - WedgeEdge) * 2f, dark);
+            _wedgeDark = Draw.Make("Dark", _wedgeOutline.transform, _wedgeDarkMesh, 7);
+            _wedgeEdgeMesh = Draw.Band(wedge, Inset(wedge, r * WedgeEdge), Color.white);
             Draw.Make("Edge", _wedgeOutline.transform, _wedgeEdgeMesh, 9);
             _wedgeOutline.SetActive(false);
+        }
+
+        /// <summary>A triangle moved in by <paramref name="by"/> on every side (shrunk toward its incentre).</summary>
+        private static List<Vector2> Inset(List<Vector2> tri, float by)
+        {
+            Vector2 a = tri[0], b = tri[1], c = tri[2];
+            float la = (b - c).magnitude, lb = (c - a).magnitude, lc = (a - b).magnitude;
+            var per = la + lb + lc;
+            var centre = (a * la + b * lb + c * lc) / per;
+            var area = Mathf.Abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5f;
+            var k = 1f - by / (2f * area / per); // (2 area / perimeter: the incircle's radius)
+            return new List<Vector2> { centre + (a - centre) * k, centre + (b - centre) * k, centre + (c - centre) * k };
         }
 
         public void Disguise(float own, float rage = 0f, float counter = 0f)
@@ -659,6 +689,7 @@ namespace UltraPuck.Game
             _fill.localScale = new Vector3(s, s, 1f);
             if (look < 1 || look > 2) Draw.Recolor(_rimMesh, Palette.PlayerRim);
             if (_wedgeEdgeMesh != null) Draw.Recolor(_wedgeEdgeMesh, look == 2 ? Color.black : Color.white);
+            if (_wedgeDark != null) _wedgeDark.sharedMesh = look == 2 ? _wedgeDarkUnderBlack : _wedgeDarkMesh;
             if (shaded) ShadeLight(look);
             if (_symbolMesh != null) Draw.Recolor(_symbolMesh, Color.Lerp(_accent, LagDark, _lagShown * 0.6f));
             _ownShown = -1f; // (painted again in Disguise)

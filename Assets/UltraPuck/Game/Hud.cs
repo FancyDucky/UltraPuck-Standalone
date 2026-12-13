@@ -11,8 +11,10 @@ namespace UltraPuck.Game
     internal sealed class Hud : MonoBehaviour
     {
         private bool _lobby, _free, _covered;
-        /// <summary>A line under the score (online: ping, waiting, or a desync warning), or null.</summary>
+        /// <summary>A line under the score (online: waiting, or a desync warning), or null.</summary>
         public string Banner;
+        /// <summary>Online: "Ping N ms", drawn small in the top-left under the FPS and speed (null: none).</summary>
+        public string Ping;
         private LocalPlayers _local;
         private GameState _state;
         private Simulation _sim;
@@ -808,12 +810,13 @@ namespace UltraPuck.Game
             Ui.Box(new Rect(p.x - d, p.y - d, d * 2f, d * 2f), c, d);
         }
 
-        /// <summary>Tiny FPS in the top-left, like Steam's overlay (doesn't follow UI size), and Show speed under it.</summary>
+        /// <summary>Tiny FPS in the top-left, like Steam's overlay (doesn't follow UI size), Show speed and the ping under it.</summary>
         private void DrawFps()
         {
             var fps = Settings.ShowFps || ShotOverlay;
             var speed = (Settings.ShowSpeed || ShotOverlay) && _speedShown >= 0;
-            if ((!fps && !speed) || Event.current.type != EventType.Repaint) return;
+            var ping = !string.IsNullOrEmpty(Ping) && !_lobby;
+            if ((!fps && !speed && !ping) || Event.current.type != EventType.Repaint) return;
             if (_fpsStyle == null)
             {
                 _fpsStyle = new GUIStyle(GUI.skin.label)
@@ -829,7 +832,8 @@ namespace UltraPuck.Game
             GUI.matrix = Matrix4x4.identity;
             var y = 4f;
             if (fps) { GUI.Label(new Rect(6f, y, 64f, 18f), _fpsShown.ToString(), _fpsStyle); y += 15f; }
-            if (speed) GUI.Label(new Rect(6f, y, 120f, 18f), _speedShown + " km/h", _fpsStyle);
+            if (speed) { GUI.Label(new Rect(6f, y, 120f, 18f), _speedShown + " km/h", _fpsStyle); y += 15f; }
+            if (ping) GUI.Label(new Rect(6f, y, 120f, 18f), Ping, _fpsStyle);
             GUI.matrix = prev;
         }
 

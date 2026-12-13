@@ -398,6 +398,10 @@ namespace UltraPuck.Game
         private bool _shotNoInput;
         /// <summary>Screenshots: move the camera by this much (to see what moving the view does).</summary>
         private Vector2 _shotNudge;
+        // screenshots: everyone holds charge/brake (a pre-charge without the puck), and a fixed close-up camera (0: off)
+        private bool _shotHoldCharge;
+        private float _shotCamSize;
+        private Vector2 _shotCamAt;
 
         private System.Collections.IEnumerator Shots()
         {
@@ -1609,6 +1613,84 @@ namespace UltraPuck.Game
                 for (var k = 0; k < 20; k++) { if (_state.Players.Length > 0) _state.Players[0].Vel = new FixVec2(Fix.FromInt(10), Fix.Zero); yield return null; }
                 yield return Shot("speed");
                 Hud.ShotOverlay = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("outlines"))
+            {
+                // every body look in a row, close up, each holding a full pre-charge (the ring wraps right round and
+                // crosses the wedge): the wedge's dark outline should show as thick as the body's, and the charge ring
+                // should go under the wedge's outline as well as the wedge. Wedge looks Classic, Gradient, Solid in turn.
+                _local.Slots.Clear();
+                for (var k = 0; k < 6; k++) _local.Slots.Add(new LocalPlayers.Slot { Device = k == 0 ? kb : null, Team = k & 1, Colour = k & 1, Demo = k > 0, Name = Cosmetics.BodyNames[k] });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return null;
+                _shotNoInput = true;
+                _shotColours = new int[6];
+                for (var k = 0; k < 6; k++) _shotColours[k] = (k % 3) << 14 | k << 28;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                _shotHoldCharge = true;
+                _shotCamSize = 4.2f;
+                _shotCamAt = new Vector2(0f, 0.8f);
+                for (var outline = 1; outline >= 0; outline--)
+                {
+                    Settings.ShotWedgeOutline = outline; // (shown only: nothing saved)
+                    var began = Time.realtimeSinceStartup;
+                    while (Time.realtimeSinceStartup - began < 2.5f && _state != null)
+                    {
+                        // a row across centre ice, all facing up-right, the puck out of the way
+                        for (var k = 0; k < _state.Players.Length && k < 6; k++)
+                        {
+                            var q = _state.Players[k];
+                            q.Pos = new FixVec2(Fix.Ratio(-625 + k * 250, 100), Fix.Zero);
+                            q.Vel = FixVec2.Zero;
+                            q.Facing = new FixVec2(Fix.Ratio(8, 10), Fix.Ratio(6, 10));
+                        }
+                        _state.Carrier = -1;
+                        _state.PuckPos = new FixVec2(Fix.Zero, Fix.FromInt(-6));
+                        _state.PuckVel = FixVec2.Zero;
+                        yield return null;
+                    }
+                    Debug.Log("Ultra Puck outlines: charge " + (_state != null && _state.Players.Length > 0 ? _state.Players[0].Charge.ToFloat().ToString("0.00") : "none"));
+                    yield return Shot(outline == 1 ? "outlines" : "outlines-off");
+                }
+                Settings.ShotWedgeOutline = -1;
+                _shotHoldCharge = false;
+                _shotCamSize = 0f;
+                _shotColours = null;
+                _shotNoInput = false;
+                GoMainMenu();
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            if (want("alarm"))
+            {
+                // a timed match's last ten seconds: the clock goes red and an alarm beeps on each second from 10 to 1
+                // (silent here: the log line for each picture counts ClockAlarm; it should read x1, x8, then x10)
+                _local.Slots.Add(new LocalPlayers.Slot { Device = kb, Team = 0, Colour = 0 });
+                _local.Slots.Add(new LocalPlayers.Slot { Team = 1, Colour = 1, Demo = true });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                _shotNoInput = true;
+                _sim.T.TimeLimit = Fix.FromInt(300);
+                _state.Clock = _sim.T.TimeLimit;
+                while (_state != null && _state.Phase == Phase.Countdown) yield return null;
+                _state.Clock = Fix.FromInt(12);
+                foreach (var at in new[] { 9.5f, 2.5f })
+                {
+                    while (_state != null && _state.Phase == Phase.Play && _state.Clock.ToFloat() > at) yield return null;
+                    Debug.Log("Ultra Puck alarm at clock " + (_state != null ? _state.Clock.ToFloat().ToString("0.00") : "none") + ", phase " + (_state != null ? _state.Phase.ToString() : "none"));
+                    yield return Shot("alarm-" + at.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                var stop = Time.realtimeSinceStartup;
+                while (_state != null && _state.Phase == Phase.Play && Time.realtimeSinceStartup - stop < 5f) yield return null;
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("alarm-end");
+                _shotNoInput = false;
                 GoMainMenu();
                 yield return new WaitForSecondsRealtime(0.5f);
             }
@@ -3108,6 +3190,14 @@ namespace UltraPuck.Game
             }
         }
 
+        /// <summary>Screenshot runs without controls: nobody presses anything, or everyone holds charge/brake.</summary>
+        private PlayerInput[] ShotInputs(int n)
+        {
+            var inputs = new PlayerInput[n];
+            if (_shotHoldCharge) for (var k = 0; k < n; k++) inputs[k].Buttons = PlayerInput.ChargeBrake;
+            return inputs;
+        }
+
         private System.Collections.IEnumerator Shot(string name)
         {
             // nobody can hear a screenshot run: the log says which sounds each scene set off, and what the music is doing
@@ -3313,6 +3403,7 @@ namespace UltraPuck.Game
             var pos = new Vector2(c.x, c.y + size * ScoreBarShare); // shift up so the score bar sits over empty space
             pos += _shotNudge;
 
+            if (_shotCamSize > 0f) { pos = _shotCamAt; size = _shotCamSize; snap = true; }
             if (snap) { _camPos = pos; _camSize = size; _camVel = Vector2.zero; _camSizeVel = 0f; }
             else
             {
@@ -3449,7 +3540,11 @@ namespace UltraPuck.Game
             // the same button while picking a card: the cards everyone holds, over the hand
             _hud.PickBoard = InMatch && !_menus.IsOpen && _cardScreen.Showing && !_cardScreen.Editing && !Menus.Typing && (_local.SettingsHeld() || _shotPickBoard);
             _cardScreen.ShowCounts = _hud.PickBoard;
-            _hud.Banner = _mode == Mode.Online && _session != null && OnlinePlaying ? OnlineBanner() : null;
+            var onlineNow = _mode == Mode.Online && _session != null && OnlinePlaying;
+            _hud.Banner = onlineNow ? OnlineBanner() : null;
+            // the ping goes in the top-left under the FPS (it used to sit under the score, over the match clock);
+            // the screenshot overlay shows a made-up one so the corner can be checked offline
+            _hud.Ping = onlineNow ? "Ping " + Mathf.RoundToInt(_session.Ping * 1000f) + " ms" : Hud.ShotOverlay ? "Ping 42 ms" : null;
         }
 
         /// <summary>Mouse aiming for keyboard players, and a reticle instead of the system cursor in a match.</summary>
@@ -4614,14 +4709,13 @@ namespace UltraPuck.Game
             if (s != null) { _netMsgs = s.MessagesSent; _netBytes = s.BytesSent; }
         }
 
+        /// <summary>The line under the score online: a desync or waiting warning, or null (the ping is in the corner).</summary>
         private string OnlineBanner()
         {
             var s = _session;
-            var ping = Mathf.RoundToInt(s.Ping * 1000f);
-            var text = "Ping " + ping + " ms";
-            if (s.DesyncTick >= 0) text = s.Problem;
-            else if (!s.Match.CanAdvance) text = "Waiting for the other players...";
-            return text;
+            if (s.DesyncTick >= 0) return s.Problem;
+            if (!s.Match.CanAdvance) return "Waiting for the other players...";
+            return null;
         }
 
         /// <summary>Card picks in a local game: player numbers are controller slots.</summary>
@@ -5432,7 +5526,7 @@ namespace UltraPuck.Game
                 _prev = _state.Clone();
                 // who steers whom (swaps onto bot teammates, being handed a bot that gets the puck) is worked out in
                 // Route, part of the game, so it plays the same here and online
-                _sim.Step(_state, _shotNoInput ? new PlayerInput[_state.Players.Length] : _sim.Route(_state, _local.Sample(_sim, _state)));
+                _sim.Step(_state, _shotNoInput ? ShotInputs(_state.Players.Length) : _sim.Route(_state, _local.Sample(_sim, _state)));
                 _seenCarrier = _state.Carrier;
                 Recorder.Record(_state);
                 RecordFrame();
@@ -5810,6 +5904,8 @@ namespace UltraPuck.Game
         private int _heardTick = int.MinValue;
         private Phase _heardPhase;
         private int _heardCount, _heardKnocks;
+        /// <summary>The lowest second of a timed match's last ten that has had its alarm (11: none yet).</summary>
+        private int _alarmHeard = 11;
         private float _heardMovingAt;
         private readonly List<int> _heardHits = new List<int>(), _heardShots = new List<int>(), _heardSwaps = new List<int>();
         private readonly List<float> _heardDashes = new List<float>(), _heardGuns = new List<float>();
@@ -5891,6 +5987,20 @@ namespace UltraPuck.Game
             }
             _heardCount = count;
 
+            // a timed match running out: an alarm on each whole second from 10 down to 1, once each (only ever on a
+            // second lower than the last one heard, so a rollback that winds the clock back a little can't repeat it)
+            // (not in goal replays: an earlier clock there would reset it and the live match would beep again)
+            if (_sim != null && _sim.T.TimeLimit > Fix.Zero && !_free && !s.Overtime && !_hud.Replay)
+            {
+                var left = Mathf.CeilToInt(s.Clock.ToFloat());
+                if (left > 10) _alarmHeard = 11;
+                else if (s.Phase == Phase.Play && left >= 1 && left < _alarmHeard)
+                {
+                    _alarmHeard = left;
+                    Sound.Play(Sfx.ClockAlarm, 0.5f, 1f, 0f); // (the same every second: the owner didn't want 3-2-1 higher)
+                }
+            }
+
             // a Shockwave being held hums, higher as it grows (the loudest one: yours, if you're holding one)
             if (!s.Paused && Clock.Now - _heardMovingAt < 0.15f && _sim != null)
                 for (var k = 0; k < n; k++)
@@ -5965,7 +6075,8 @@ namespace UltraPuck.Game
                 : p.Stats.Swap > 0 ? 1f // Swap has no cooldown — always ready
                 : -1f;
             _players[i].Status(hidden, faint, p.SlowTime > Fix.Zero, p.FastTime > Fix.Zero || (p.SlotPrizeTime > Fix.Zero && p.SlotPrize == CardLibrary.SlotSpeed), _cooldowns,
-                p.Stun > Fix.Zero, p.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()), p.HitLag > Fix.Zero,
+                // (a teammate thrown with Friendly Fire counts as checking too, but gets no dash streaks or bow shock)
+                p.Stun > Fix.Zero, p.TossTime > Fix.Zero ? 0f : p.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()), p.HitLag > Fix.Zero,
                 _state != null && _state.Carrier == i, V.Of(p.DashDir));
 
             // Thruster: a flame behind anyone a thruster is strapped on
@@ -6369,7 +6480,8 @@ namespace UltraPuck.Game
                 if (!hiddenNow && !outNow)
                 {
                     if (i >= _dashAcc.Length) System.Array.Resize(ref _dashAcc, i + 8);
-                    var dashing = Mathf.Clamp01(pb.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()));
+                    // (none for a teammate thrown with Friendly Fire: their DashTime is the throw's, not a dash)
+                    var dashing = pb.TossTime > Fix.Zero ? 0f : Mathf.Clamp01(pb.DashTime.ToFloat() / Mathf.Max(0.01f, _sim.T.DashHitTime.ToFloat()));
                     _styleFx.DashTrail(Cosmetics.Dash(look), pos, V.Of(pb.DashDir), radius, dashing, Palette.Team(pb.Team), ref _dashAcc[i]);
                     // (no sparks off the bow shock any more: the owner didn't like them; BowSparks is kept, unused)
                 }

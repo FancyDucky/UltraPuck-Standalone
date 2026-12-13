@@ -44,6 +44,8 @@ namespace UltraPuck.Game
         Crit,
         /// <summary>Puck Gun: a shot fired: a soft, muffled eight-bit cannon thud.</summary>
         PuckGun,
+        /// <summary>A timed match running out: a clean scoreboard beep in a big room on each of the last ten seconds.</summary>
+        ClockAlarm,
     }
 
     /// <summary>
@@ -528,6 +530,19 @@ namespace UltraPuck.Game
                         s[k] += held * 0.12f * Pluck(t, 0.001f, 40f);
                     }
                     Lowpass(s, 1200f);
+                    break;
+                }
+
+                case Sfx.ClockAlarm:
+                {
+                    // an arena scoreboard beep (the owner's pick, "B5"): a clean high C over a square an octave down,
+                    // held flat for 0.18 s then let go quickly, with a big-room echo
+                    s = New(0.8f);
+                    Curve held = t => Mathf.Min(1f, t / 0.004f) * (t < 0.18f ? 1f : Mathf.Exp(-(t - 0.18f) * 28f));
+                    Tone(s, 0f, 0.4f, 0.6f, Wave.Sine, t => 1047f, held);
+                    Tone(s, 0f, 0.4f, 0.35f, Wave.Square, t => 523f, held);
+                    Lowpass(s, 4500f);
+                    Reverb(s, 0.35f);
                     break;
                 }
 
