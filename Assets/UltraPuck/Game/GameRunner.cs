@@ -992,6 +992,30 @@ namespace UltraPuck.Game
                 GoMainMenu();
             }
 
+            if (want("padguess"))
+            {
+                // two controllers drop out of a match and one comes back as a new one, to the wrong player; then it's passed on
+                var padA = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Gamepad>("Test Controller A");
+                var padB = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Gamepad>("Test Controller B");
+                _local.Slots.Add(new LocalPlayers.Slot { Device = padA, Team = 0, Colour = 0, Name = "Alex" });
+                _local.Slots.Add(new LocalPlayers.Slot { Device = padB, Team = 1, Colour = 1, Name = "Sam" });
+                _local.AssignTeams();
+                _mainMenu.Show(MainMenu.Page.None);
+                StartMatch(false);
+                yield return new WaitForSecondsRealtime(1f);
+                UnityEngine.InputSystem.InputSystem.RemoveDevice(padA);
+                UnityEngine.InputSystem.InputSystem.RemoveDevice(padB);
+                var padC = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Gamepad>("Test Controller C");
+                _local.TakeBack(padC);
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("padguess-claimed");
+                _local.PassOn(padC);
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("padguess-passed-on");
+                UnityEngine.InputSystem.InputSystem.RemoveDevice(padC);
+                GoMainMenu();
+            }
+
             if (want("touch") && TouchControls.Pad != null)
             {
                 // phones (run with ULTRAPUCK_TOUCH=1): the on-screen stick and buttons in a match, then in the menus

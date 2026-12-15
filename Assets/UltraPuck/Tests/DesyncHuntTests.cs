@@ -246,6 +246,88 @@ namespace UltraPuck.Tests
         }
 
         /// <summary>
+        /// The host starts another match with the same people: the new match is checked against itself, not against the
+        /// other PC's fingerprints from the last one (every rematch used to show a "Desync" that wasn't one).
+        /// </summary>
+        [Test, Timeout(300000)]
+        public void ARematchIsNotCheckedAgainstTheLastMatch()
+        {
+            NetSession host, guest; List<string> reports; System.Action play;
+            TwoPcs(out host, out guest, out reports, out play);
+            for (var match = 0; match < 3; match++)
+            {
+                Start(host, guest, play, (uint)(5 + match * 100));
+                var before = host.ChecksCompared;
+                for (var k = 0; k < 8 * 120; k++) play();
+                Assert.Greater(host.ChecksCompared, before + 3, "the games were compared in match " + (match + 1));
+                Assert.AreEqual(0, reports.Count, "match " + (match + 1) + ": " + string.Join(", ", reports));
+                Assert.AreEqual(0, guest.Resynced, "nothing to put right in match " + (match + 1));
+            }
+        }
+
+        /// <summary>
+        /// A PC put right late in one match is still checked from the start of the next one (the host used to ignore its
+        /// fingerprints there until the tick it was put right at).
+        /// </summary>
+        [Test, Timeout(300000)]
+        public void ARealDesyncEarlyInARematchIsStillCaught()
+        {
+            NetSession host, guest; List<string> reports; System.Action play;
+            TwoPcs(out host, out guest, out reports, out play);
+            System.Action knock = () => { var p = guest.Match.State.Players[2]; p.Pos = new FixVec2(p.Pos.X + Fix.FromInt(1), p.Pos.Y); };
+            Start(host, guest, play, 5u);
+            for (var k = 0; k < 20 * 120; k++) play();
+            knock();
+            for (var k = 0; k < 6 * 120; k++) play();
+            Assert.AreEqual(1, guest.Resynced, "put right once in the first match");
+
+            Start(host, guest, play, 105u);
+            for (var k = 0; k < 4 * 120; k++) play();
+            Assert.AreEqual(1, guest.Resynced, "the rematch starts clean");
+            knock();
+            for (var k = 0; k < 6 * 120; k++) play();
+            Assert.Less(host.Match.Tick, 20 * 120, "still earlier than when it was put right in the first match");
+            Assert.AreEqual(2, guest.Resynced, "and put right in the second");
+            Assert.AreEqual(-1, host.DesyncTick, "no desync left showing");
+        }
+
+        /// <summary>A host and a guest in the lobby with two bots; <paramref name="play"/> runs a tick on both.</summary>
+        private static void TwoPcs(out NetSession host, out NetSession guest, out List<string> reports, out System.Action play)
+        {
+            var map = Rink("hockey-rink.json");
+            var cards = Cards();
+            System.Func<Simulation> make = () => new Simulation(map, new Tuning(), cards);
+            var net = new FakeNetwork(17) { Latency = 0.04, Jitter = 0.02, Loss = 0.03 };
+            var h = NetSession.Host(net.Add(), make, 3u);
+            var g = NetSession.Join(net.Add(), make, 3u);
+            h.SetLocalPlayers(new[] { new KeyValuePair<string, int>("H", 0) });
+            g.SetLocalPlayers(new[] { new KeyValuePair<string, int>("G", 1) });
+            h.Bots = 2;
+            var seen = new List<string>();
+            h.Desynced = (t, st, a, b) => seen.Add("host " + t);
+            g.Desynced = (t, st, a, b) => seen.Add("guest " + t);
+            const double dt = 1.0 / 120.0;
+            var now = 0.0;
+            var all = new[] { h, g };
+            play = () =>
+            {
+                now += dt; net.Advance(dt);
+                foreach (var s in all) s.Update(now);
+                for (var i = 0; i < all.Length; i++) if (all[i].Current == NetSession.Stage.Playing) all[i].Step(new[] { Person(30 + i, all[i].Match.LocalInputTick) });
+            };
+            for (var k = 0; k < 900 && !(g.Current == NetSession.Stage.Lobby && g.Seats.Count == 4); k++) play();
+            Assert.AreEqual(4, g.Seats.Count, "the guest got in");
+            host = h; guest = g; reports = seen;
+        }
+
+        private static void Start(NetSession host, NetSession guest, System.Action play, uint seed)
+        {
+            host.StartMatch(seed);
+            for (var k = 0; k < 900 && !(guest.Current == NetSession.Stage.Playing && guest.MatchId == host.MatchId); k++) play();
+            Assert.AreEqual(host.MatchId, guest.MatchId, "the guest is in the new match");
+        }
+
+        /// <summary>
         /// A copy of the game (the state handed to a PC joining or put right: StateCodec, and the one a rewind starts
         /// from: Clone) plays on exactly as the original does, for a long card match with chaos cards (portals, rocks,
         /// ice, walls...): a field either one misses would split the PCs after every hand-over or rewind.

@@ -535,6 +535,8 @@ namespace UltraPuck.Core.Net
             MatchId++;
             Seed = seed == 0 ? 1u : seed;
             foreach (var l in _links.Values) { l.StartAcked = false; l.LayoutAcked = -1; l.InputsAt = double.NegativeInfinity; for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = -1; }
+            // (the last match's fingerprints: this one's ticks start from 0 again, so they'd be taken for this one's)
+            foreach (var l in _links.Values) { l.Checks.Clear(); l.ResyncAt = int.MinValue; l.Resyncs.Clear(); }
             _seatsDirty = false;
             if (BeforeStart != null) BeforeStart();
             Begin();
@@ -1731,7 +1733,7 @@ namespace UltraPuck.Core.Net
                 else Match.SetAway(p, at, oldTick + 60); // new: the bot plays them until their controls have had time to arrive
             }
             while (Match.Tick < oldTick) Match.Advance();
-            foreach (var l in _links.Values) for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = at - 1;
+            foreach (var l in _links.Values) { l.Checks.Clear(); for (var k = 0; k < l.Acked.Length; k++) l.Acked[k] = at - 1; }
             _myChecks.Clear(); _theirChecks.Clear(); _theirNewest = int.MinValue; _lastChecked = at - at % ChecksumEvery;
             Notice = string.Join(" ", news.ToArray());
             _lobbyVersion++;

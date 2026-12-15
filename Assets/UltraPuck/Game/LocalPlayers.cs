@@ -42,6 +42,12 @@ namespace UltraPuck.Game
             /// are both player 1 (see <see cref="Settings.SharedControls"/>). Null otherwise.
             /// </summary>
             public InputDevice Extra;
+            /// <summary>Their controller that dropped out, while the one they have now is another (see <see cref="TakeBack"/>).</summary>
+            public InputDevice Home;
+            /// <summary>The controller they have now was a guess: for a while its View / Select passes it on (<see cref="PassOn"/>).</summary>
+            public bool Guessed;
+            /// <summary>On the keyboard, and the controller that shared this player dropped out.</summary>
+            public bool LostPad;
             /// <summary>The device that asked to type a name (so the keyboard types for real, a controller gets the on-screen keys).</summary>
             public InputDevice TypingDevice;
             /// <summary>Team 0 or 1, worked out from the colours picked (see <see cref="AssignTeams"/>).</summary>
@@ -96,14 +102,21 @@ namespace UltraPuck.Game
         /// </summary>
         public void PairDevices()
         {
-            foreach (var s in Slots) if (s.Extra != null && (!Settings.SharedControls || !s.Extra.added)) s.Extra = null;
+            foreach (var s in Slots)
+                if (s.Extra != null && (!Settings.SharedControls || !s.Extra.added))
+                {
+                    if (Settings.SharedControls && s.Extra is Gamepad) s.LostPad = true;
+                    s.Extra = null;
+                }
             if (!Settings.SharedControls) return;
             var first = Slots.Find(s => !s.Demo);
             if (first == null || first.Extra != null || first.Device == null) return;
             var kb = Keyboard.current;
             if (first.Device is Keyboard)
             {
-                foreach (var g in Gamepad.all) if (Find(g) == null) { first.Extra = g; Debug.Log("Ultra Puck: " + g.displayName + " plays player 1 with the keyboard"); break; }
+                // (someone's controller dropped out: a free one may well be theirs coming back, so it waits for its first press)
+                if (FirstWaiting() >= 0) return;
+                foreach (var g in Gamepad.all) if (Find(g) == null) { first.Extra = g; first.LostPad = false; if (Guessing) first.Guessed = true; Debug.Log("Ultra Puck: " + g.displayName + " plays player 1 with the keyboard"); break; }
             }
             else if (first.Device is Gamepad && kb != null && Find(kb) == null)
             {
@@ -202,22 +215,33 @@ namespace UltraPuck.Game
         /// <summary>
         /// A controller came (back). Unity hands back the same device when it knows it's the same one (Reconnected:
         /// its player still has it). A new one is only given to a waiting player straight away when it's surely theirs
-        /// (the same serial number, and nobody else waiting); otherwise its first button press takes back the first
+        /// (the same serial number as theirs and nobody else's); otherwise its first button press takes back a
         /// waiting player (<see cref="ClaimPresses"/>). Guessing used to go wrong: when one of two controllers dropped
         /// out, Steam Input can bring the other back as a new device, and that went to the wrong player, leaving the
         /// other person's player frozen.
         /// </summary>
         public void DeviceAdded(InputDevice d)
         {
-            if (!(d is Gamepad) || Find(d) != null) return;
+            if (!(d is Gamepad)) return;
             var waiting = new List<Slot>();
             foreach (var s in Slots) if (Waiting(s)) waiting.Add(s);
+            var owner = Find(d);
+            if (owner != null)
+            {
+                // Unity took it for the one its player had. Without a serial number it can't tell two of the same kind
+                // apart, so with more of them out it may be somebody else's
+                if (string.IsNullOrEmpty(d.description.serial) && (waiting.Count > 0 || Guessing)) Guess(owner);
+                return;
+            }
             if (waiting.Count == 0) return;
             var serial = d.description.serial;
-            if (waiting.Count == 1 && !string.IsNullOrEmpty(serial) && waiting[0].Device.description.serial == serial)
+            var same = string.IsNullOrEmpty(serial) ? new List<Slot>() : waiting.FindAll(s => s.Device.description.serial == serial);
+            if (same.Count == 1)
             {
                 Debug.Log("Ultra Puck: " + d.displayName + " (the same controller) takes back its player");
-                waiting[0].Device = d;
+                same[0].Device = d;
+                same[0].Home = null;
+                same[0].Guessed = false;
                 return;
             }
             Debug.Log("Ultra Puck: " + d.displayName + " came; " + waiting.Count + " waiting for a controller: its first press takes one back");
@@ -225,25 +249,98 @@ namespace UltraPuck.Game
 
         /// <summary>
         /// Call every frame, before anything reads presses: a button pressed on a controller nobody has, while someone
-        /// here is waiting for theirs, takes back the first one waiting (and the press counts for nothing else).
+        /// here is waiting for theirs, takes back one of them (and the press counts for nothing else). If that was a
+        /// guess, View / Select on it passes it on to the next player it could be.
         /// </summary>
         public void ClaimPresses()
         {
             if (Blocked) return;
-            var w = FirstWaiting();
-            if (w < 0) return;
+            if (FirstWaiting() < 0 && !Guessing) return;
             foreach (var g in Gamepad.all)
             {
-                if (Find(g) != null || !AnyButton(g)) continue;
-                Debug.Log("Ultra Puck: " + g.displayName + " takes back P" + (w + 1) + " (" + Slots[w].Name + ")");
-                Slots[w].Device = g;
-                Slots[w].Latched = 0;
-                _claimedFrame = Time.frameCount;
-                Sound.Select();
-                w = FirstWaiting();
-                if (w < 0) return;
+                var s = Find(g);
+                if (s == null ? AnyButton(g) && TakeBack(g) : g.selectButton.wasPressedThisFrame && PassOn(g)) Sound.Select();
             }
         }
+
+        /// <summary>
+        /// Controller <paramref name="g"/> (nobody's) takes back a waiting player: the one whose controller had its serial
+        /// number, else the first whose was the same kind, else the first. False if nobody is waiting.
+        /// </summary>
+        internal bool TakeBack(Gamepad g)
+        {
+            var waiting = Slots.FindAll(Waiting);
+            if (waiting.Count == 0) return false;
+            var serial = g.description.serial;
+            var mine = string.IsNullOrEmpty(serial) ? null : waiting.Find(s => s.Device.description.serial == serial);
+            var sure = mine != null;
+            if (mine == null) mine = waiting.Find(s => s.Device.layout == g.layout && s.Device.description.product == g.description.product) ?? waiting[0];
+            var others = waiting.Count > 1 || Guessing || Slots.Exists(s => s.LostPad);
+            Debug.Log("Ultra Puck: " + g.displayName + " takes back P" + (Slots.IndexOf(mine) + 1) + " (" + mine.Name + ")" + (!sure && others ? ", a guess" : ""));
+            mine.Home = mine.Device;
+            mine.Device = g;
+            mine.Latched = 0;
+            mine.Guessed = false;
+            if (!sure && others) Guess(mine);
+            _claimedFrame = Time.frameCount;
+            return true;
+        }
+
+        /// <summary>
+        /// Controller <paramref name="g"/> was given to the wrong player: on to the next one it could be (one still
+        /// waiting, or if nobody is, one whose controller was a guess too: those two swap). False if it wasn't a guess, or there's nobody else.
+        /// </summary>
+        internal bool PassOn(Gamepad g)
+        {
+            var from = Find(g);
+            if (from == null || !Guessing || !from.Guessed || PadOf(from) != g) return false;
+            var at = Slots.IndexOf(from);
+            // first those without a controller, so nobody who has the right player already loses it; then swapping
+            for (var k = 1; k < Slots.Count * 2; k++)
+            {
+                var to = Slots[(at + k) % Slots.Count];
+                if (to == from || to.Demo || !(k < Slots.Count ? Waiting(to) || to.LostPad : to.Guessed)) continue;
+                var theirs = PadOf(to);
+                // what the player it leaves goes back to: their own controller that dropped out, else the other's
+                var back = !Waiting(to) && theirs != null ? theirs : from.Home != null && (Find(from.Home) == null || to.Has(from.Home)) ? from.Home : theirs;
+                if (back == null && !(from.Device is Keyboard)) continue;
+                to.Home = back == theirs && !(from.Device is Keyboard) ? null : theirs;
+                SetPad(from, back);
+                SetPad(to, g);
+                from.Home = null;
+                from.Latched = to.Latched = 0;
+                Guess(from);
+                Guess(to);
+                _claimedFrame = Time.frameCount;
+                Debug.Log("Ultra Puck: " + g.displayName + " passed on from P" + (at + 1) + " to P" + (Slots.IndexOf(to) + 1) + " (" + to.Name + ")");
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>The controller a player has: their device, or the one sharing with their keyboard.</summary>
+        private static Gamepad PadOf(Slot s) { return (s.Device is Keyboard ? s.Extra : s.Device) as Gamepad; }
+
+        private static void SetPad(Slot s, InputDevice d)
+        {
+            if (!(s.Device is Keyboard)) { s.Device = d; return; }
+            s.LostPad = d == null || !d.added;
+            s.Extra = s.LostPad ? null : d;
+        }
+
+        /// <summary>How long after a guess the controllers can still be passed on (after that View / Select is only itself).</summary>
+        private const float GuessTime = 20f;
+        private float _guessedAt = float.NegativeInfinity;
+
+        private void Guess(Slot s)
+        {
+            if (!Guessing) foreach (var o in Slots) o.Guessed = false; // (from an earlier time)
+            s.Guessed = true;
+            _guessedAt = Time.unscaledTime;
+        }
+
+        /// <summary>A controller was just given to a player by a guess: View / Select on it passes it on.</summary>
+        public bool Guessing { get { return Time.unscaledTime - _guessedAt < GuessTime; } }
 
         private int _claimedFrame = -10;
         /// <summary>A controller took back a waiting player this frame (its press mustn't also join or confirm).</summary>

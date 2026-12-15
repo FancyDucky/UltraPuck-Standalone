@@ -159,11 +159,18 @@ namespace UltraPuck.Game
         {
             if (_local == null) return;
             var i = _local.FirstWaiting();
+            if (_local.Guessing)
+            {
+                // it can't always tell whose controller came back: how to put it right
+                var g = new Rect(w / 2f - 330f, i < 0 ? 100f : 172f, 660f, 36f);
+                Ui.Box(g, new Color(0.04f, 0.06f, 0.1f, 0.88f), 10f);
+                Ui.Label(g, "Moving the wrong player? Press View / Select on your controller to switch", Ui.Font(16, true, TextAnchor.MiddleCenter), Color.white);
+            }
             if (i < 0) return;
             var s = _local.Slots[i];
             var name = string.IsNullOrEmpty(s.Name) ? "P" + (i + 1) : s.Name;
             var pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 4f);
-            var r = new Rect(w / 2f - 330f, 64f, 660f, 66f);
+            var r = new Rect(w / 2f - 330f, 100f, 660f, 66f); // (under the score and the clock)
             Ui.Box(r, new Color(0.12f, 0.03f, 0.03f, 0.88f), 12f);
             Ui.Box(new Rect(r.x, r.y, 6f, r.height), new Color(1f, 0.35f, 0.3f, pulse), 3f);
             Ui.Label(new Rect(r.x, r.y + 6f, r.width, 28f), name + "'s controller disconnected", Ui.Font(20, true, TextAnchor.MiddleCenter), new Color(1f, 0.85f, 0.82f, 1f));
